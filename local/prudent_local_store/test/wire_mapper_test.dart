@@ -322,7 +322,8 @@ void main() {
       }
     });
 
-    test('a repair entry: its compensated entries are local-only, an input going in', () {
+    test('a repair entry: its compensated entries and its place in the history are local-only, '
+        'inputs going in', () {
       final repair = GoalAllocation(
         id: rec,
         kind: AllocationKind.ALLOCATION_KIND_ALLOCATE,
@@ -331,10 +332,19 @@ void main() {
         amountMinor: Int64(500),
         createdAtMs: Int64(4),
         compensates: [goal, goal2],
+        recordedOrder: Int64(987654321),
       );
       final out = WireMapper.allocationToWire(repair);
       expect(out.writeToJson().contains(goal2), isFalse);
-      expect(WireMapper.allocationFromWire(out, compensates: repair.compensates), sameAs(repair));
+      expect(out.writeToJson().contains('987654321'), isFalse);
+      expect(
+        WireMapper.allocationFromWire(
+          out,
+          compensates: repair.compensates,
+          recordedOrder: repair.recordedOrder,
+        ),
+        sameAs(repair),
+      );
     });
 
     test('a plan with each kind of schedule end and reminder', () {

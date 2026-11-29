@@ -397,6 +397,11 @@ void main() {
           'amount',
           (e) => e.goalAllocations.first.amountMinor = Int64.ZERO,
         ),
+        'an envelope entry stamped with a time no clock says': (
+          'goal_allocations',
+          'created_at_ms',
+          (e) => e.goalAllocations.first.createdAtMs = Int64.MAX_VALUE,
+        ),
         'a move into the goal it comes from': (
           'goal_allocations',
           'target_goal',
@@ -604,6 +609,58 @@ void main() {
     });
   });
 
+  group('the envelope history', () {
+    test('is listed in the export\'s order, newest recorded first, and a new entry goes on top',
+        () async {
+      final l = _ledger();
+      final trip = l.b.goal('Car', 'PLN', 90000);
+      // In recording order: six in one millisecond, then two the server's clock stamped earlier.
+      for (var i = 0; i < 6; i++) {
+        l.b.allocation(
+          wire.GoalAllocationKind.GOAL_ALLOCATION_KIND_ALLOCATE,
+          'PLN',
+          100 + i,
+          target: trip,
+          atMs: 1790000900000,
+        );
+      }
+      for (final atMs in [1790000800000, 1000]) {
+        l.b.allocation(
+          wire.GoalAllocationKind.GOAL_ALLOCATION_KIND_ALLOCATE,
+          'PLN',
+          200,
+          target: trip,
+          atMs: atMs,
+        );
+      }
+      final export = l.b.build();
+      // The server lists them newest recorded first.
+      final listed = export.goalAllocations.reversed.toList();
+      export.goalAllocations
+        ..clear()
+        ..addAll(listed);
+      moved(await MoveIn(w.store).run(export));
+
+      Future<List<String>> history() async => [
+        for (final e in ok(await w.ledger.listGoalAllocations()).allocations) e.id,
+      ];
+      final expected = [for (final e in listed) ExportBuilder.local(e.id)];
+      expect(await history(), expected);
+
+      final car = ExportBuilder.local(trip);
+      final added = ok(
+        await Ledger(w.store, clock: () => 2000).createGoalAllocation(
+          wire.CreateGoalAllocationRequest(
+            kind: wire.GoalAllocationKind.GOAL_ALLOCATION_KIND_WITHDRAW,
+            sourceGoalId: car,
+            amountMinor: Int64(1),
+          ),
+        ),
+      );
+      expect(await history(), [added.id, ...expected]);
+    });
+  });
+
   group('two devices', () {
     /// Every synced collection of [store] beside the records [plan] says the move writes there.
     List<(ZenCollection<GeneratedMessage>, List<GeneratedMessage>)> pairs(
@@ -645,6 +702,43 @@ void main() {
       final phone = dump(devices.phone.store, plan);
       expect(phone.values.every((records) => records.isNotEmpty), isTrue, reason: '$phone');
       expect(dump(devices.laptop.store, plan), phone);
+    });
+
+    test('two exports of one history moved in apart agree after they sync: no conflict, and the '
+        'order of the later one', () async {
+      final devices = await TwoDevices.create();
+      addTearDown(devices.dispose);
+      final l = _ledger();
+      final goal = l.b.goal('Car', 'PLN', 90000);
+      // Two entries the server's clock stamped in one millisecond, listed newest recorded first.
+      // `inserted` is the one its database numbered below `shared` and committed after it, so the
+      // earlier export does not hold it yet (ADR-139).
+      for (var i = 0; i < 2; i++) {
+        l.b.allocation(
+          wire.GoalAllocationKind.GOAL_ALLOCATION_KIND_ALLOCATE,
+          'PLN',
+          100 + i,
+          target: goal,
+          atMs: 1790000900000,
+        );
+      }
+      final later = l.b.build();
+      final inserted = later.goalAllocations.removeLast();
+      final shared = later.goalAllocations.removeLast();
+      later.goalAllocations.insertAll(0, [shared, inserted]);
+      final earlier = later.deepCopy()..goalAllocations.removeAt(1);
+      moved(await MoveIn(devices.laptop.store).run(earlier));
+      moved(await MoveIn(devices.phone.store).run(later));
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(ok(device.store.goalAllocations.conflicts()), isEmpty);
+        expect(
+          [
+            for (final e in ok(await Ledger(device.store).listGoalAllocations()).allocations) e.id,
+          ],
+          [for (final e in later.goalAllocations) ExportBuilder.local(e.id)],
+        );
+      }
     });
 
     test('the same export moved in on both is one copy after they sync', () async {

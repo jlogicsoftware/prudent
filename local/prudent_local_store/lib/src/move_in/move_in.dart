@@ -17,6 +17,7 @@ import '../../generated/prudent_local/v1/store.pb.dart';
 import '../derived_ids.dart';
 import '../ledger/ledger_view.dart';
 import '../prudent_local_store.dart';
+import '../recorded_order.dart';
 import '../wire_mapper.dart';
 import '../write_expect.dart';
 import 'move_in_refusal.dart';
@@ -36,6 +37,8 @@ import 'move_in_refusal.dart';
 /// - **Openings rebuilt (finding F-03).** The export's account balances are current balances; the
 ///   opening of each account and currency is `exported balance − Σ exported records` there.
 /// - **A transfer's two legs become one record** (ADR-102). A leg without its partner is refused.
+/// - **The envelope history keeps its order** (ADR-141): the export lists it newest recorded first,
+///   and each entry is numbered accordingly.
 /// - **Statement keys survive** (ADR-110): an imported record carries its key and the id derived from
 ///   it, so a statement imported before the move is recognised as already imported after it.
 /// - **Refused whole unless every balance matches to the cent** after the import, computed by the
@@ -692,6 +695,13 @@ final class _Planner {
         'kind',
       );
       _value(value.amountMinor > 0, 'goal_allocations', id, 'amount');
+      // No clock says such a time, and the numbers below would have no room above it.
+      _value(
+        value.createdAtMs <= Int64(RecordedOrder.latestTimeMs),
+        'goal_allocations',
+        id,
+        'created_at_ms',
+      );
       _value(
         value.hasSourceGoalId() == (kind != wire.GoalAllocationKind.GOAL_ALLOCATION_KIND_ALLOCATE),
         'goal_allocations',
@@ -723,6 +733,14 @@ final class _Planner {
         _value(goals[goal]!.currency == value.currency, 'goal_allocations', id, 'currency');
       }
       allocations[id] = WireMapper.allocationFromWire(copy);
+    }
+    // The export lists the history newest recorded first (ADR-139), and that list is the only thing
+    // that says so: numbered from the oldest, each above the one before (ADR-141). A function of the
+    // export alone, so two devices moving one export write the same bytes.
+    var recorded = 0;
+    for (final entry in allocations.values.toList().reversed) {
+      recorded = RecordedOrder.next(recorded, entry.createdAtMs.toInt());
+      entry.recordedOrder = Int64(recorded);
     }
     // No settings is what the server exports for a person who never saved any: the default stands.
     if (export.hasSettings() && export.settings.mainCurrency.isNotEmpty) {

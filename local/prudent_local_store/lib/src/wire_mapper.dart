@@ -366,15 +366,18 @@ abstract final class WireMapper {
     return out;
   }
 
-  /// [compensates] is local-only (a repair's compensated entries, ADR-120), so it is an input.
+  /// [compensates] (a repair's compensated entries, ADR-120) and [recordedOrder] (the entry's place
+  /// in the history, ADR-141) are local-only, so they are inputs.
   static GoalAllocation allocationFromWire(
     wire.GoalAllocation value, {
     List<String> compensates = const [],
+    Int64? recordedOrder,
   }) {
     final out = GoalAllocation();
     _copy(value, out, _allocationFields);
     _copyEnum(value, 'kind', out, 'kind', AllocationKind.valueOf);
     out.compensates.addAll(compensates);
+    if (recordedOrder != null) out.recordedOrder = recordedOrder;
     return out;
   }
 

@@ -543,6 +543,32 @@ void main() {
       }
     });
 
+    test('an entry written with two places in the history keeps the later one, on both devices; '
+        'any other difference is still a question', () async {
+      final goal = await shared(goals);
+      GoalAllocation entry(String id, {required int number, int amount = 100}) => GoalAllocation(
+        id: id,
+        kind: AllocationKind.ALLOCATION_KIND_ALLOCATE,
+        targetGoalId: goal.id,
+        currency: 'PLN',
+        amountMinor: Int64(amount),
+        createdAtMs: Int64(9000),
+        recordedOrder: Int64(number),
+      );
+      final place = devices.laptop.store.newId();
+      final money = devices.laptop.store.newId();
+      Device.ok(await devices.laptop.store.addGoalAllocation(entry(place, number: 9001)));
+      Device.ok(await devices.phone.store.addGoalAllocation(entry(place, number: 9000)));
+      Device.ok(await devices.laptop.store.addGoalAllocation(entry(money, number: 1, amount: 1)));
+      Device.ok(await devices.phone.store.addGoalAllocation(entry(money, number: 1, amount: 2)));
+      await devices.sync();
+      for (final device in devices.both) {
+        final conflicts = Device.ok(device.store.goalAllocations.conflicts());
+        expect(conflicts.map((c) => c.id), [money]);
+        expect(Device.ok(device.store.goalAllocations.get(place)).recordedOrder.toInt(), 9001);
+      }
+    });
+
     test('the policies are declared on exactly those fields', () {
       expect(StorePolicies.goals, {tagOf(Goal(), 'statusChangedAtMs'): ZenMergePolicy.earliest});
       expect(StorePolicies.occurrences, {
@@ -553,11 +579,15 @@ void main() {
           tagOf(Revocation(), 'atMs'),
         ),
       });
+      expect(StorePolicies.goalAllocations, {
+        tagOf(GoalAllocation(), 'recordedOrder'): ZenMergePolicy.latest,
+      });
       // Field numbers are frozen: a renumbering would move a policy onto another field.
       expect(tagOf(Goal(), 'statusChangedAtMs'), 7);
       expect(tagOf(OccurrenceState(), 'reminderReadAtMs'), 5);
       expect(tagOf(BudgetCarryOverReset(), 'revocation'), 9);
       expect(tagOf(Revocation(), 'atMs'), 2);
+      expect(tagOf(GoalAllocation(), 'recordedOrder'), 11);
     });
   });
 

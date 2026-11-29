@@ -3,7 +3,8 @@
 // - Every write whose rule was checked first carries that rule into the write's own turn
 //   (jZenDev/jZen#251): a write queued between the check and the write — on this device here, a
 //   sync's receive in life — that breaks the rule makes the write refused, and nothing is written.
-// - The histories are ordered by this device's clock, ties by id; the progress "today" is the
+// - The envelope history is ordered by what was recorded after what, never by the clock alone
+//   (ADR-141); the reset history by this device's clock, ties by id; the progress "today" is the
 //   clock's UTC date (the parity suite pins `asOf`, finding F-07).
 // - Who made a reset, a revocation or an entry is this device.
 import 'dart:io';
@@ -290,15 +291,128 @@ void main() {
       expect(listed, [...ids]..sort());
     });
 
-    test('the envelope history is newest first by this device\'s clock', () async {
+    test('an entry carries the device that made it and the time its clock said', () async {
       await eligibleAccount(10000);
       final bike = await goal();
       final first = Device.ok(await entry(allocate, 1, target: bike));
-      clock += 1;
-      final second = Device.ok(await entry(allocate, 2, target: bike));
-      final listed = Device.ok(await ledger.listGoalAllocations()).allocations;
-      expect(listed.map((e) => e.id), [second.id, first.id]);
-      expect(listed.map((e) => e.createdBy).toSet(), {store.deviceId});
+      expect(first.createdBy, store.deviceId);
+      expect(first.createdAtMs, Int64(clock));
+    });
+
+    Future<List<String>> history([String? goalId]) async => [
+      for (final e in Device.ok(await ledger.listGoalAllocations(goalId: goalId)).allocations) e.id,
+    ];
+
+    test('the envelope history is newest recorded first when entries share a millisecond', () async {
+      await eligibleAccount(10000);
+      final bike = await goal();
+      // Eight, so that the random ids fall in recording order by chance once in 40 320 runs.
+      final ids = [
+        for (var i = 1; i <= 8; i++) Device.ok(await entry(allocate, i, target: bike)).id,
+      ];
+      expect(await history(), ids.reversed);
+      expect(await history(bike), ids.reversed);
+    });
+
+    test('an entry recorded after the clock stepped back is listed above the earlier ones, and '
+        'keeps the time the clock said', () async {
+      await eligibleAccount(10000);
+      final bike = await goal();
+      final car = await goal();
+      final first = Device.ok(await entry(allocate, 1000, target: bike));
+      clock -= const Duration(hours: 1).inMilliseconds;
+      final second = Device.ok(await entry(withdraw, 100, source: bike));
+      final third = Device.ok(await entry(allocate, 5, target: car));
+      clock -= const Duration(days: 40).inMilliseconds;
+      final fourth = Device.ok(await entry(allocate, 6, target: bike));
+      expect(await history(), [fourth.id, third.id, second.id, first.id]);
+      expect(await history(bike), [fourth.id, second.id, first.id]);
+      expect(fourth.createdAtMs, Int64(clock));
+      expect(second.createdAtMs < first.createdAtMs, isTrue);
+    });
+
+    test('entries asked for at once are all written, listed in the order they were written', () async {
+      await eligibleAccount(10000);
+      final bike = await goal();
+      // None is awaited before the next is asked for, so every one is decided against a history
+      // that does not hold the others yet. They need not be written in the order asked for; the
+      // history says the order they were written in, which is the order they answer in.
+      final written = <String>[];
+      await Future.wait([
+        for (var i = 1; i <= 8; i++)
+          entry(allocate, i, target: bike).then((result) => written.add(Device.ok(result).id)),
+      ]);
+      expect(written.toSet(), hasLength(8));
+      expect(await history(), written.reversed);
+      final numbers = Device.ok(store.goalAllocations.list()).map((e) => e.recordedOrder);
+      expect(numbers.toSet(), hasLength(8));
+    });
+
+    test('entries stored without a number take their place by their time, and a new entry is '
+        'listed above those held even with an earlier clock', () async {
+      await eligibleAccount(10000);
+      final bike = await goal();
+      // As an earlier build wrote them (before ADR-141): a time and nothing else.
+      Future<String> unnumbered(int atMs) async => Device.ok(
+        await store.addGoalAllocation(
+          GoalAllocation(
+            id: store.newId(),
+            kind: AllocationKind.ALLOCATION_KIND_ALLOCATE,
+            targetGoalId: bike,
+            currency: 'PLN',
+            amountMinor: Int64(10),
+            createdAtMs: Int64(atMs),
+          ),
+        ),
+      ).id;
+      final later = await unnumbered(clock + 5000);
+      final earlier = await unnumbered(clock + 1000);
+      expect(await history(), [later, earlier]);
+      final added = Device.ok(await entry(allocate, 1, target: bike));
+      expect(await history(), [added.id, later, earlier]);
+      // One that arrives afterwards, from a device still on that build, with a later time.
+      final arrived = await unnumbered(clock + 9000);
+      expect(await history(), [arrived, added.id, later, earlier]);
+    });
+
+    /// An entry written to the store as no build writes one: [atMs] and [number] from nowhere.
+    Future<String> impossible(String goalId, {Int64? atMs, Int64? number}) async {
+      final value = GoalAllocation(
+        id: store.newId(),
+        kind: AllocationKind.ALLOCATION_KIND_WITHDRAW,
+        sourceGoalId: goalId,
+        currency: 'PLN',
+        amountMinor: Int64(10),
+        createdAtMs: atMs ?? Int64(clock),
+      );
+      if (number != null) value.recordedOrder = number;
+      return Device.ok(await store.addGoalAllocation(value)).id;
+    }
+
+    test('an unnumbered entry stamped with the largest time there is (a hand-edited export moved '
+        'in by an earlier build) breaks neither the issues, their repair nor a new entry', () async {
+      await eligibleAccount(10000);
+      final bike = await goal();
+      final car = await goal();
+      final broken = await impossible(bike, atMs: Int64.MAX_VALUE);
+      final issue = Device.ok(IntegrityRunner(store).evaluate()).single;
+      expect(issue.code, 'goal.envelope_below_zero');
+      Device.ok(await issue.actions.single.run());
+      expect(Device.ok(IntegrityRunner(store).evaluate()), isEmpty);
+      final repair = (await history(bike)).first;
+      expect(repair, isNot(broken));
+      final added = Device.ok(await entry(allocate, 1, target: car));
+      expect(await history(), [added.id, repair, broken]);
+    });
+
+    test('a number with none above it refuses the next entry and the repair, and never wraps', () async {
+      await eligibleAccount(10000);
+      final bike = await goal();
+      final car = await goal();
+      await impossible(bike, number: Int64.MAX_VALUE);
+      expect(await entry(allocate, 1, target: car), isA<ZenFailure<Object?>>());
+      expect(IntegrityRunner(store).evaluate(), isA<ZenFailure<Object?>>());
+      expect(Device.ok(store.goalAllocations.list()), hasLength(1));
     });
 
     test('progress defaults to the clock\'s UTC date, not the device\'s', () async {

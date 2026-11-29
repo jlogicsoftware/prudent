@@ -18,6 +18,7 @@ import '../../generated/prudent_local/v1/store.pb.dart';
 import '../derived_ids.dart';
 import '../integrity/checks/category_kind_check.dart';
 import '../prudent_local_store.dart';
+import '../recorded_order.dart';
 import '../wire_mapper.dart';
 import 'envelopes.dart';
 import '../write_expect.dart';
