@@ -207,6 +207,12 @@ jobs:
         working-directory: prudent
         run: task test:deploy-origin
 
+      # go-task's shell has no `kill`, so a server a task starts there is never stopped by it and
+      # the failure is silent. This proves the script test:e2e uses stops its own server only.
+      - name: e2e server lifecycle
+        working-directory: prudent
+        run: task test:with-server
+
       - uses: ./prudent/.github/actions/maven-cache
         id: maven-cache
       # THE STEP THE SEAM DIAGRAM ABOVE IS ABOUT. server/pom.xml's parent has an empty

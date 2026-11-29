@@ -635,6 +635,22 @@ tasks:
       - python3 -m unittest discover -s scripts -p 'test_deploy_cleanup.py'
       - python3 -m unittest discover -s scripts -p 'test_with_env_file.py'
 
+  test:with-server:
+    desc: Prove test:e2e stops the server it started, and no other
+    summary: |
+      scripts/with_server.sh owns the server's life in test:e2e. This runs it against throwaway
+      local listeners: the server it started is stopped and its port freed; an identical server on
+      another port survives; a taken port is refused with its holder left running; a server that
+      dies, never listens, never answers, answers unhealthy, ignores SIGTERM, or is interrupted is
+      reported or stopped. It runs test:e2e itself, through `task`, against stand-ins for Supabase,
+      Maven, Java and Dart: either suite failing fails the gate, and Ctrl-C ends the run. It also
+      fails if the Taskfile signals processes itself again, which go-task's shell cannot do.
+
+      It needs python3, bash, curl, lsof, go-task and a jZen checkout (JZEN_DIR, else ../jZen); it
+      starts no container and no Java.
+    cmds:
+      - python3 -m unittest discover -s scripts -p 'test_with_server.py'
+
   test:admin:
     desc: Typecheck the admin panel (also typechecks the @jzen/admin-core scaffold it imports)
     dir: "{{.ADMIN_DIR}}"
@@ -1155,6 +1171,12 @@ tasks:
       back, both transport modes on the records endpoint, an anonymous 401, and logout), tears
       the server down, and propagates the suite's exit code.
 
+      The server it stops is the one it started, by process id (scripts/with_server.sh), so a
+      server from another checkout or worktree is never touched. A port already in use fails the
+      task before anything starts; ZEN_APP_PORT picks another. A server that will not stop, or that
+      died during the run, is reported and fails the task. The local Supabase stack stays up, and is
+      shared by every checkout.
+
       A pure-Dart VM suite (package:test under client/integration_test, NOT flutter
       integration_test) keeps this headless and cheap in CI, and because the VM is a dart:io
       platform it exercises the native session cookie jar for real — the same reason jZen's own
@@ -1163,26 +1185,10 @@ tasks:
       be a different, weaker test wearing the same name.
     cmds:
       - |
-        set -uo pipefail
+        set -euo pipefail
         PORT="${ZEN_APP_PORT:-8085}"
         API="http://localhost:${PORT}"
 
-        # Tear the server down by whatever is bound to the test port, and wait for the port to
-        # actually free (Quarkus shuts down gracefully over a few seconds) so a following run
-        # cannot collide on it; escalate to SIGKILL if it lingers.
-        stop_server() {
-          pkill -f 'server/target/quarkus-app/quarkus-run.jar' 2>/dev/null || true
-          port_pid=$(lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN -t 2>/dev/null || true)
-          [ -n "${port_pid}" ] && kill "${port_pid}" 2>/dev/null || true
-          for _ in $(seq 1 15); do
-            lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1 || return 0
-            sleep 1
-          done
-          port_pid=$(lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN -t 2>/dev/null || true)
-          [ -n "${port_pid}" ] && kill -9 "${port_pid}" 2>/dev/null || true
-        }
-
-        set -e
         # Bring up Prudent's own local Supabase stack if it is not already running.
         supabase status >/dev/null 2>&1 || supabase start -x "{{.SUPABASE_EXCLUDE}}"
         eval "$(supabase status -o env | sed 's/^/export SB_/')"
@@ -1199,32 +1205,31 @@ tasks:
 
         # Install the framework libs, then build Prudent's server (fast when already built).
         ( cd {{.SERVER_DIR}} && ./mvnw -B -q install -DskipTests )
-        set +e
-        java -Dquarkus.profile=dev -Dquarkus.http.port="${PORT}" \
-          -jar {{.SERVER_DIR}}/target/quarkus-app/quarkus-run.jar &
 
-        # Wait for the server to answer /api/v1/health before driving it.
-        ready=0
-        for _ in $(seq 1 60); do
-          if curl -sf "${API}/api/v1/health" >/dev/null 2>&1; then ready=1; break; fi
-          sleep 1
-        done
-        if [ "${ready}" -ne 1 ]; then echo "server did not become healthy on ${API}"; stop_server; exit 1; fi
-
-        # The suite runs on the VM (native), exercising the real cookie jar. Capture its exit
-        # code, tear the server down, and propagate the code — the gate's result is the suite's.
-        # ZEN_API_URL is read at RUNTIME by the suite (dart test does not forward --define to the
-        # compiled test).
-        ( cd {{.CLIENT_DIR}} && ZEN_API_URL="${API}" dart test integration_test/e2e_test.dart )
-        rc=$?
-        # The server/local parity suite (ADR-107) against the same live server: every scenario in
-        # local/prudent_local_core/parity/scenarios through Quarkus and through Local's ledger (ADR-113),
-        # compared to the cent. Run even when the e2e suite failed, and either failing fails the gate.
-        ( cd tools/prudent_parity_server && dart pub get && ZEN_API_URL="${API}" dart test )
-        parity_rc=$?
-        stop_server
-        [ "${rc}" -ne 0 ] && exit "${rc}"
-        exit "${parity_rc}"
+        # The e2e suite runs on the VM (native), exercising the real cookie jar. Then the
+        # server/local parity suite (ADR-107) against the same live server: every scenario in
+        # local/prudent_local_core/parity/scenarios through Quarkus and through Local's ledger
+        # (ADR-113), compared to the cent. It runs even when the e2e suite failed, and either failing
+        # fails the gate. ZEN_API_URL is read at RUNTIME by the suites (dart test does not forward
+        # --define to the compiled test).
+        # The INT trap: dart test handles Ctrl-C and exits by itself, after which a shell that did
+        # not trap it carries on into the next suite.
+        suites='
+          trap "exit 130" INT
+          rc=0
+          ( cd {{.CLIENT_DIR}} && dart test integration_test/e2e_test.dart ) || rc=$?
+          parity_rc=0
+          ( cd tools/prudent_parity_server && dart pub get && dart test ) || parity_rc=$?
+          [ "$rc" -ne 0 ] && exit "$rc"
+          exit "$parity_rc"
+        '
+        # The script starts the server, waits for it, runs the suites and stops that server and no
+        # other, propagating the suites' exit code.
+        export ZEN_API_URL="${API}"
+        bash scripts/with_server.sh "${PORT}" "${API}/api/v1/health" \
+          java -Dquarkus.profile=dev -Dquarkus.http.port="${PORT}" \
+            -jar {{.SERVER_DIR}}/target/quarkus-app/quarkus-run.jar \
+          -- sh -c "$suites"
 
   # ---------------------------------------------------------------------------
   # Deploy (Phase 5). NOTHING HERE NAMES AN ENVIRONMENT.
