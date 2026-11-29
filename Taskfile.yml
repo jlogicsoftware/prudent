@@ -641,10 +641,13 @@ tasks:
       scripts/with_server.sh owns the server's life in test:e2e. This runs it against throwaway
       local listeners: the server it started is stopped and its port freed; an identical server on
       another port survives; a taken port is refused with its holder left running; a server that
-      dies, never answers, ignores SIGTERM, or is interrupted is reported or stopped. It also fails
-      if the Taskfile signals processes itself again, which go-task's shell cannot do.
+      dies, never listens, never answers, answers unhealthy, ignores SIGTERM, or is interrupted is
+      reported or stopped. It runs test:e2e itself, through `task`, against stand-ins for Supabase,
+      Maven, Java and Dart: either suite failing fails the gate, and Ctrl-C ends the run. It also
+      fails if the Taskfile signals processes itself again, which go-task's shell cannot do.
 
-      It needs python3, bash, curl and lsof; it starts no container and no Java.
+      It needs python3, bash, curl, lsof, go-task and a jZen checkout (JZEN_DIR, else ../jZen); it
+      starts no container and no Java.
     cmds:
       - python3 -m unittest discover -s scripts -p 'test_with_server.py'
 
@@ -1209,7 +1212,10 @@ tasks:
         # (ADR-113), compared to the cent. It runs even when the e2e suite failed, and either failing
         # fails the gate. ZEN_API_URL is read at RUNTIME by the suites (dart test does not forward
         # --define to the compiled test).
+        # The INT trap: dart test handles Ctrl-C and exits by itself, after which a shell that did
+        # not trap it carries on into the next suite.
         suites='
+          trap "exit 130" INT
           rc=0
           ( cd {{.CLIENT_DIR}} && dart test integration_test/e2e_test.dart ) || rc=$?
           parity_rc=0

@@ -18,7 +18,8 @@
 # Exit status: COMMAND's. When COMMAND succeeded but the server had already died, could not be
 # stopped, or the port stayed taken, the status is 1.
 #
-#   WITH_SERVER_READY_SECONDS  how long to wait for HEALTH_URL (default 60)
+#   WITH_SERVER_READY_SECONDS  how long to wait for HEALTH_URL (default 60; the last probe may
+#                              overrun it by its own 5s limit)
 #   WITH_SERVER_STOP_SECONDS   how long SIGTERM gets before SIGKILL (default 15)
 
 set -euo pipefail
@@ -42,11 +43,25 @@ for tool in lsof curl; do
   command -v "$tool" >/dev/null || { say "'$tool' is required and not on PATH"; exit 1; }
 done
 
-# PIDs listening on the port, empty when there are none. lsof exits 1 for "nothing found".
-listeners() { lsof -nP -iTCP:"$port" -sTCP:LISTEN -t || true; }
+# PIDs listening on the port, empty when there are none; fails when lsof itself did. lsof exits 1
+# both for "nothing found" and for an error, and only an error says something. -w drops warnings
+# (about file systems it cannot read), which would otherwise look like one.
+listeners() {
+  local out status=0
+  out=$(lsof -w -nP -iTCP:"$port" -sTCP:LISTEN -t 2>&1) || status=$?
+  if [ "$status" -eq 0 ]; then
+    echo "$out"
+  elif [ "$status" -ne 1 ] || [ -n "$out" ]; then
+    say "lsof failed (status $status): $out"
+    return 1
+  fi
+}
 # True when the server this script started is one of them.
-ours_is_listening() { lsof -nP -a -p "$pid" -iTCP:"$port" -sTCP:LISTEN -t >/dev/null; }
-alive() { kill -0 "$pid" 2>/dev/null; }
+ours_is_listening() { lsof -w -nP -a -p "$pid" -iTCP:"$port" -sTCP:LISTEN -t >/dev/null; }
+# True while the server runs. Asked of bash's own job table (the server is the only job) and not of
+# the PID: once a dead server has been reaped its PID is free for any other process, which
+# `kill -0` would then report as the server, and the next signal would hit it.
+alive() { [ -n "$(jobs -pr)" ]; }
 
 # True once the server has exited, false if it is still running after $1 seconds.
 gone_within() {
@@ -80,7 +95,10 @@ stop_server() {
   fi
   # Reaps it. The status is that of a process we signalled, so it says nothing.
   wait "$pid" || true
-  holders=$(listeners)
+  if ! holders=$(listeners); then
+    say "stopped the server (pid $pid), but could not check that port $port is free"
+    return 1
+  fi
   if [ -n "$holders" ]; then
     say "stopped the server (pid $pid), but port $port is still held by pid(s) $(echo $holders), which this run did not start and has not touched"
     return 1
@@ -91,12 +109,17 @@ stop_server() {
 on_exit() {
   local status=$?
   trap - EXIT
-  trap '' INT TERM HUP # a second interrupt must not abandon the server half-stopped
+  # A second interrupt must not abandon the server half-stopped, and neither must a message written
+  # to a pipe whose reader has gone (`| head`, an interrupted `tee`).
+  trap '' INT TERM HUP PIPE
   if ! stop_server && [ "$status" -eq 0 ]; then status=1; fi
   exit "$status"
 }
 
-holders=$(listeners)
+if ! holders=$(listeners); then
+  say "cannot tell whether port $port is free. Nothing was started or stopped."
+  exit 1
+fi
 if [ -n "$holders" ]; then
   say "port $port is already in use by pid(s) $(echo $holders). Nothing was started or stopped."
   say "Stop that process yourself, or choose another port (task test:e2e reads ZEN_APP_PORT)."
@@ -113,12 +136,13 @@ pid=$!
 
 # Healthy means: OUR process is the listener, and the URL answers. The URL alone would also be
 # satisfied by another run's server that took the port after the check above.
-left=$ready_seconds
-until ours_is_listening && curl -sf -o /dev/null "$health"; do
+# A probe has its own limit: a server that accepts and never answers would otherwise hold the first
+# one for ever. The deadline is by the clock, since probes take different times.
+deadline=$((SECONDS + ready_seconds))
+until alive && ours_is_listening && curl -sf --max-time 5 -o /dev/null "$health"; do
   if ! alive; then say "the server exited before it became healthy on $health"; exit 1; fi
-  if [ "$left" -le 0 ]; then say "the server did not become healthy on $health within ${ready_seconds}s"; exit 1; fi
+  if [ "$SECONDS" -ge "$deadline" ]; then say "the server did not become healthy on $health within ${ready_seconds}s"; exit 1; fi
   sleep 1
-  left=$((left - 1))
 done
 
 "$@"

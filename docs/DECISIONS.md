@@ -13,6 +13,43 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-143 — `task test:e2e` stops only the server it started, by its process id; a taken port fails the task
+
+**Date:** 2026-11-29. **Status:** accepted. **Builds on:** ADR-017, ADR-107.
+
+### Decision
+
+- **`scripts/with_server.sh`, run by bash, owns the server's life in `test:e2e`.** go-task runs a task's commands in its own
+  shell, where `kill` is an unsupported builtin and `$!` is not a process id (`g1`, seen with go-task 3.53.1).
+- **A port that is already in use fails the task before anything starts**, and its holder is left running. `ZEN_APP_PORT`
+  picks another port.
+- **Only the server this run started is ever signalled.** It is healthy when that process listens on the port and the health
+  URL answers. Whether it still runs is asked of bash's job table, not of the PID, which is free for another process once the
+  server has died.
+- **A server that cannot be accounted for is said, not hidden.** One that ignores SIGTERM for 15 s gets SIGKILL. One found
+  dead at the end, one that will not stop, a port still held afterwards, and an `lsof` that fails are reported, and the task
+  does not pass.
+- **Either suite failing fails the gate**, and both run, except after Ctrl-C, which ends the run.
+- **`task test:with-server`** (CI, `gates`) holds this against stand-ins, the task itself included.
+
+### What this supersedes, and why
+
+- **"tears the server down by whatever is bound to the port"** (ADR-017, Decision) → **reversed.** *Why:* it never happened.
+  The two `kill` lines did nothing and their errors were discarded, so only a `pkill -f` on the jar's path stopped a server,
+  and that also stopped one started by another checkout or worktree. Signalling the port's holder, had it worked, would have
+  done the same to a server on that port.
+
+### Consequence
+
+- Runs in two checkouts need different ports; the second is refused instead of testing against the first one's server. They
+  still share the local Supabase stack and its database.
+- The server command must be the listening process itself. A launcher that starts the server as a child is not supported.
+- No test holds the job-table rule against a reused PID: a test cannot make the system hand a PID out again.
+- Checked 2026-11-29 on macOS: `task test:with-server` (19 tests), and the real `task test:e2e` against Quarkus and the local
+  Supabase, which passed beside a second server of the same jar, refused a taken port and stopped on Ctrl-C.
+
+---
+
 ## ADR-141 — Prudent Local lists the envelope history in the order entries were recorded, by a number each entry carries
 
 **Date:** 2026-11-28. **Status:** accepted. **Closes:** the gap ADR-139 left under "Prudent Local: not changed"
