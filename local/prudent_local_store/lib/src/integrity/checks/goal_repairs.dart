@@ -4,6 +4,7 @@ import 'package:zen_core/zen_core.dart';
 import '../../../generated/prudent_local/v1/store.pb.dart';
 import '../../derived_ids.dart';
 import '../../prudent_local_store.dart';
+import '../../recorded_order.dart';
 import '../../write_expect.dart';
 import '../integrity_issue.dart';
 
@@ -16,8 +17,9 @@ import '../integrity_issue.dart';
 /// would write an entry, and a deficit of 500 made good twice ends 500 *above* zero — money set
 /// aside that nobody put there. So its id is derived from the goal, the repair and the exact entries
 /// it compensates ([DerivedIds.goalRepair]), and every other field is a function of those entries:
-/// the amount, a time just after the latest of them, and no author (who chose it is a device, and
-/// two devices' names would conflict). Two devices that read the same entries write the same bytes,
+/// the amount, a time just after the latest of them, a place in the history above all of them
+/// ([RecordedOrder], ADR-141), and no author (who chose it is a device, and two devices' names would
+/// conflict). Two devices that read the same entries write the same bytes,
 /// which merge as one record. Devices that read *different* entries write two records; each lists
 /// what it compensated (`compensates`), so `RepairsMadeApartCheck` finds the pair and undoes the
 /// overshoot.
@@ -62,6 +64,8 @@ abstract final class GoalRepairs {
       currency: goal.currency,
       amountMinor: Int64(amount),
       createdAtMs: latest + 1,
+      // From the entries read and no others: the whole history differs between devices.
+      recordedOrder: Int64(RecordedOrder.after(read, (latest + 1).toInt())),
       compensates: ids.toList()..sort(),
     );
     if (kind == AllocationKind.ALLOCATION_KIND_ALLOCATE) {

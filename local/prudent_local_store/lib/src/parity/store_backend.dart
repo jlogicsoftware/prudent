@@ -40,10 +40,14 @@ import 'import_parity.dart';
 /// Budgets, resets, goals and allocations (unit 6a) go through the ledger too; `budget.set` and
 /// `reset.create` kept the names of unit 3's stand-ins, which they replaced.
 ///
-/// **The clock is strictly increasing** ([_tick]): the ledger orders a history by creation time, and
-/// two entries written within one millisecond would tie and fall back to their random ids, while the
-/// server lists carry-over resets by a microsecond clock and envelope entries in the order it
-/// recorded them (ADR-139). That is a property of the harness, not of the ledger.
+/// **The clock is strictly increasing** ([_tick]): the ledger orders the carry-over resets by
+/// creation time, and two written within one millisecond would tie and fall back to their random ids,
+/// while the server lists them by a microsecond clock. That is a property of the harness, not of the
+/// ledger.
+///
+/// **Envelope entries are written under a clock that runs backwards** ([_backwards]): both sides list
+/// that history in the order of recording (ADR-139, ADR-141), so no time may decide it, and a ledger
+/// that ordered it by time would list it the wrong way round against the server.
 final class StoreBackend extends ParityBackend {
   @override
   String get name => 'local';
@@ -52,6 +56,7 @@ final class StoreBackend extends ParityBackend {
   ZenStore? _zen;
   late PrudentLocalStore _store;
   late Ledger _ledger;
+  late Ledger _envelopes;
   late ImportWorkflow _imports;
   late PlanLedger _plans;
   late Analytics _analytics;
@@ -134,6 +139,10 @@ final class StoreBackend extends ParityBackend {
     return _lastTick;
   }
 
+  int _lastBackwards = DateTime.now().millisecondsSinceEpoch;
+
+  int _backwards() => _lastBackwards -= 1000;
+
   @override
   Future<void> open(String scenarioName) async {
     final directory = await Directory.systemTemp.createTemp('prudent_parity_$scenarioName');
@@ -142,6 +151,7 @@ final class StoreBackend extends ParityBackend {
     _zen = zen;
     _store = PrudentLocalStore(zen);
     _ledger = Ledger(_store, clock: _tick);
+    _envelopes = Ledger(_store, clock: _backwards);
     // The wall clock, as the server's: its importer measures dates from today in UTC.
     _imports = ImportWorkflow(ledger: _store, nowMs: () => DateTime.now().millisecondsSinceEpoch);
     _plans = PlanLedger(_store);
@@ -584,7 +594,7 @@ final class StoreBackend extends ParityBackend {
   Future<StepResult> _createAllocation(Map<String, Object?> input, ParityBindings bindings) async {
     final request = wire.CreateGoalAllocationRequest()
       ..mergeFromProto3Json(_present(allocationBody(input, bindings)));
-    final entry = _ok(await _ledger.createGoalAllocation(request));
+    final entry = _ok(await _envelopes.createGoalAllocation(request));
     return StepResult(
       ParityObservation.accepted(ParityReaders.allocation(_json(entry), bindings)),
       createdId: entry.id,

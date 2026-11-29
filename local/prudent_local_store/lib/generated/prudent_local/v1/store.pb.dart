@@ -1472,8 +1472,9 @@ class Goal extends $pb.GeneratedMessage {
   void clearCreatedAtMs() => $_clearField(8);
 }
 
-/// Collection `goal_allocations`, a random id. Append-only and immutable, as on the server; two
-/// devices' entries never meet. `created_by` is this device's id locally.
+/// Collection `goal_allocations`. Append-only and immutable, as on the server. An entry a person
+/// makes has a random id, so two devices' entries never meet; a repair (ADR-120) and a moved entry
+/// (ADR-123) have one id on every device that makes them. `created_by` is this device's id locally.
 class GoalAllocation extends $pb.GeneratedMessage {
   factory GoalAllocation({
     $core.String? id,
@@ -1486,6 +1487,7 @@ class GoalAllocation extends $pb.GeneratedMessage {
     $fixnum.Int64? createdAtMs,
     $core.String? createdBy,
     $core.Iterable<$core.String>? compensates,
+    $fixnum.Int64? recordedOrder,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -1498,6 +1500,7 @@ class GoalAllocation extends $pb.GeneratedMessage {
     if (createdAtMs != null) result.createdAtMs = createdAtMs;
     if (createdBy != null) result.createdBy = createdBy;
     if (compensates != null) result.compensates.addAll(compensates);
+    if (recordedOrder != null) result.recordedOrder = recordedOrder;
     return result;
   }
 
@@ -1526,6 +1529,7 @@ class GoalAllocation extends $pb.GeneratedMessage {
     ..aInt64(8, _omitFieldNames ? '' : 'createdAtMs')
     ..aOS(9, _omitFieldNames ? '' : 'createdBy')
     ..pPS(10, _omitFieldNames ? '' : 'compensates')
+    ..aInt64(11, _omitFieldNames ? '' : 'recordedOrder')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1634,6 +1638,21 @@ class GoalAllocation extends $pb.GeneratedMessage {
   /// `RepairsMadeApartCheck` names that and offers one entry that undoes the overshoot.
   @$pb.TagNumber(10)
   $pb.PbList<$core.String> get compensates => $_getList(9);
+
+  /// The entry's place in the history (ADR-141), immutable with the rest and not on the wire: the
+  /// writing device's clock in milliseconds, raised above every entry it was recorded after
+  /// (`RecordedOrder`). The server numbers an entry as its database inserts it (ADR-139); devices share
+  /// no counter. 0 on an entry written before ADR-141, whose created_at_ms then stands in for it.
+  /// ZenMergePolicy.latest: one entry numbered by two moves keeps the larger number. Field number
+  /// pinned by merge_table_test.
+  @$pb.TagNumber(11)
+  $fixnum.Int64 get recordedOrder => $_getI64(10);
+  @$pb.TagNumber(11)
+  set recordedOrder($fixnum.Int64 value) => $_setInt64(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasRecordedOrder() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearRecordedOrder() => $_clearField(11);
 }
 
 enum Schedule_End { untilDate, occurrenceCount, notSet }

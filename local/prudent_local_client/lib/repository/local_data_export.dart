@@ -1,6 +1,6 @@
 import 'package:fixnum/fixnum.dart';
 import 'package:prudent_local_store/prudent_local_store.dart'
-    show Ledger, StoreSnapshot, WireMapper;
+    show Ledger, LedgerGoals, StoreSnapshot, WireMapper;
 import 'package:prudent_proto/generated/prudent/v1/privacy.pb.dart';
 import 'package:zen_core/zen_core.dart';
 
@@ -15,8 +15,8 @@ import 'package:zen_core/zen_core.dart';
 ///   (ADR-113). A record two devices disagree about is in it as the store shows it, because the copy
 ///   is of what the person has, not of a figure.
 /// - **record import keys** (ADR-110): each imported record's statement key beside it.
-/// - **plans, budgets, carry-over resets, goals and goal allocations** are mapped from the store as
-///   they are held (units 6a and 6b).
+/// - **plans, budgets, carry-over resets and goals** are mapped from the store as they are held
+///   (units 6a and 6b); **goal allocations** come from the [Ledger], in the history's order.
 /// - **occurrences** stay empty: an occurrence is read from its plan's schedule and never stored
 ///   (ADR-119). **Occurrence states** — skipped dates and reminder-read marks — are stored but not in
 ///   this copy yet: the server's document carries them on its `occurrences` rows, which this copy
@@ -91,9 +91,14 @@ final class LocalDataExport {
       _sorted(snapshot.budgetResets).map(WireMapper.resetToWire),
     );
     out.goals.addAll(_sorted(snapshot.goals).map(WireMapper.goalToWire));
-    out.goalAllocations.addAll(
-      _sorted(snapshot.goalAllocations).map(WireMapper.allocationToWire),
-    );
+    // Newest recorded first, as the screens and the server's export list them (ADR-139, ADR-141).
+    // The numbers behind that order are not on the wire, so the list is all that says it.
+    switch (await ledger.listGoalAllocations()) {
+      case ZenSuccess(:final data):
+        out.goalAllocations.addAll(data.allocations);
+      case ZenFailure(:final error):
+        return ZenResult.err(error);
+    }
     return ZenResult.ok(out);
   }
 

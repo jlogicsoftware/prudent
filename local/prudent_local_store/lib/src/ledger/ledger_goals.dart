@@ -106,13 +106,9 @@ extension LedgerGoals on Ledger {
 
   // ── Envelopes and their history ─────────────────────────────────────────────────────────────
 
-  /// `GoalAllocationResource.history` (row 6.47): every entry, newest first, optionally those that
-  /// put money into or took it out of one goal (a malformed id is a 400).
-  ///
-  /// **Not the server's order in every case** (ADR-139). The server lists entries in the order it
-  /// recorded them; the store keeps no such number, so this is `created_at desc, id`. Two entries of
-  /// one millisecond fall in the order of their random ids, and a device clock that stepped back
-  /// puts a newer entry lower.
+  /// `GoalAllocationResource.history` (row 6.47): every entry, newest recorded first, optionally
+  /// those that put money into or took it out of one goal (a malformed id is a 400). As on the server
+  /// (ADR-139) the order is the order of recording and not `created_at_ms` ([RecordedOrder], ADR-141).
   Future<ZenResult<wire.ListGoalAllocationsResponse>> listGoalAllocations({String? goalId}) =>
       Ledger._run(() async {
         final goal = goalId == null || javaIsBlank(goalId)
@@ -128,10 +124,7 @@ extension LedgerGoals on Ledger {
                       (e.hasTargetGoalId() && e.targetGoalId == goal),
                 )
                 .toList()
-              ..sort((a, b) {
-                final byTime = b.createdAtMs.compareTo(a.createdAtMs);
-                return byTime != 0 ? byTime : a.id.compareTo(b.id);
-              });
+              ..sort(RecordedOrder.newestFirst);
         return wire.ListGoalAllocationsResponse(
           allocations: [for (final e in entries) WireMapper.allocationToWire(e)],
         );
@@ -169,25 +162,38 @@ extension LedgerGoals on Ledger {
   ///
   /// An `ALLOCATE` is refused (409) while the currency's free money leaves out something two
   /// devices disagree about: the cap must not be a figure nobody agreed on.
+  ///
+  /// The entry is numbered above every entry held ([RecordedOrder]). One that reached the store
+  /// between the numbering and the write — another call here, or a sync's receive — would be listed
+  /// above it although recorded first, so the entry is then built and written again.
   Future<ZenResult<wire.GoalAllocation>> createGoalAllocation(
     wire.CreateGoalAllocationRequest request,
   ) => Ledger._run(() async {
-    final view = LedgerView.read(store);
-    final entry = _allocation(view, request);
-    final written = await Ledger._write(
-      store.addGoalAllocation(
+    while (true) {
+      final view = LedgerView.read(store);
+      final entry = _allocation(view, request);
+      var overtaken = false;
+      final result = await store.addGoalAllocation(
         entry,
-        expect: (current) => current != null
-            ? const ZenValidationError('This entry is already written.')
-            : _recheck((now) {
-                final again = _allocation(now, request);
-                if (again.currency != entry.currency) {
-                  throw const Refusal.conflict('6.21', 'The goals changed meanwhile.');
-                }
-              }),
-      ),
-    );
-    return WireMapper.allocationToWire(written);
+        expect: (current) {
+          if (current != null) return const ZenValidationError('This entry is already written.');
+          final refusal = _recheck((now) {
+            final again = _allocation(now, request);
+            if (again.currency != entry.currency) {
+              throw const Refusal.conflict('6.21', 'The goals changed meanwhile.');
+            }
+            overtaken = now.goalAllocations.keys.any(
+              (id) => !view.goalAllocations.containsKey(id),
+            );
+          });
+          if (refusal != null || !overtaken) return refusal;
+          return const ZenConflictError('Another entry was written first.');
+        },
+      );
+      if (!overtaken) {
+        return WireMapper.allocationToWire(await Ledger._write(Future.value(result)));
+      }
+    }
   });
 
   // ── Free money and progress ─────────────────────────────────────────────────────────────────
@@ -446,13 +452,15 @@ extension LedgerGoals on Ledger {
         );
       }
     }
+    final now = _clock();
     final entry = GoalAllocation(
       id: store.newId(),
       kind: kind,
       currency: (source ?? target)!.currency,
       amountMinor: Int64(amount),
-      createdAtMs: Int64(_clock()),
+      createdAtMs: Int64(now),
       createdBy: store.deviceId,
+      recordedOrder: Int64(RecordedOrder.after(view.goalAllocations.values, now)),
     );
     if (sourceId != null) entry.sourceGoalId = sourceId;
     if (targetId != null) entry.targetGoalId = targetId;

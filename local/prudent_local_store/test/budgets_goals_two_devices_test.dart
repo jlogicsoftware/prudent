@@ -17,6 +17,7 @@ import 'package:prudent_proto/generated/prudent/v1/goals.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart' as wire;
 import 'package:test/test.dart';
 import 'package:zen_core/zen_core.dart';
+import 'package:zen_store/zen_store.dart' show ZenIncomingRecord;
 
 import 'support/two_devices.dart';
 
@@ -612,6 +613,186 @@ void main() {
         );
       }
     }
+
+    Future<List<String>> history(Ledger on, [String? goalId]) async => [
+      for (final e in Device.ok(await on.listGoalAllocations(goalId: goalId)).allocations) e.id,
+    ];
+
+    test('an entry recorded after another device\'s had arrived is listed above it, although that '
+        'device\'s clock was a day ahead', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      await devices.sync();
+      final ahead = Ledger(
+        devices.laptop.store,
+        clock: () => tick() + const Duration(days: 1).inMilliseconds,
+      );
+      final first = Device.ok(await entry(ahead, allocate, 100, target: bike));
+      await devices.sync();
+      final second = Device.ok(await entry(phone, allocate, 200, target: bike));
+      expect(second.createdAtMs < first.createdAtMs, isTrue);
+      await devices.sync();
+      for (final ledger in both()) {
+        expect(await history(ledger), [second.id, first.id]);
+      }
+    });
+
+    test('entries recorded on two devices apart are listed by the time each clock said, however '
+        'many each device recorded, and the same on both', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      await devices.sync();
+      final three = [
+        for (var i = 0; i < 3; i++) Device.ok(await entry(laptop, allocate, 100, target: bike)).id,
+      ];
+      final later = Device.ok(await entry(phone, allocate, 200, target: bike)).id;
+      await devices.sync();
+      for (final ledger in both()) {
+        expect(await history(ledger), [later, ...three.reversed]);
+      }
+    });
+
+    test('two devices that record after one entry of a clock far ahead: entries of one place fall '
+        'by what their own clocks said', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      final far = const Duration(days: 1).inMilliseconds;
+      final first = Device.ok(
+        await entry(Ledger(devices.laptop.store, clock: () => far), allocate, 1, target: bike),
+      ).id;
+      await devices.sync();
+      // Both number their entries from the same one, so the two devices' numbers meet in pairs.
+      var laptopClock = 1000;
+      var phoneClock = 2000;
+      final fromLaptop = Ledger(devices.laptop.store, clock: () => laptopClock++);
+      final fromPhone = Ledger(devices.phone.store, clock: () => phoneClock++);
+      final pairs = <List<String>>[];
+      for (var i = 0; i < 8; i++) {
+        final older = Device.ok(await entry(fromLaptop, allocate, 1, target: bike)).id;
+        final newer = Device.ok(await entry(fromPhone, allocate, 1, target: bike)).id;
+        pairs.add([newer, older]);
+      }
+      await devices.sync();
+      for (final ledger in both()) {
+        expect(await history(ledger), [...pairs.reversed.expand((pair) => pair), first]);
+      }
+    });
+
+    test('an entry a sync delivers between the numbering of a new one and its write is listed '
+        'below it', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      await devices.sync();
+      final ahead = Ledger(devices.phone.store, clock: () => 9000000);
+      final delivered = Device.ok(await entry(ahead, allocate, 100, target: bike)).id;
+      final name = 'goal_allocations:$delivered';
+      final sent = devices.phone.zen.outgoing(name)!;
+      // Queued, not awaited: the new entry below is decided before it is applied, written after.
+      final receive = devices.laptop.zen.receive([ZenIncomingRecord(name, sent.payload, null)]);
+      final added = Device.ok(await entry(laptop, allocate, 200, target: bike)).id;
+      expect(Device.ok(await receive).problems, isEmpty);
+      expect(await history(laptop), [added, delivered]);
+    });
+
+    test('one repair written without a number by an earlier build and with one by this one is one '
+        'entry', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      Device.ok(await entry(laptop, withdraw, 800, source: bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      await devices.sync();
+      Device.ok(
+        await Device.ok(devices.phone.integrity().evaluate()).single.actions.single.run(),
+      );
+      // The same record as an earlier build writes it: every field but the number.
+      final repair = Device.ok(devices.phone.store.goalAllocations.list()).singleWhere(
+        (e) => e.compensates.isNotEmpty,
+      );
+      final old = repair.deepCopy()..clearRecordedOrder();
+      Device.ok(await devices.laptop.store.addGoalAllocation(old));
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(Device.ok(device.store.goalAllocations.conflicts()), isEmpty);
+        expect(Device.ok(device.integrity().evaluate()), isEmpty);
+        expect(
+          Device.ok(device.store.goalAllocations.get(repair.id)).recordedOrder,
+          repair.recordedOrder,
+        );
+      }
+    });
+
+    test('entries recorded apart in one millisecond are listed in one order on both', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      await devices.sync();
+      const instant = 5000000;
+      final ids = [
+        for (final device in devices.both)
+          Device.ok(
+            await entry(
+              Ledger(device.store, clock: () => instant),
+              allocate,
+              100,
+              target: bike,
+            ),
+          ).id,
+      ];
+      await devices.sync();
+      for (final ledger in both()) {
+        expect(await history(ledger), [...ids]..sort());
+      }
+    });
+
+    test('a repair is one entry listed above everything it compensates, although the clocks had '
+        'stepped back', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      final car = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      // Both clocks step back to before the allocation; each withdrawal is still recorded after it,
+      // and the second after the first.
+      for (final device in devices.both) {
+        final behind = Ledger(device.store, clock: () => 5);
+        Device.ok(await entry(behind, withdraw, 400, source: bike));
+        Device.ok(await entry(behind, withdraw, 400, source: bike));
+      }
+      await devices.sync();
+      final read = await history(laptop, bike);
+      // The phone alone records more on another goal before either repairs: the two histories now
+      // differ, and the repair must not.
+      for (var i = 0; i < 3; i++) {
+        Device.ok(await entry(phone, allocate, 1, target: car));
+      }
+      for (final device in devices.both) {
+        Device.ok(await Device.ok(device.integrity().evaluate()).single.actions.single.run());
+      }
+      // Compared before they meet: once synced, two numbers would merge to one and hide the
+      // difference (`StorePolicies.goalAllocations`).
+      final written = [
+        for (final device in devices.both)
+          Device.ok(
+            device.store.goalAllocations.list(),
+          ).singleWhere((e) => e.compensates.isNotEmpty).writeToBuffer(),
+      ];
+      expect(written.last, written.first);
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(Device.ok(device.store.goalAllocations.conflicts()), isEmpty);
+        expect(Device.ok(device.integrity().evaluate()), isEmpty);
+      }
+      for (final ledger in both()) {
+        final listed = await history(ledger, bike);
+        expect(listed, hasLength(read.length + 1));
+        expect(listed.sublist(1), read);
+      }
+      final after = Device.ok(
+        await entry(Ledger(devices.phone.store, clock: () => 5), allocate, 1, target: bike),
+      );
+      expect((await history(phone)).first, after.id);
+    });
 
     test('a goal reactivated on both devices merges, keeping the first moment', () async {
       await setUpLedger();

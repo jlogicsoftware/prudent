@@ -205,8 +205,9 @@ enum AllocationKind {
   ALLOCATION_KIND_MOVE = 3;
 }
 
-// Collection `goal_allocations`, a random id. Append-only and immutable, as on the server; two
-// devices' entries never meet. `created_by` is this device's id locally.
+// Collection `goal_allocations`. Append-only and immutable, as on the server. An entry a person
+// makes has a random id, so two devices' entries never meet; a repair (ADR-120) and a moved entry
+// (ADR-123) have one id on every device that makes them. `created_by` is this device's id locally.
 message GoalAllocation {
   string id = 1;
   AllocationKind kind = 2;
@@ -222,6 +223,13 @@ message GoalAllocation {
   // made apart — on two devices that read different entries — and together they overshoot zero;
   // `RepairsMadeApartCheck` names that and offers one entry that undoes the overshoot.
   repeated string compensates = 10;
+  // The entry's place in the history (ADR-141), immutable with the rest and not on the wire: the
+  // writing device's clock in milliseconds, raised above every entry it was recorded after
+  // (`RecordedOrder`). The server numbers an entry as its database inserts it (ADR-139); devices share
+  // no counter. 0 on an entry written before ADR-141, whose created_at_ms then stands in for it.
+  // ZenMergePolicy.latest: one entry numbered by two moves keeps the larger number. Field number
+  // pinned by merge_table_test.
+  int64 recorded_order = 11;
 }
 
 enum Frequency {

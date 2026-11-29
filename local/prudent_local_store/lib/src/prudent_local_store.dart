@@ -68,7 +68,11 @@ final class PrudentLocalStore {
         mergePolicies: StorePolicies.budgetResets,
       ),
       goals = zen.collection('goals', Goal.fromBuffer, mergePolicies: StorePolicies.goals),
-      goalAllocations = zen.collection('goal_allocations', GoalAllocation.fromBuffer),
+      goalAllocations = zen.collection(
+        'goal_allocations',
+        GoalAllocation.fromBuffer,
+        mergePolicies: StorePolicies.goalAllocations,
+      ),
       plans = zen.collection(
         'plans',
         Plan.fromBuffer,
@@ -473,6 +477,9 @@ final class PrudentLocalStore {
 /// merges by its time with jZen's group policy (`ZenMergePolicy.earliestBy`, jZenDev/jZen#244,
 /// consumed in ADR-114), which keeps the whole earlier version, so the author is never taken from
 /// the other device than the time beside it.
+///
+/// One policy is not a same-intent time: an envelope entry's place in the history keeps the later of
+/// two numbers (ADR-141). Nobody chose either, so there is nothing to ask a person.
 abstract final class StorePolicies {
   /// `Goal.status_changed_at_ms`: completing (or archiving) one goal on two devices keeps the first
   /// moment. The status itself stays a plain field, so completing on one device and archiving on
@@ -494,6 +501,14 @@ abstract final class StorePolicies {
     _tag(BudgetCarryOverReset(), 'revocation'): ZenMergePolicy.earliestBy(
       _tag(Revocation(), 'atMs'),
     ),
+  };
+
+  /// `GoalAllocation.recorded_order`: one entry numbered twice keeps the larger number. Two moves of
+  /// two exports of one history can do that: a later export may hold an entry below one both hold,
+  /// which raises the numbers above it (ADR-139, ADR-141). Numbers only rise that way, so the larger
+  /// ones are the fuller export's order. Every other field of an entry stays a question.
+  static final Map<int, ZenMergePolicy> goalAllocations = {
+    _tag(GoalAllocation(), 'recordedOrder'): ZenMergePolicy.latest,
   };
 
   /// `Plan.reminder.lead_days` is `optional`: a lead time of 0 is a value and the default (1) is absent

@@ -9,6 +9,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prudent_local_client/repository/local_data_export.dart';
 import 'package:prudent_local_client/repository/local_prudent_repository.dart';
+import 'package:prudent_local_store/prudent_local_store.dart' show Ledger, LedgerGoals;
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/budgets.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/imports.pb.dart';
@@ -301,6 +302,48 @@ void main() {
       CreateGoalAllocationRequest(),
     );
     expect(failureCode((refused as ZenFailure).error), 'invalid');
+  });
+
+  test('the data copy lists the envelope history as the screens do, newest recorded first', () async {
+    final ledger = Ledger(devices.phone.ledger.store, clock: () => 1000);
+    final goal = ok(
+      await ledger.createGoal(
+        CreateGoalRequest(
+          name: 'Bike',
+          currency: 'PLN',
+          targetAmountMinor: Int64(20000),
+        ),
+      ),
+    );
+    final account = ok(
+      await ledger.createAccount(
+        wire.CreateAccountRequest(
+          name: 'Pot',
+          type: wire.AccountType.ACCOUNT_TYPE_CASH,
+          isActive: true,
+          eligibleForGoals: true,
+          balances: [
+            wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(10000)),
+          ],
+        ),
+      ),
+    );
+    expect(account.value.id, isNotEmpty);
+    // Eight in one millisecond, so that an order by id or by time cannot pass by chance.
+    final ids = [
+      for (var i = 1; i <= 8; i++)
+        ok(
+          await ledger.createGoalAllocation(
+            CreateGoalAllocationRequest(
+              kind: GoalAllocationKind.GOAL_ALLOCATION_KIND_ALLOCATE,
+              targetGoalId: goal.id,
+              amountMinor: Int64(i),
+            ),
+          ),
+        ).id,
+    ];
+    final copy = ok(await const LocalDataExport().build(ledger));
+    expect(copy.goalAllocations.map((e) => e.id), ids.reversed);
   });
 
   test('plans, occurrences and reminders come from unit 6b, as of the device clock', () async {
