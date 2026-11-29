@@ -62,14 +62,6 @@ ZenIssueAction _action(
 ) {
   final choices = action.choices;
   if (choices != null) {
-    // One candidate is a button that names it: jZen's choice prompt asserts at least two
-    // (jZenDev/jZen#288).
-    if (choices case [final only]) {
-      return ZenIssueAction(
-        label: _onlyChoiceLabel(action.code, _nameOf(store, only), t),
-        run: () => action.run(only),
-      );
-    }
     return ZenIssueAction.choose(
       label: _label(action.code, t),
       choices: [for (final id in choices) (id, _nameOf(store, id))],
@@ -125,16 +117,6 @@ String _label(String code, LocalLocalizations t) => switch (code) {
   'revoke_reset' => t.actionRevokeOneReset,
   _ => t.actionUnknown(code, ''),
 };
-
-/// The button of a choice that has one candidate. The other choices are made only for two or more
-/// records (two corrections, two accounts with one number, two resets), so they have no wording here.
-String _onlyChoiceLabel(String code, String name, LocalLocalizations t) =>
-    switch (code) {
-      'move_to_account' => t.actionMoveToAccount(name),
-      'move_to_category' => t.actionMoveToCategory(name),
-      'choose_default_account' => t.actionChooseDefaultAccount(name),
-      _ => t.actionUnknown(code, name),
-    };
 
 /// The title and the description of an issue, by its code. A code this build has no words for (a
 /// check a later unit adds) is still shown, named by its code, with its actions.

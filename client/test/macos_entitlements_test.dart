@@ -1,8 +1,9 @@
-// The macOS runner's sandbox must let the app write the file a person chooses (jlogicsoftware/prudent#286).
+// Each macOS runner's sandbox must let the app write the file a person chooses
+// (jlogicsoftware/prudent#286, and Prudent Local's runner, jlogicsoftware/prudent#296).
 // `file_picker_darwin` refuses `saveFile` with ENTITLEMENT_REQUIRED_WRITE, before any panel opens,
 // unless the signed app carries `files.user-selected.read-write`, and every other suite stands in for
 // the plugin, so only the files themselves can say. The read-write entitlement also covers opening a
-// file, which is what the statement picker needs.
+// file, which is what the statement picker and Prudent Local's "Move my data in" need.
 @TestOn('vm')
 library;
 
@@ -13,9 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 const _write = 'com.apple.security.files.user-selected.read-write';
 const _read = 'com.apple.security.files.user-selected.read-only';
 
-/// The runner folders held to the rule, relative to `client/`. Another app's runner is added here
-/// (Prudent Local's is jlogicsoftware/prudent#296).
-const _runners = ['macos/Runner'];
+/// The runner folders held to the rule, relative to `client/`. Another app's runner is added here.
+const _runners = ['macos/Runner', '../local/prudent_local_client/macos/Runner'];
 
 /// Whether an entitlements property list sets [_write] to true. Comments are dropped first, so a
 /// commented-out grant does not count.

@@ -112,10 +112,14 @@ void main() {
       expect(find.text(l.issueRecordAccountMissing), findsOneWidget);
       await app.tapText(l.issueRecordAccountMissing);
       expect(find.text(l.issueRecordAccountMissingBody), findsOneWidget);
-      expect(find.text(l.actionMoveToAccount('Savings')), findsOneWidget);
+      expect(find.text(l.actionMoveToAnotherAccount), findsOneWidget);
 
-      await app.tapReal(find.text(l.actionMoveToAccount('Savings')));
-      await app.settle();
+      await app.tapReal(
+        find.text(l.actionMoveToAnotherAccount),
+        wait: const Duration(milliseconds: 100),
+      );
+      await app.tapText('Savings');
+      await app.tapReal(find.text(s.issueContinue));
       final moved = devices.phone.prudent.records.list().dataOrNull!.single;
       expect(moved.posting.accountId, savings);
       expect(find.text(l.issueRecordAccountMissing), findsNothing);
