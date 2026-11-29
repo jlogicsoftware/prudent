@@ -509,6 +509,7 @@ const GoalAllocation$json = {
     {'1': 'created_at_ms', '3': 8, '4': 1, '5': 3, '10': 'createdAtMs'},
     {'1': 'created_by', '3': 9, '4': 1, '5': 9, '10': 'createdBy'},
     {'1': 'compensates', '3': 10, '4': 3, '5': 9, '10': 'compensates'},
+    {'1': 'recorded_order', '3': 11, '4': 1, '5': 3, '10': 'recordedOrder'},
   ],
   '8': [
     {'1': '_source_goal_id'},
@@ -524,8 +525,8 @@ final $typed_data.Uint8List goalAllocationDescriptor = $convert.base64Decode(
     'xJZIgBARIaCghjdXJyZW5jeRgFIAEoCVIIY3VycmVuY3kSIQoMYW1vdW50X21pbm9yGAYgASgD'
     'UgthbW91bnRNaW5vchISCgRub3RlGAcgASgJUgRub3RlEiIKDWNyZWF0ZWRfYXRfbXMYCCABKA'
     'NSC2NyZWF0ZWRBdE1zEh0KCmNyZWF0ZWRfYnkYCSABKAlSCWNyZWF0ZWRCeRIgCgtjb21wZW5z'
-    'YXRlcxgKIAMoCVILY29tcGVuc2F0ZXNCEQoPX3NvdXJjZV9nb2FsX2lkQhEKD190YXJnZXRfZ2'
-    '9hbF9pZA==');
+    'YXRlcxgKIAMoCVILY29tcGVuc2F0ZXMSJQoOcmVjb3JkZWRfb3JkZXIYCyABKANSDXJlY29yZG'
+    'VkT3JkZXJCEQoPX3NvdXJjZV9nb2FsX2lkQhEKD190YXJnZXRfZ29hbF9pZA==');
 
 @$core.Deprecated('Use scheduleDescriptor instead')
 const Schedule$json = {

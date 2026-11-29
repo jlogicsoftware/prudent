@@ -229,9 +229,11 @@ recomputed) would give different figures from the server whenever an earlier rec
 is rejected unless the server changes too.
 
 **Goal allocations** need nothing new: they are append-only on the server (trigger,
-`goal_allocations.sql:72–82`) and immutable locally, each with a random id, so two devices' entries
-never conflict; the envelope is a sum (D1); the rules that two entries together can break are
-integrity issues (D6).
+`goal_allocations.sql:72–82`) and immutable locally. An entry a person makes has a random id, so two
+devices' entries never conflict; a repair (ADR-120) and a moved entry (ADR-123) carry the same id on
+every device that makes them, and their place in the history, the one thing that can then differ,
+merges to the larger number (ADR-141). The envelope is a sum (D1); the rules that two entries
+together can break are integrity issues (D6).
 
 **Same-intent timestamps.** Revoking a reset on two devices sets `revoked_at` to two different
 clock readings: a conflict about *when*, not *whether*. The same holds for `status_changed_at`
@@ -326,7 +328,7 @@ Stored messages (as they will be stored locally; the reason is in the last colum
 
 | Field | Class | Why |
 |---|---|---|
-| every field | Immutable | append-only on the server (trigger); random ids, so two devices' entries never meet. Breaks across entries are D6 |
+| every field | Immutable | append-only on the server (trigger). Two devices write one id only for a repair (ADR-120) or a move (ADR-123); the store's `recorded_order` then merges to the larger number (ADR-141). Breaks across entries are D6 |
 
 **`Plan`** (`plans.proto`)
 
@@ -584,7 +586,7 @@ kind, account, amount, currency, title) in date order) and **`record_list_order`
 | 6.44 | Notifications: next 30 days, 09:00 device time, no amount, reconciled | `client/lib/notification/` (already client-side, ADR-056/057) | moves with the shared package; existing client suite |
 | 6.45 | The goal "today" defaults to the server's UTC date | `GoalResource.java:305`; ADR-052 | parity pins `asOf` (finding F-07) |
 | 6.46 | list — goals by `status` (exact constant name, an unknown one refused), ordered `created_at, id` | `GoalResource.java:68–69,308–316`; `GoalEntity.java:86–88` | parity scenario `goal_lists` |
-| 6.47 | list — envelope history by `goalId` (as source or target; a malformed id refused), ordered `created_at desc, id` | `GoalAllocationResource.java:69–70`; `GoalAllocationEntity.java:83–86` | `goal_lists` |
+| 6.47 | list — envelope history by `goalId` (as source or target; a malformed id refused), newest recorded first (server: `recorded_seq`, ADR-139; Local: `recorded_order`, ADR-141) | `GoalAllocationResource.history`; `GoalAllocationEntity` | `goal_lists` |
 | 6.48 | list — budgets by optional `month` and `categoryId`, ordered month, currency, category | `BudgetResource.java:86–92`; `BudgetEntity.java:120–148` | parity scenario `budget_lists` |
 | 6.49 | list — the budget summary needs `month` and `currency` | `BudgetResource.java:115–122` | `budget_lists` |
 | 6.50 | list — reset history by optional `categoryId` and `currency`, ordered `created_at desc, id` | `BudgetCarryOverResetResource.java:75–83`; `BudgetCarryResetEntity.java:153` | `budget_lists` |

@@ -1,3 +1,4 @@
+import 'package:prudent_local_core/prudent_local_core.dart';
 import 'package:zen_core/zen_core.dart';
 
 import '../prudent_local_store.dart';
@@ -92,7 +93,8 @@ final class IntegrityRunner {
   }
 
   /// Every issue the store breaks now, ordered by id; or the store's error when a record cannot be
-  /// read, which is never reported as "no issues".
+  /// read, or an error when a figure leaves the 64-bit range, neither of which is ever reported as
+  /// "no issues".
   ZenResult<List<IntegrityIssue>> evaluate() {
     final StoreSnapshot snapshot;
     switch (StoreSnapshot.read(store)) {
@@ -102,15 +104,19 @@ final class IntegrityRunner {
         return ZenResult.err(error);
     }
     final found = <String, IntegrityIssue>{};
-    for (final check in checks) {
-      for (final issue in check.check(snapshot, store)) {
-        if (found.containsKey(issue.id)) {
-          throw StateError(
-            'check ${check.name} reported ${issue.id}, which another check reported',
-          );
+    try {
+      for (final check in checks) {
+        for (final issue in check.check(snapshot, store)) {
+          if (found.containsKey(issue.id)) {
+            throw StateError(
+              'check ${check.name} reported ${issue.id}, which another check reported',
+            );
+          }
+          found[issue.id] = issue;
         }
-        found[issue.id] = issue;
       }
+    } on MoneyOverflow catch (overflow) {
+      return ZenResult.err(ZenUnknownError('A figure left the 64-bit range ($overflow).'));
     }
     final ids = found.keys.toList()..sort();
     return ZenResult.ok(List.unmodifiable([for (final id in ids) found[id]!]));

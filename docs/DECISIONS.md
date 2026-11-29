@@ -13,6 +13,119 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-141 — Prudent Local lists the envelope history in the order entries were recorded, by a number each entry carries
+
+**Date:** 2026-11-28. **Status:** accepted. **Closes:** the gap ADR-139 left under "Prudent Local: not changed"
+(jlogicsoftware/prudent#284 is the server's half; this change has no issue of its own). **Changes:** ADR-116 (the order of
+the local history) and ADR-102 (one merge policy more). **Builds on:** ADR-111, ADR-120, ADR-123, ADR-139.
+**jZen:** consumes `ZenMergePolicy.latest` (jZenDev/jZen#235) at `JZEN_REF` `24cd68c`; files nothing.
+
+### The gap
+
+`Ledger.listGoalAllocations` ordered by `created_at_ms` descending, then by the random id. Two entries of one millisecond
+came out in either order, a clock stepped back put a newer entry lower, and a move (ADR-123) dropped the order the server's
+export lists. The server lists the order its database recorded (ADR-139). Devices share no such counter.
+
+### Decision: the number
+
+- **`GoalAllocation.recorded_order`** (store message, field 11, `int64`): synced, written once with the rest of the entry, not
+  on the wire and shown nowhere. `created_at_ms` stays what the clock said.
+- **An entry's number is the writing device's clock in milliseconds, raised above every entry the device holds**:
+  `max(now, highest held + 1)`, over all goals (`RecordedOrder.after`).
+- **The history is ordered by the number, newest first, then by `created_at_ms` newest first, then by id**
+  (`RecordedOrder.newestFirst`). It is the only place that orders it; the data copy reads the same list.
+- So **an entry is written above everything its device held**, whatever any clock said. Only a later move can lift one of
+  those above it ("What it does not do").
+- **Entries two devices wrote apart have no common order of recording.** They fall by their numbers, which are the times the two
+  clocks said unless raised; equal numbers by the clock's time, then the id. Every device that holds the same entries lists them
+  alike.
+- **An entry that arrives between the numbering and the write** (a second call, a sync's receive) could end up above an entry
+  written after it. The write's precondition sees an entry the numbering did not, refuses, and the entry is built again.
+- **One entry numbered twice keeps the larger number** (`StorePolicies.goalAllocations`). Two devices that move two exports of
+  one account can do that: a later export may hold an entry below one both hold, committed after the earlier export was taken
+  (ADR-139's overlapping writes). Where its time is not earlier than the other's, that raises the numbers above it. The
+  server's history only grows, so the later export holds all the earlier one does and its numbers are never smaller: the larger
+  of each is its order. The
+  policy reads the two values and nothing about which write came later. It is the first one that is not a time two people
+  meant alike (ADR-102): nobody chose either number. Every other field of an entry stays a question.
+
+### Decision: who else writes entries
+
+- **Repairs (ADR-120):** `max(highest of the entries read + 1, latest of their created_at_ms + 1)`. Only the entries read
+  take part, because two devices that apply one repair must write the same bytes, and the rest of their histories differ.
+- **The move (ADR-123):** the export lists the history newest recorded first (ADR-139), so the entries are numbered from the
+  oldest, `max(created_at_ms, previous + 1)`. A function of the export alone: two devices moving one export still write the same
+  bytes. An export made before ADR-139 lists by `created_at desc, id`, which was the server's order then, and keeps it. A
+  `created_at_ms` above 2^62 is refused (`move_in.invalid_value`), because the numbers would have no room above it.
+- **The data copy** now lists goal allocations in the history's order, as the screens and the server's export do. It listed
+  them by id. The numbers are not on the wire, so the list is all that says the order. No move reads a Local copy today:
+  `MoveIn` accepts only the server's id form.
+- **Entries without a number** (written by a build before this one) take their `created_at_ms` as their number, and at most
+  2^62. They are never rewritten. Among themselves they read as before (two above 2^62 fall by their times all the same), and
+  an entry written afterwards goes above them.
+- **A time no clock says** can be in a store only where an earlier build moved in a hand-edited export. Without the 2^62 limit
+  an entry stamped with the largest 64-bit time left no number above it: reading the issues threw, and every new entry was
+  refused. The time itself stays as stored, and a repair of such an entry takes that time plus one, which wraps, as before.
+  A stored number with none above it, which no build writes, refuses the next entry rather than wrapping, and
+  `IntegrityRunner.evaluate` answers an error instead of throwing.
+
+### Considered and not done
+
+- **A plain counter**, `highest held + 1`. It orders one device correctly, but entries written apart by how many each device
+  had recorded: a device that recorded three entries offline before the other recorded one would list some of them above it.
+- **Raising `created_at_ms` itself.** No new field, but the person would be shown a time no clock said, unlike the server.
+- **Version vectors, or each entry naming what came before it.** They tell "written apart" from "written after", which the
+  number does not, and still need a rule for entries written apart. Larger, and nothing here needs the difference.
+- **No merge policy, leaving two numbers as a conflict.** The person would be asked to choose between two raw values of a field
+  no screen shows.
+
+### What it does not do
+
+- **A clock far ahead is followed.** After a device a day ahead syncs, the others number their entries just above its number
+  until their clocks pass it. The order of recording still holds; entries written apart in that time fall by how many each had
+  recorded since, and only then by their clocks.
+- **A later move's larger numbers can lift an older entry above one this device recorded afterwards, where its clock was not
+  past it.** It takes two differing exports moved in apart, and an entry recorded between a move and the sync in the same
+  millisecond as a moved one or earlier. A repair is numbered the same way. No figure changes.
+- **In the history of all goals, a repair can sit below another goal's entry that its device recorded earlier**, because its
+  number looks only at what it compensates. Each goal's own history, which is what the screens show, is right.
+- **Mixed builds:** an earlier build writes no number and reads none. Its entries take their place by time, possibly below
+  entries they were recorded after, and devices on the two builds can list the same entries in different orders. One repair
+  written by both builds merges, the number being present on one side only. jZen asks every device to declare a collection's
+  merge policies alike, and an earlier build declares none here: from the code, not reproduced, an old build that received two
+  numbers not yet merged would show a conflict on a field it cannot name, until a new build merged them. Prudent Local is not
+  released (unit 12 is open).
+- The carry-over reset and import session lists are still ordered by creation time, then id.
+
+### Verified
+
+On 2026-11-28 and 2026-11-29 in the worktree, on `main` at `d663206`. After the review the Dart suites and analyzers ran in a
+scratch copy against jZen at the pin `24cd68c`, because the sibling checkout had moved to `fe7d5d1`.
+
+- **New tests seen failing without their change:** one device (a tie in one millisecond, a clock stepped back, calls made at
+  once, entries without a number), two devices (an entry after one from a clock a day ahead, a repair after both clocks stepped
+  back), the move (the export's order, then a new entry), the data copy, two exports of one history moved in apart, the merge
+  policy, and the largest time and the largest number. The tests of an entry delivered between numbering and write and of one
+  repair written without and with a number were added to the finished behaviour.
+- **Seventeen deliberate breakages each fail a test:** ordering by time again, a new entry numbered by the clock alone,
+  numbering from one goal only, no rebuild when overtaken, a repair without a number or numbered from the whole history, a move
+  without numbers or numbered the wrong way round, a plain counter, an unnumbered entry counted as zero, a tie ignoring the
+  clock, the data copy sorted by id, no merge policy, the earlier number kept, no limit on an unnumbered time, a wrapping next
+  number, and `evaluate` letting the overflow out.
+- `local/prudent_local_store` (846), `local/prudent_local_core` (3978) and the Local client's suite with the macOS defines (106)
+  passed, as did the analyzers on the store, the Local client and the parity server.
+- The server/Local parity suite (37, the move included) passed against a private Supabase stack, removed afterwards. The parity
+  harness writes envelope entries under a clock that runs backwards; with the ledger ordering by time again, `goal_lists.json`
+  failed against the live server (run before the review's changes, which left that order as it was). The end-to-end suite (7)
+  passed then too; the client it drives is unchanged.
+- `verify:controls`, `verify:boundaries`, `verify:local-release` and `verify:golden` passed. The tracked store messages are what
+  the pinned generator writes. The wire contract changed in no field.
+- The review of the first version ran builds without and with the number against one folder: one repair applied on both was one
+  record with no conflict, and the older build kept the number as a field it does not know.
+- **Not verified:** nothing on a device, and sync only through jZen's folder transport, not CloudKit.
+
+---
+
 ## ADR-140 — Prudent Local's integrity repairs ask for a choice or a name through jZen's own prompts; a choice with one candidate stays a button
 
 **Date:** 2026-11-28. **Status:** accepted. **Part of:** jlogicsoftware/prudent#277, which stays open until jZenDev/jZen#288 lets
