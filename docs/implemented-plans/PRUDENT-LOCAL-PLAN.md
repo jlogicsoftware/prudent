@@ -337,7 +337,7 @@ ADR. **Done when:** `PrivacyCoverageTest` sees the new fields, `verify:contracts
 round-trips.
 
 **Status (ADR-110, ADR-117):** built on the server and on every platform of the server-connected app; the key travels as `record_import_keys` beside the record, and "Save to a file" is
-`zenSaveFile` (jZenDev/jZen#246, PR #254) on iOS, Android, macOS, Windows, Linux and web. On macOS every save failed until the runner got `files.user-selected.read-write` (ADR-132, jlogicsoftware/prudent#286), tried once on a Mac in a throwaway probe with synthetic data; on the web a download shows no confirmation (jZenDev/jZen#283). **Open:** the save sheet has not been run on a real phone, Windows or Linux, in the web app in a browser, nor in the unmodified app against a server; that belongs to unit 12.
+`zenSaveFile` (jZenDev/jZen#246, PR #254) on iOS, Android, macOS, Windows, Linux and web. On macOS every save failed until the runner got `files.user-selected.read-write` (ADR-132, jlogicsoftware/prudent#286), tried once on a Mac in a throwaway probe with synthetic data; on the web a download is confirmed as handed to the browser's downloads (jZenDev/jZen#283, ADR-142). **Open:** the save sheet has not been run on a real phone, Windows or Linux, in the web app in a browser, nor in the unmodified app against a server; that belongs to unit 12.
 
 ### Unit 10b — Moving data in
 As decided in ADR-103: the export read from a file into an empty store, opening amounts rebuilt from the
@@ -385,13 +385,17 @@ PIN, a lost device.
    as a user would; the Windows and Linux keystores, Android `FLAG_SECURE` and the owner check, QR scanning and real
    Syncthing/Dropbox/OneDrive folders have not been exercised (ADR-121). Windows has no biometric or device-owner check by jZen's design (ADR-086).
 2. **CloudKit**: no paid Apple Developer Program or iCloud entitlement, so no CloudKit run has happened (jZenDev/jZen#236 is consumed, unseen).
+   jZenDev/jZen#284 (the change token waits for unsaved records) and #285 (`ZenSync.start` without the entitlement) are fixed upstream
+   and consumed (ADR-142), but #284 has never run against real CloudKit: try it there before adding any remote-notification background
+   mode (ADR-137).
 3. **A signed macOS build.** An unsigned one cannot reach the Keychain (`-34018`) and refuses to open, a non-release `ZEN_ENV=dev` build excepted (ADR-127); the integration test (run with `ZEN_ENV=local`) asserts that refusal, so
    the suite proves the refusal and **not** the signed path (ADR-121). **The signed device run must be a non-dev build (`ZEN_ENV=prd`, or `local`)**: a dev build keeps its key in the login keychain and would not test the data-protection path.
 4. **Real release signing.** Android release uses the debug key; iOS, macOS and Windows have no real signing (ADR-124; jlogicsoftware/prudent#275).
 5. **The Android analytics benchmark**: run `runAnalyticsBenchmark` (`local/prudent_local_store/tool/analytics_benchmark.dart`) in a Flutter harness on a
    real mid-range Android phone at 50 000 records and write the figures into a successor ADR (ADR-118 is append-only). Unit 7's "Done when" bound is not met until then.
 6. **The save-file sheet on devices** (`zenSaveFile`): never run by the real apps on a real device or platform, on any of macOS, Windows, Linux, iOS, Android (a throwaway probe of the server-connected app's screen saved once on a Mac, ADR-132, and does not stand in for this step); and on
-   Linux the move to `file_picker_linux` (a dialog helper such as zenity or kdialog) was not read for runtime requirements (ADR-110, ADR-117, ADR-121).
+   Linux the move to `file_picker_linux` (a dialog helper such as zenity or kdialog) was not read for runtime requirements (ADR-110, ADR-117, ADR-121). In a Mac
+   build of Prudent Local also pick a file for "Move my data in" and a statement: the entitlement for all three panels arrived with ADR-142.
 7. **Notifications firing**: no local notification has been seen to fire or be cancelled on a device (ADR-056 to ADR-058, ADR-119).
 8. **A native-speaker review of every uk and pl string**, Local's and the server-connected app's (e.g. 'Dalej' vs 'Kontynuuj', ADR-124); none has been reviewed.
 9. **The native file picker and a real Erste export** for import and for moving data in: a real statement (none may be committed, ADR-088), the picker on
@@ -460,8 +464,11 @@ From `docs/plans/prudent-local-phase0.md` §0.3, each with the unit that owns it
 | jZenDev/jZen#239 | erase everywhere — **merged (PR #253), consumed by unit 9 (ADR-121)** | 9 (ADR-100 T24) |
 | jZenDev/jZen#240 | screen-capture protection — **merged (PR #253), consumed by unit 9 (ADR-121): on** | 9 (ADR-100 T15) |
 | jZenDev/jZen#256 | a `ZenIssueAction` cannot ask for a choice or a text — **filed by unit 9; merged (PR #258), consumed by ADR-140** (jlogicsoftware/prudent#277) | 9 |
-| jZenDev/jZen#288 (open) | a `choose` action with one candidate asserts in `ZenRadioGroup`; one candidate stays a button naming it until fixed (ADR-140); jlogicsoftware/prudent#277 stays open for it | 9 |
-| jZenDev/jZen#289 (open) | the choice prompt shows its title twice; cosmetic (ADR-140) | 9 |
+| jZenDev/jZen#288 | a `choose` action with one candidate asserted in `ZenRadioGroup` — **merged (PR #291), consumed by ADR-142** (jlogicsoftware/prudent#277) | 9 |
+| jZenDev/jZen#289 | the choice prompt showed its title twice — **merged (PR #299), consumed by ADR-142** | 9 |
+| jZenDev/jZen#282 (open) | the macOS save entitlement: **documented and gated upstream (PR #300), consumed by ADR-142**; open until a file is written through the macOS panel | 9, 10a |
+| jZenDev/jZen#284, #285 | the CloudKit change token, and `ZenSync.start` without the entitlement — **merged, consumed by ADR-142**; neither run against real CloudKit | 12 |
+| jZenDev/jZen#286 | conflict sides could omit a disputed value — **merged (PR #295), consumed by ADR-142** | 5–7, 9 |
 | jZenDev/jZen#244 | a merge policy over a group (a reset's revocation: who and when) — **merged (PR #249), consumed by unit 8b (ADR-114)**; unit 6a relies on it (ADR-116) | 4, 6a |
 | jZenDev/jZen#245 | a proto3 field set to its default differs from an unset one in the merge — **merged (PR #254, jZen `4fa887a`); consumed by unit 8b for the import sessions (ADR-114) and for the unit 4/5 collections by ADR-115** | 4, 5 (every write path), 8b |
 | jZenDev/jZen#246 | save-file capability on iOS and Android | 10a (mobile half) — fixed by PR #254, consumed (ADR-117) |
@@ -489,10 +496,10 @@ Known work left by the plan, each with its issue:
 - The Local occurrence and reminder lists do not answer `Settled` — jlogicsoftware/prudent#274 (nit of the review of #269).
 - Android release uses the debug key; iOS, macOS and Windows have no real signing — jlogicsoftware/prudent#275 (the real signing configuration also serves unit 12).
 - One low finding from the review of #265: a conflict about a record's account alone leaves it out of both analytics figures, though neither reads
-  the account — jlogicsoftware/prudent#276, blocked on jZenDev/jZen#286 (`ZenConflict.sides` can omit a disputed value). The review's other four
-  findings under that issue are done.
-- Integrity repairs ask for a choice or a name through jZen's own prompts — jlogicsoftware/prudent#277, done in part by ADR-140. The issue
-  stays open: a choice with one candidate is still a button naming it, until jZenDev/jZen#288.
+  the account — jlogicsoftware/prudent#276. jZenDev/jZen#286 (`ZenConflict.sides` could omit a disputed value) is consumed (ADR-142), so it is no
+  longer blocked. The review's other four findings under that issue are done.
+- Integrity repairs ask for a choice or a name through jZen's own prompts — jlogicsoftware/prudent#277, done by ADR-140 and, for a
+  choice with one candidate, ADR-142.
 - Nits from the reviews of #269 and #272 (unreadable-store 'Retry', raw English `syncProblem`, the comment
   stripping and line-based transport gates, 'Dalej' vs 'Kontynuuj', the probe's untested branch, no old-format fixture for ADR-125) —
   jlogicsoftware/prudent#278.
@@ -502,6 +509,8 @@ Known work left by the plan, each with its issue:
 - The file dialogs left plaintext copies of a picked statement or export, and of a saved copy, in the app's storage — jlogicsoftware/prudent#309
   (found by the review of #285), fixed by ADR-138; seeing it on real devices is unit 12's, item 15.
 - The server policy said "Save to a file" was not on iOS and Android, which ADR-117 made untrue — jlogicsoftware/prudent#286 (found by unit 13, ADR-128), fixed in `docs/privacy-policy.md`, together with the macOS runner's read-only entitlement, which made the save fail there (ADR-132); seeing the save sheet on a real device is still unit 12's, item 6.
-- Prudent Local's macOS runner grants no `files.user-selected` entitlement, so saving a copy is expected to fail there (read from the plugin's code); that its open dialogs fail too is an inference, since `file_selector_macos` makes no entitlement check. Nothing was run — jlogicsoftware/prudent#296 (found by the review of #286).
+- Prudent Local's macOS runner granted no `files.user-selected` entitlement (found by the review of #286) — jlogicsoftware/prudent#296,
+  fixed by ADR-142. A probe build on a Mac put up a panel for each of the three calls; no file was written or read through one,
+  which is unit 12's.
 - Main's push run at `f858dbf` was red on a two-device test-harness flaw, fixed by jlogicsoftware/prudent#281 (ADR-126), green from `8447f8f` (see unit 11); the reference helper's same flaw is jZenDev/jZen#263, open.
 - The import crash test once saw the commit succeed — jlogicsoftware/prudent#282.

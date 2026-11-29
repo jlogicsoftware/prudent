@@ -13,6 +13,76 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-142 — Prudent moves to jZen `fe7d5d1`: conflict sides hold every disputed version, a single candidate is a choice, and two workarounds go
+
+**Date:** 2026-11-28. **Status:** accepted. **Answers:** jlogicsoftware/prudent#277, jlogicsoftware/prudent#296.
+**Builds on:** ADR-111, ADR-132, ADR-137, ADR-138, ADR-140. **jZen:** moves `JZEN_REF` from `24cd68c` to
+`fe7d5d160abd94fd0cc3cab0b8df7e45b1fbd451` (jZen ADR-088 to ADR-090, proposed upstream).
+
+### Decision
+
+- **A repair with one candidate is a choice like any other** (jZenDev/jZen#288). The one-candidate button and its strings
+  `actionMoveToAccount`, `actionMoveToCategory` and `actionChooseDefaultAccount` are deleted.
+- **Prudent Local's macOS runner grants `files.user-selected.read-write`** in both entitlements files, which covers its open
+  panels too. `client/test/macos_entitlements_test.dart` holds both apps' runners, beside jZen's
+  `verify:save-file-entitlements` (jZenDev/jZen#282), now a step of `zen:test:client`.
+- **The two `file_picker_lock_test`s are deleted.** `zen_save_file` requires `file_picker_darwin` 2.5.2 (jZenDev/jZen#287):
+  `flutter pub get` raised a lock edited back to 2.5.1. Only a deliberate dependency override kept 2.5.1. No Prudent lock
+  file changed.
+- **On the web the privacy export now says it was handed to the browser's downloads** (jZenDev/jZen#283); the wording existed.
+- **Conflict sides hold every disputed version** (jZenDev/jZen#286). No product code changed: the ledger and analytics already
+  read every side. Prudent's Polish `zen_ui_store` strings gained the four new ones and the changed one.
+- **No background mode is added.** jZenDev/jZen#284 is fixed upstream and not run against real CloudKit. With jZenDev/jZen#285,
+  an Apple build without the entitlement gets a failed sync start: Prudent Local keeps no transport and its sync banner says
+  that sync is off, with the cause (the banner is read from code).
+- **The `run:dev` summary names `task zen:stop:supabase`** (jZenDev/jZen#280).
+- **Nothing for jZenDev/jZen#279:** jZen's demo now sends the picked language to the server, which Prudent already does
+  (ADR-130).
+- `analytics.dart` is unchanged: jlogicsoftware/prudent#276 item 1 is a separate change.
+
+### What this supersedes, and why
+
+- **"A choice with exactly one candidate stays a plain button that names it"** (ADR-140) → **removed.** *Why:* jZen draws a
+  one-option radio group. ADR-140's note on a doubled heading (jZenDev/jZen#289) is fixed upstream too.
+- **"a test in each app fails below it"** (ADR-138) → **removed.** *Why:* the dependency constraint now enforces it.
+- **"the app shows no confirmation"** on the web (ADR-132) → **it does.**
+- **"without that define the same build crashed after the store opened"** (ADR-137, what was checked) → **it starts.**
+
+### Consequence
+
+- A category that only a second side of one device names can no longer be deleted. At `24cd68c` the delete went through
+  (`ledger_two_devices_test`).
+- The same holds for an account: it cannot be deleted, with or without its records, while any side names it, and a disputed
+  posting with a side on it leaves it out of the balance and refuses a balance correction. At `24cd68c` two devices could
+  answer differently. The delete, the correction and the balance naming the record were probed in this change's review, with two
+  stores. Free money, `ALLOCATE`, a carry-over reset and the budget figures use the same readers: read from code, not probed.
+- On Linux a failed file chooser request may answer as a cancel, so the screen says nothing (jZen's README; not run).
+- **Checked** on 2026-11-29 on a Mac (Flutter 3.50.1; CI pins 3.50.0), in private clones of Prudent and of jZen at the new
+  pin, so the shared checkout was not written:
+  - `zen:test:client` (with its widget-file, design-import and entitlement gates; server-connected app 554, Local app 124,
+    `prudent_ui` 52), `test:local-core` (3978), `test:local-store` (830), `test:server` (1340), `verify:golden`, `test:admin`,
+    `verify:analyze`, `verify:contracts` and the other static gates passed.
+  - `test:e2e` passed, the parity suite included, on a private Supabase stack with its own ports, removed afterwards.
+  - The Local suite with the iOS define: 120 passed, 4 failed; with the Android define: 122 passed, 2 failed. At `39b46aa` with
+    jZen `24cd68c` the same tests fail (two contrast checks, iOS only; `move_in_test`'s uk and pl refusals).
+  - The two new store assertions fail at `24cd68c`. The entitlement gate and test fail without the key.
+  - The server-connected app's web (Wasm) build, the admin build, `zen:build:runners` and `build:local:runners` (macOS,
+    iOS simulator and Android, debug), `build:local:runners:release` (macOS, unsigned iOS and Android, release), the merged
+    Android manifests, `verify:swiftpm` and `test:local-release-refusal` passed. No lock file changed.
+  - A throwaway macOS release build of Prudent Local called the app's three dialogs. Without the key, saving threw
+    `ENTITLEMENT_REQUIRED_WRITE`, and for "Move my data in" and the statement no panel appeared and the call had not answered
+    after 8 s. With it, each call put up a second window (for saving, the app held an `NSSavePanel`) and waited.
+  - A debug build on a temporary iOS 27.0 simulator, without `ZEN_SYNC` or the entitlement, was running on its first-run
+    screen after 40 s.
+- **Not verified:** a file written or read through a Mac panel; the panels' content, which nobody looked at; Linux and Windows
+  builds; the web download in a browser; real CloudKit; any device; `test:native`; the new Polish strings by a native speaker.
+- **ADR-141 was merged beside this change.** Its "at `JZEN_REF` `24cd68c`" says where it was written and checked; its
+  `ZenMergePolicy.latest` is consumed at `fe7d5d1` from here on, and ADR-141 stays as written. On the merged tree (`e39f4f5`
+  and this change) `test:local-store` (847), `zen:test:client` (554, Local app 125, `prudent_ui` 52), `verify:analyze`,
+  `verify:controls`, `verify:boundaries` and `verify:local-release` passed.
+
+---
+
 ## ADR-141 — Prudent Local lists the envelope history in the order entries were recorded, by a number each entry carries
 
 **Date:** 2026-11-28. **Status:** accepted. **Closes:** the gap ADR-139 left under "Prudent Local: not changed"

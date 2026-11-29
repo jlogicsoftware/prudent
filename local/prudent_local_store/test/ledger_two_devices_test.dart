@@ -177,6 +177,43 @@ void main() {
     },
   );
 
+  // One device can have two sides of a conflict (jZen ADR-089): the laptop merges two identical
+  // moves to Tea into one version under the phone's name, and the phone moves the record on to Fun
+  // before it hears of that. The record is shown under Fun; Tea is still one of the two sides, so it
+  // is still used and cannot be deleted from under the choice.
+  test('a category only a second side of one device names still has records', () async {
+    final l = await ledger();
+    Future<String> category(String title) async => Device.ok(
+      await laptop.createCategory(wire.CreateCategoryRequest(title: title, iconKey: 'food')),
+    ).id;
+    final tea = await category('Tea');
+    final fun = await category('Fun');
+    await devices.sync();
+    final r = await add(laptop, l);
+    await devices.sync();
+    await edit(laptop, (account: l.account, category: tea), r.id);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await edit(phone, (account: l.account, category: tea), r.id);
+    await devices.phone.syncNow();
+    await devices.laptop.syncNow();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await edit(phone, (account: l.account, category: fun), r.id);
+    await devices.sync();
+
+    for (final (device, ledger) in [(devices.laptop, laptop), (devices.phone, phone)]) {
+      final conflict = Device.ok(device.store.records.conflicts()).single;
+      expect(conflict.sides.map((s) => s.device).toSet(), {devices.phone.zen.deviceId});
+      expect(
+        conflict.sides.map((s) => s.value!.categoryId),
+        unorderedEquals([tea, fun]),
+      );
+      expect(Device.ok(device.store.records.get(r.id)).categoryId, fun);
+      final refused = await ledger.deleteCategory(tea);
+      expect(LedgerErrors.statusOf(refused.errorOrNull!), 409);
+      expect(device.store.categories.get(tea).isSuccess, isTrue);
+    }
+  });
+
   test('two notes for one record: a dispute about text leaves the money counted', () async {
     final l = await ledger();
     final r = await add(laptop, l);

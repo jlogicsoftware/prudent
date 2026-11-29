@@ -93,7 +93,8 @@ final class LedgerView {
   /// The stored occurrence states (skipped, or a reminder read) by id; see `PlanLedger`.
   final Map<String, OccurrenceState> occurrenceStates;
 
-  /// Every record in conflict, with each device's value (the deleting side omitted).
+  /// Every record in conflict. Its sides hold every disputed version, so one device can have
+  /// several (jZen ADR-089); a deleting side has no value.
   final Map<String, ZenConflict<Record>> recordConflicts;
   final Map<String, ZenConflict<Transfer>> transferConflicts;
   final Map<String, ZenConflict<AccountCurrency>> currencyConflicts;
@@ -102,7 +103,7 @@ final class LedgerView {
   final Map<String, ZenConflict<BudgetCarryOverReset>> resetConflicts;
   final Map<String, ZenConflict<Goal>> goalConflicts;
 
-  /// Every plan in conflict, with each device's value (the deleting side omitted).
+  /// Every plan in conflict, its sides as for [recordConflicts].
   final Map<String, ZenConflict<Plan>> planConflicts;
 
   LedgerView._({

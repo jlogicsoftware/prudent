@@ -765,7 +765,7 @@ tasks:
       awaited, then the web client on :8090. jZen's scripts/run-dev.sh runs server and client in
       their own process groups with stdin closed and traps INT/TERM, so a single Ctrl-C tears the
       whole stack down at once (jZen #84/#88/#89) — use `task run:client` for a hot-reload loop.
-      Supabase is left up (`supabase stop` when done).
+      Supabase is left up; the teardown names the task that stops it, `task zen:stop:supabase`.
 
       `task run:dev DEVICE=macos CLIENT_PLATFORM=macos` for a native target; the web default is
       what makes this a one-command quickstart.

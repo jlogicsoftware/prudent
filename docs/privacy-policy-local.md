@@ -322,6 +322,8 @@ What this page states but has not been seen on a device:[^unit12]
   Linux desktop (a signed macOS release build included: an unsigned one refuses to open);
 - any CloudKit sync, the hashed record names in a real container, removing a device from an Apple
   ID, the iCloud marker zone after "Erase everywhere";
+- that a file is really written when you save a copy, or read when you pick a file to move in or a
+  statement, through the file panels of a Mac build;
 - a real sync service (Syncthing, Dropbox, OneDrive) between two devices, Android's folder access,
   and what such a service's history and trash keep;
 - Android's screen-capture block, its owner check, and the Keystore after a restore;

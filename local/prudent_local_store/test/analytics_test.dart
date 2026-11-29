@@ -463,9 +463,9 @@ void main() {
 
     // Both devices move the record to one account, the laptop merges the two identical moves into
     // one version under the phone's name, and the phone changes the amount before it hears of that:
-    // two amounts survive, and `ZenConflict.sides` shows each device only one (jZenDev/jZen#286). So
-    // the sides cannot say that a conflict on `posting` is about the account alone, and any such
-    // conflict leaves the record out (jlogicsoftware/prudent#276, item 1).
+    // two amounts survive under one device, and `ZenConflict.sides` holds both (jZenDev/jZen#286).
+    // Analytics still reads a conflict on `posting` as a whole and leaves the record out; telling a
+    // dispute about the account alone from this one is jlogicsoftware/prudent#276, item 1.
     test('two surviving amounts under one author are still disputed', () async {
       final bank = ok(
         await laptop.createAccount(
@@ -487,6 +487,14 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       await edit(phone, disputed, account: bank, amount: -1800);
       await devices.sync();
+      for (final device in [devices.laptop, devices.phone]) {
+        final sides = ok(device.store.records.conflicts()).single.sides;
+        expect(sides.map((s) => s.device), [devices.phone.zen.deviceId, devices.phone.zen.deviceId]);
+        expect(
+          [for (final s in sides) s.value!.posting.amountMinor.toInt()],
+          unorderedEquals([-1000, -1800]),
+        );
+      }
       for (final (byCategory, byPeriod) in await both()) {
         expect(byCategory.value.items, isEmpty);
         expect(byPeriod.value.periods, isEmpty);
