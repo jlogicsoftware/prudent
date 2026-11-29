@@ -142,32 +142,8 @@
   "actionRecreateAccount": "Bring the account back",
   "actionRecreateCategory": "Bring the category back",
   "actionAddCurrency": "Add the currency back",
-  "actionMoveToAccount": "Move to {name}",
-  "@actionMoveToAccount": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "actionMoveToCategory": "File under {name}",
-  "@actionMoveToCategory": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "actionCategoryTakesBoth": "Let the category take both",
   "actionClearDefaultAccount": "Have no default account",
-  "actionChooseDefaultAccount": "Make {name} the default",
-  "@actionChooseDefaultAccount": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "actionMoveToAnotherAccount": "Move to another account",
   "actionMoveToAnotherCategory": "File under another category",
   "actionChooseAnotherDefault": "Choose another default account",

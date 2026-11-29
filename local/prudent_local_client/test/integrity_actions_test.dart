@@ -196,7 +196,6 @@ void main() {
         );
         // One button for the whole choice, not one per candidate.
         expect(find.text(_l.actionMoveToAnotherAccount), findsOneWidget);
-        expect(find.text(_l.actionMoveToAccount('Savings')), findsNothing);
 
         await c.ask(_l.actionMoveToAnotherAccount);
         expect(_options('Savings'), findsOneWidget);
@@ -411,8 +410,36 @@ void main() {
       },
     );
 
+    // One candidate is a choice like any other (jZenDev/jZen#288): the prompt names it, nothing is
+    // picked for the person, and nothing is written until they confirm.
     testWidgets(
-      'a single candidate is a button that names it and runs at once',
+      'move_to_account with one candidate: asked; cancel writes nothing; picked, then written',
+      (tester) async {
+        final (c, made) = await _open(tester, _l.issueRecordAccountMissing, (
+          devices,
+        ) async {
+          final ledger = devices.phone.ledger;
+          final books = await openBooks(ledger);
+          await addRecord(ledger, books);
+          final savings = await _account(ledger, 'Savings');
+          ok(await devices.phone.prudent.deleteAccount(books.account));
+          return savings;
+        });
+        await c.ask(_l.actionMoveToAnotherAccount);
+        expect(_options(RegExp('.')), findsOneWidget);
+        expect(_options('Savings'), findsOneWidget);
+        expect(_enabled(tester, _s.issueContinue), isFalse);
+        await c.cancel(_l.issueRecordAccountMissingBody);
+
+        await c.ask(_l.actionMoveToAnotherAccount);
+        await c.choose('Savings');
+        expect(c.store.records.list().dataOrNull!.single.posting.accountId, made);
+        expect(find.text(_l.issueRecordAccountMissing), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'move_to_category with one candidate: asked, picked, then written',
       (tester) async {
         final (c, travel) = await _open(tester, _l.issueRecordCategoryMissing, (
           devices,
@@ -424,14 +451,20 @@ void main() {
           ok(await devices.phone.prudent.deleteCategory(books.category));
           return travel;
         });
-        expect(find.text(_l.actionMoveToAnotherCategory), findsNothing);
-        await c.app.tapReal(find.text(_l.actionMoveToCategory('Travel')));
+        await c.ask(_l.actionMoveToAnotherCategory);
+        expect(_options(RegExp('.')), findsOneWidget);
+        expect(_enabled(tester, _s.issueContinue), isFalse);
+        await c.cancel(_l.issueRecordCategoryMissingBody);
+
+        await c.ask(_l.actionMoveToAnotherCategory);
+        await c.choose('Travel');
         expect(c.store.records.list().dataOrNull!.single.categoryId, travel);
+        expect(find.text(_l.issueRecordCategoryMissing), findsNothing);
       },
     );
 
     testWidgets(
-      'a single default candidate is a button that says what it does',
+      'choose_default_account with one candidate: asked, picked, then written',
       (tester) async {
         final (c, savings) = await _open(
           tester,
@@ -443,17 +476,20 @@ void main() {
             return savings;
           },
         );
-        expect(find.text(_l.actionChooseAnotherDefault), findsNothing);
-        await c.app.tapReal(
-          find.text(_l.actionChooseDefaultAccount('Savings')),
-        );
-        expect(
-          c.store.settings
-              .get(DerivedIds.settings)
-              .dataOrNull!
-              .defaultAccountId,
-          savings,
-        );
+        String? defaultAccount() => c.store.settings
+            .get(DerivedIds.settings)
+            .dataOrNull!
+            .defaultAccountId;
+        final missing = defaultAccount();
+        await c.ask(_l.actionChooseAnotherDefault);
+        expect(_options(RegExp('.')), findsOneWidget);
+        expect(_enabled(tester, _s.issueContinue), isFalse);
+        await c.cancel(_l.issueDefaultAccountMissingBody);
+        expect(defaultAccount(), missing);
+
+        await c.ask(_l.actionChooseAnotherDefault);
+        await c.choose('Savings');
+        expect(defaultAccount(), savings);
         expect(find.text(_l.issueDefaultAccountMissing), findsNothing);
       },
     );

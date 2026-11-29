@@ -88,8 +88,9 @@ never cached.
 (iOS, Android, macOS, Windows, Linux and the web, where the browser decides where it goes). So far
 saving to a file has been tried on a Mac only, with a test version of the app and made-up data. It
 has not yet been tried on a real phone, on a Windows or Linux computer, or in the app in a web
-browser. In a web browser the app shows no message after saving, so look in your downloads before you
-save again, or you may collect several unencrypted copies. **The file is not encrypted:** it holds all
+browser. In a web browser the app says the file was handed to your browser's downloads. The browser
+does not tell the app whether it kept the file, so look in your downloads before you save again, or
+you may collect several unencrypted copies. **The file is not encrypted:** it holds all
 of your finances in plain text, so keep it somewhere private and delete it when you have used it. The
 document also carries, for each record a statement import wrote, that record's import key — a
 fingerprint (a digest) and a number that let Prudent recognise the same statement row again after you

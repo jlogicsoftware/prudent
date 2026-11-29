@@ -49,6 +49,23 @@ class PlStoreLocalizations extends StoreLocalizations {
   @override
   String sideHeading(String device, String time) => '$device, $time';
   @override
+  String sideHeadingNumbered(
+    String device,
+    int number,
+    int count,
+    String time,
+  ) => '$device, wersja $number z $count, $time';
+  @override
+  String deviceWithVersions(String device, int count) {
+    final versions = _plural(
+      count,
+      one: '1 wersja',
+      few: '$count wersje',
+      many: '$count wersji',
+    );
+    return '$device ($versions)';
+  }
+  @override
   String get deletedHere => 'Usunięto na tym urządzeniu';
   @override
   String get notSet => '(puste)';
@@ -56,6 +73,13 @@ class PlStoreLocalizations extends StoreLocalizations {
   String get keepThisVersion => 'Zachowaj tę wersję';
   @override
   String get keepDeleted => 'Pozostaw usunięte';
+  @override
+  String get resolveChanged =>
+      'Ta pozycja zmieniła się, odkąd ją pokazano, więc nic nie zapisano. Przejrzyj wersje '
+      'poniżej i wybierz ponownie.';
+  @override
+  String get resolveSettled =>
+      'To zostało już rozstrzygnięte, więc Twojego wyboru nie zapisano.';
   @override
   String get resolveFailed =>
       'Nie udało się zapisać Twojego wyboru. Spróbuj ponownie.';
@@ -83,8 +107,8 @@ class PlStoreLocalizations extends StoreLocalizations {
   String bulkLeftHeading(int count) => 'Pozostawione dla Ciebie ($count)';
   @override
   String get bulkLeftIntro =>
-      'Te dotyczą też usunięcia albo trzeciego urządzenia, więc ten wybór ich nie obejmuje. '
-      'Rozstrzygnij każdą osobno.';
+      'Te dotyczą też usunięcia, trzeciego urządzenia albo kilku wersji z jednego urządzenia, więc '
+      'ten wybór ich nie obejmuje. Rozstrzygnij każdą osobno.';
   @override
   String bulkResult(int done, int total) =>
       'Rozstrzygnięto $done z $total. Pozostałe zmieniły się w międzyczasie albo nie dały się '
