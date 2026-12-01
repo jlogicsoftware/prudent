@@ -6,10 +6,12 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
+import '../log_failure.dart';
 import '../money.dart';
 import '../providers.dart';
 import 'account_balances_subtitle.dart';
 import 'account_edit.dart';
+import 'correction_error.dart';
 import 'delete_account_form.dart';
 import 'reconcile_account.dart';
 
@@ -55,17 +57,14 @@ class AccountTile extends ConsumerWidget {
                 ),
               );
         } on ZenError catch (error) {
+          logFailure('Correcting a balance failed.', error);
           if (!context.mounted) return;
           showDialog(
             context: context,
             builder:
                 (ctx) => AlertDialog(
                   title: Text(t.correctionsTitle),
-                  content: Text(
-                    error.message.isEmpty
-                        ? t.correctionsAlreadyBalanced
-                        : error.message,
-                  ),
+                  content: Text(correctionErrorText(t, error)),
                   actions: [
                     ZenButton(
                       label: t.okay,

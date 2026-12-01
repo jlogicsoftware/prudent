@@ -13,6 +13,19 @@ String? failureCode(Object error) {
   return code is String ? code : null;
 }
 
+/// Prudent Local's phase-0 rule a refusal enforces (§0.3, `internalData['rule']`), which tells apart
+/// refusals that share a code. The server sends none, so this is null for its refusals.
+Object? failureRule(ZenError error) => error.internalData?['rule'];
+
+/// §0.3 X.7: Prudent Local's rule for "this changed on another device while it was being saved".
+const changedMeanwhileRule = 'X.7';
+
+/// Whether Prudent Local's store refused the write because the record is in conflict. That refusal
+/// is the store's own [ZenConflictError], the one conflict with no code: the ledger's and the
+/// server's refusals always carry one.
+bool isRecordInConflict(ZenError error) =>
+    error is ZenConflictError && failureCode(error) == null;
+
 /// The codes the transport attaches itself, when a request never reached a server answer. They are
 /// the values of `ZenTransportErrorCode.wire`; `client/test/failure_code_test.dart` fails when one
 /// of them drifts.

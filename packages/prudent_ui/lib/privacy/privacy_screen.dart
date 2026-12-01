@@ -7,7 +7,9 @@ import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import '../l10n/generated/prudent_localizations.dart';
+import '../log_failure.dart';
 import 'erase_account_form.dart';
+import 'export_error.dart';
 import 'export_file_saver.dart';
 import 'privacy_actions.dart';
 
@@ -38,7 +40,8 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
       await Clipboard.setData(ClipboardData(text: json));
       message = t.privacyExportDone;
     } on ZenError catch (error) {
-      message = error.message.isEmpty ? t.privacyExportFailed : error.message;
+      logFailure('Copying the export failed.', error);
+      message = exportErrorText(t, error);
     } finally {
       // Whatever was thrown, the button stops spinning; an Error that is not handled above still
       // propagates after this.
@@ -60,7 +63,8 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
           ? null
           : (byDownload ? t.privacyExportDownloadDone : t.privacyExportSaveDone);
     } on ZenError catch (error) {
-      message = error.message.isEmpty ? t.privacyExportFailed : error.message;
+      logFailure('Making the export file failed.', error);
+      message = exportErrorText(t, error);
     } on Exception catch (error, stack) {
       // The platform refused the write (a ZenSaveFileError), or building the file failed. Say so;
       // the details go to the log, not the screen.

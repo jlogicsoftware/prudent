@@ -13,6 +13,56 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-147 — No screen of the shared package shows a failure's own words: each says a localized sentence chosen by its code
+
+**Date:** 2026-12-01. **Status:** accepted. **Follows:** jlogicsoftware/prudent#322, which covered the account delete only; no
+issue covers these screens. **Builds on:** ADR-053, ADR-055, ADR-071, ADR-090, ADR-108, ADR-113, ADR-145.
+
+### Decision
+
+- **The remaining screens that showed `ZenError.message` stop showing it:** the reconcile dialog, the goal, goal edit and
+  envelope forms, the account erasure and data copy, and the planned transaction and reminder actions. Each has one function
+  (`correctionErrorText`, `goalSaveErrorText`, `goalChangeErrorText`, `goalAllocationErrorText`, `eraseAccountErrorText`,
+  `exportErrorText`, `occurrenceChangeErrorText`, `reminderChangeErrorText`) that picks an `{en, uk, pl}` sentence from the
+  failure's code and, where one code covers several refusals, from Prudent Local's rule. The error is logged (`logFailure`).
+- **The server sends no rule**, so a code that covers several of its refusals gets a sentence naming each, narrowed by what
+  was asked for (the kind of envelope entry; an archive; a confirmation).
+- **One message is recognised, never shown:** the reconcile dialog reads the server's 400 as "nothing to correct" by how it
+  ends, because that is the refusal a person causes most and the status is shared. ADR-090 does the same for an account
+  number; a test fails when the server's wording moves.
+- **A record in conflict has no code** (ADR-145), and says where to settle it: Settings → Conflicts and issues.
+- **"Nothing was done" is said only where it is known.** A request with no answer, and a failure the screen does not
+  recognise, say to check what is stored first.
+- **What is on screen is read again** after a failed goal change or envelope entry (`GoalsNotifier.reload`) and after a
+  failed planned transaction action (the reminders), as a failed reminder change already did. A sentence that says "check"
+  needs something current to check.
+
+### What this supersedes, and why
+
+- **"a refusal — archiving a goal that holds money, an allocation above free money — is shown in the server's words"** and
+  **"stay open with the server's message when it refuses"** (ADR-053, Decision) → **reversed.** The forms still stay open.
+  *Why:* the words are English whatever the person's language, and Prudent Local's can name a record by its internal id.
+- **"A refusal is shown in the server's words"** (ADR-055, Decision, the reminder centre) → **reversed.** The list is still
+  fetched again.
+- **"Other forms still show a refusal in the error's own words; this entry does not change them"** (ADR-145, Consequence)
+  → **changed.**
+
+### Consequence
+
+- The server's wording gave a figure the new sentence does not (the free money in minor units). The envelope form shows
+  what the entry draws on above the amount, and reads it again after a refusal.
+- A new refusal on one of these routes, under a code already used there, is read as the existing sentence for that code
+  until it has its own code or rule.
+- Where an action is refused for an archived category, the sentence offers skipping: no client screen restores a category.
+  No client screen edits a plan either.
+- Prudent Local's own screens are outside this entry: its start-failure page and its sync status still show an error's
+  message (the latter is noted in jlogicsoftware/prudent#278).
+- Held by `client/test/form_refusals_test.dart` (every screen, every code, three languages, over a mock server) and
+  `local/prudent_local_client/test/form_refusal_test.dart` (the rules, from the real ledger over two stores). Seen on no
+  device; no Ukrainian or Polish sentence has been reviewed by a native speaker.
+
+---
+
 ## ADR-145 — A refused account delete is said in a localized sentence chosen by the failure's code
 
 **Date:** 2026-12-01. **Status:** accepted. **Answers:** jlogicsoftware/prudent#322. **Builds on:** ADR-081, ADR-108, ADR-113.

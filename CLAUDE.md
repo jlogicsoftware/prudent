@@ -154,7 +154,12 @@ An account can be deleted together with all of its transactions (ADR-081, jlogic
 both legs of a transfer — in one transaction, reopening any occurrence a deleted record had confirmed;
 without the flag the refusal stands, and a plan still refuses either way. The client asks twice, the
 second time for a typed phrase (`DeleteAccountForm`). A refusal there is a localized sentence chosen by its code,
-never the error's text (`accountDeleteErrorText`, ADR-145, jlogicsoftware/prudent#322); other forms still show the error's words.
+never the error's text (`accountDeleteErrorText`, ADR-145, jlogicsoftware/prudent#322).
+**No screen of `packages/prudent_ui` shows a `ZenError`'s message (ADR-147).** Each action has a `…ErrorText` function beside its
+screen that picks an `{en, uk, pl}` sentence by `failureCode` and, in Prudent Local, `failureRule`; the error goes to `logFailure`.
+A store refusal of a record in conflict has no code (`isRecordInConflict`). A new action does the same, and says "nothing was done"
+only where that is known. `client/test/form_refusals_test.dart` holds it. Prudent Local's own screens still show some messages
+(its start-failure page, its sync status).
 
 **Writes against one account are serialised (ADR-133, jlogicsoftware/prudent#299).** An account update or delete locks the account row
 (`AccountEntity.findOwnedForUpdate`); anything that writes a record or a plan against an account locks it with

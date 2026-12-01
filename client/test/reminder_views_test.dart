@@ -296,7 +296,7 @@ void main() {
       expect(button.onPressed, isNull, reason: 'nothing left to mark');
     });
 
-    testWidgets('a refusal is shown in the server words and the list is fetched again', (
+    testWidgets('a refusal is explained and the list is fetched again', (
       tester,
     ) async {
       await pump(tester, standard());
@@ -306,7 +306,8 @@ void main() {
       await tester.tap(iconButton('Mark as read').first);
       await tester.pumpAndSettle();
 
-      expect(find.text('That occurrence has no reminder right now.'), findsOneWidget);
+      expect(find.text(lookupPrudentLocalizations(const Locale('en')).reminderEnded), findsOneWidget);
+      expect(find.text('That occurrence has no reminder right now.'), findsNothing);
       await tester.tap(find.text('Okay'));
       await tester.pumpAndSettle();
       expect(server.count('GET /api/v1/reminders'), before + 1);
@@ -369,7 +370,8 @@ void main() {
       await tester.tap(find.text('Internet'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Resolved elsewhere.'), findsOneWidget);
+      expect(find.text(lookupPrudentLocalizations(const Locale('en')).reminderEnded), findsOneWidget);
+      expect(find.text('Resolved elsewhere.'), findsNothing);
       expect(find.text('Planned transaction'), findsNothing);
     });
 

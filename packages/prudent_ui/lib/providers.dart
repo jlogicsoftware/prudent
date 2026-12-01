@@ -709,6 +709,13 @@ class GoalsNotifier extends AsyncNotifier<List<Goal>> {
     _invalidateFigures();
   }
 
+  /// Reads the goals and every figure derived from them again, after a refused or unanswered
+  /// change: what is on screen may no longer be what is stored (ADR-147).
+  void reload() {
+    ref.invalidateSelf();
+    _invalidateFigures();
+  }
+
   void _replace(Goal goal) {
     final current = state.value ?? const <Goal>[];
     state = AsyncValue.data(
