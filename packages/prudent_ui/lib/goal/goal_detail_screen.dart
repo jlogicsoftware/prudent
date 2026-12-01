@@ -7,10 +7,12 @@ import 'package:prudent_proto/generated/prudent/v1/goal_allocations.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/goals.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
+import '../log_failure.dart';
 import '../providers.dart';
 import 'goal_allocation_form.dart';
 import '../account/unsettled_balance_note.dart';
 import 'goal_card.dart';
+import 'goal_change_error.dart';
 import 'goal_form.dart';
 import 'goal_history_tile.dart';
 
@@ -21,8 +23,9 @@ enum _LifecycleAction { edit, complete, archive, reactivate }
 /// The actions offered follow the goal's state, as the server's rules do (goal_allocations.proto,
 /// goals.proto): an active goal takes money in, gives it out and can be edited, completed or
 /// archived; a completed one can still give money out; an archived one is read-only until it is
-/// reactivated. Offering only what the state allows is a convenience — the server still decides,
-/// and a refusal (archiving a goal that holds money, say) is shown in its words.
+/// reactivated. Offering only what the state allows is a convenience — the repository still decides,
+/// and a refusal (archiving a goal that holds money, say) is said in a localized sentence
+/// ([goalChangeErrorText]).
 class GoalDetailScreen extends ConsumerWidget {
   const GoalDetailScreen({super.key, required this.goalId});
 
@@ -184,13 +187,18 @@ class GoalDetailScreen extends ConsumerWidget {
           await goals.reactivateGoal(goal.id);
       }
     } on ZenError catch (error) {
+      logFailure('Changing a goal failed.', error);
       if (!context.mounted) return;
+      // A refusal can mean the goals on screen are out of date.
+      goals.reload();
       showDialog<void>(
         context: context,
         builder:
             (ctx) => AlertDialog(
               title: Text(goal.name),
-              content: Text(error.message.isEmpty ? t.goalActionFailed : error.message),
+              content: Text(
+                goalChangeErrorText(t, error, archiving: action == _LifecycleAction.archive),
+              ),
               actions: [
                 ZenButton(
                   label: t.okay,
