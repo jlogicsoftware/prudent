@@ -10,6 +10,7 @@ import jakarta.persistence.LockModeType;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -97,7 +98,8 @@ public class GoalEntity extends PanacheEntityBase {
    * One goal, but only if the caller owns it, locked for the rest of the transaction. Whatever
    * decides something from a goal's envelope — an entry that must not take it below zero, an
    * archive that needs it empty — locks the goal first, so two requests cannot both read the same
-   * balance and both act on it. Callers locking more than one goal do so in id order.
+   * balance and both act on it. For one goal only: a caller that needs several takes them with
+   * {@link #lockOwned} or {@link #lockOwnedIn}, never one call of this at a time.
    */
   public static GoalEntity findOwnedForUpdate(UUID userId, UUID id) {
     return find("id = ?1 and userId = ?2", id, userId)
@@ -122,14 +124,39 @@ public class GoalEntity extends PanacheEntityBase {
   }
 
   /**
+   * Those of the named goals the caller owns, locked for the rest of the transaction.
+   *
+   * <p><strong>Every path that locks several goals takes them in the database's id order</strong>,
+   * by a query that says {@code order by id}: this one, {@link #lockOwnedIn} and
+   * {@link #lockAllOwned}. Two transactions then cannot each hold a goal the other waits for. Never
+   * order the ids in Java instead: {@link UUID#compareTo} compares signed numbers and Postgres
+   * compares unsigned bytes, so the two disagree whenever two ids differ in the high bit.
+   */
+  public static List<GoalEntity> lockOwned(UUID userId, Collection<UUID> ids) {
+    return find("userId = ?1 and id in ?2 order by id", userId, ids)
+        .withLock(LockModeType.PESSIMISTIC_WRITE)
+        .list();
+  }
+
+  /**
    * Every goal the caller has in one currency, locked for the rest of the transaction and taken in
-   * id order, the order {@code GoalAllocationResource} takes any pair in. An allocation must not
+   * the database's id order, as {@link #lockOwned} takes them. An allocation must not
    * exceed the currency's free money, which is the sum over <em>all</em> of those goals'
    * envelopes, so it serializes with every other allocation in the currency — locking only the
    * goal named would let two allocations to different goals each see the same free money.
    */
   public static List<GoalEntity> lockOwnedIn(UUID userId, String currency) {
     return find("userId = ?1 and currency = ?2 order by id", userId, currency)
+        .withLock(LockModeType.PESSIMISTIC_WRITE)
+        .list();
+  }
+
+  /**
+   * Every goal the caller has, locked for the rest of the transaction and taken in the database's id
+   * order, as {@link #lockOwned} takes them. For the erasure, which removes them all.
+   */
+  public static List<GoalEntity> lockAllOwned(UUID userId) {
+    return find("userId = ?1 order by id", userId)
         .withLock(LockModeType.PESSIMISTIC_WRITE)
         .list();
   }

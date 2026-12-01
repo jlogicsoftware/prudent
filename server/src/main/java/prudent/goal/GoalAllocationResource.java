@@ -12,10 +12,13 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.TreeSet;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -261,23 +264,18 @@ public class GoalAllocationResource {
   }
 
   /**
-   * Loads and locks the named goals, in id order so two requests naming the same pair cannot each
-   * hold one and wait for the other. Refuses (404) a goal that is not the caller's.
+   * Loads and locks the named goals, in the order {@link GoalEntity#lockOwned} takes them. Refuses
+   * (404) a goal that is not the caller's, naming the source first.
    */
   private static Map<UUID, GoalEntity> lockGoals(UUID userId, UUID... ids) {
-    TreeSet<UUID> ordered = new TreeSet<>();
-    for (UUID id : ids) {
-      if (id != null) {
-        ordered.add(id);
-      }
-    }
-    Map<UUID, GoalEntity> goals = new HashMap<>();
-    for (UUID id : ordered) {
-      GoalEntity goal = GoalEntity.findOwnedForUpdate(userId, id);
-      if (goal == null) {
+    List<UUID> named = Stream.of(ids).filter(Objects::nonNull).toList();
+    Map<UUID, GoalEntity> goals =
+        GoalEntity.lockOwned(userId, named).stream()
+            .collect(Collectors.toMap(goal -> goal.id, Function.identity()));
+    for (UUID id : named) {
+      if (!goals.containsKey(id)) {
         throw PrudentException.notFound("goal", id);
       }
-      goals.put(id, goal);
     }
     return goals;
   }
