@@ -153,7 +153,8 @@ An account can be deleted together with all of its transactions (ADR-081, jlogic
 `DELETE /api/v1/accounts/{id}?deleteRecords=true` removes the account and every record touching it —
 both legs of a transfer — in one transaction, reopening any occurrence a deleted record had confirmed;
 without the flag the refusal stands, and a plan still refuses either way. The client asks twice, the
-second time for a typed phrase (`DeleteAccountForm`).
+second time for a typed phrase (`DeleteAccountForm`). A refusal there is a localized sentence chosen by its code,
+never the error's text (`accountDeleteErrorText`, ADR-145, jlogicsoftware/prudent#322); other forms still show the error's words.
 
 **Writes against one account are serialised (ADR-133, jlogicsoftware/prudent#299).** An account update or delete locks the account row
 (`AccountEntity.findOwnedForUpdate`); anything that writes a record or a plan against an account locks it with
@@ -346,7 +347,7 @@ rows 6.1–6.28, 6.46–6.50, 6.54 in the server's order; the summary, carry-ove
 write rechecking its rule inside the store's turn through jZen's `expect` (#251), edits against the exact version read;
 `EnvelopeBelowZeroCheck` and `ArchivedGoalMoneyCheck`, whose repair entry's id derives from the entries it compensates, so
 two devices applying one repair write one record, and `RepairsMadeApartCheck` undoes two made from different reads (ADR-120); `GoalArithmetic` held to `golden/goal_progress.json`; ten parity scenarios (`budget_*`, `carry_over*`, `goal*`, `free_money`) agree with the live server.
-`JZEN_REF` is `fe7d5d1` (the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129 and to `fe7d5d1` in ADR-142). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
+`JZEN_REF` is `d13951e` (the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142 and to `d13951e` for admin advisory fixes alone: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
 Unit 7 (ADR-118) is analytics: `Analytics` in `local/prudent_local_store/lib/src/analytics/` answers spend by category and by period with
 `AnalyticsResource`'s semantics (expenses only; a transfer, a correction, income and a refund are not spend; one currency, never
 inferred; whole-month windows; the UTC anchor), as `Settled`, leaving out of a figure only a record whose dispute changes *that* figure

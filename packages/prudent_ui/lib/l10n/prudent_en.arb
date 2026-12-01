@@ -139,7 +139,12 @@
     }
   },
   "accountDeleteAction": "Delete account and transactions",
-  "accountDeleteFailed": "The account could not be deleted. Nothing was changed.",
+  "accountDeleteFailed": "The account could not be deleted. Check your accounts before you try again.",
+  "accountDeleteHasPlans": "This account still has plans, so it was not deleted. Delete those plans or move them to another account, then try again.",
+  "accountDeleteInConflict": "Part of this account was changed differently on two devices, so nothing was deleted. Settle it in Settings, under Conflicts and issues, then try again.",
+  "accountDeleteChanged": "Something in this account changed on another device, so nothing was deleted. Check the account, then try again.",
+  "accountDeleteGone": "This account no longer exists. It may have been deleted on another device.",
+  "accountDeleteUnanswered": "The server did not answer, so the account may or may not have been deleted. Check your connection and your accounts before you try again.",
   "accountDeleted": "Account and its transactions deleted.",
   "accountReconcile": "Reconcile balance",
   "accountShowActions": "Show account actions",

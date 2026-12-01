@@ -1,7 +1,7 @@
 // Deleting an account together with all of its transactions (jlogicsoftware/prudent#201). What a
 // green screen would hide is the guard: that cancelling or a wrong phrase sends nothing, that the
 // accepted delete asks the server to delete the records too, and that a refusal stays on screen
-// with nothing removed.
+// as a sentence in the person's language, never the error's own text (jlogicsoftware/prudent#322).
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +27,7 @@ void main() {
   late List<http.Request> requests;
   late int deleteStatus;
   late String deleteBody;
+  late bool deleteUnanswered;
 
   final account = Account(
     id: 'a',
@@ -35,7 +36,7 @@ void main() {
     balances: [CurrencyBalance(currency: 'PLN')],
   );
 
-  Future<void> pumpTile(WidgetTester tester) async {
+  Future<void> pumpTile(WidgetTester tester, {Locale locale = const Locale('en')}) async {
     final client = ZenClient(
       baseUrl: 'https://example.test',
       format: ZenTransportFormat.json,
@@ -43,6 +44,7 @@ void main() {
         requests.add(request);
         const headers = {'X-Zen-Transport': 'json'};
         if (request.method == 'DELETE') {
+          if (deleteUnanswered) throw http.ClientException('Connection reset by peer');
           return http.Response(deleteBody, deleteStatus, headers: headers);
         }
         return http.Response(
@@ -61,6 +63,7 @@ void main() {
       ProviderScope(
         overrides: [prudentRepositoryProvider.overrideWithValue(ServerPrudentRepository(client: client))],
         child: MaterialApp(
+          locale: locale,
           localizationsDelegates: [
             ...PrudentLocalizations.localizationsDelegates,
             ...GlobalMaterialLocalizations.delegates,
@@ -74,10 +77,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> openFinalStep(WidgetTester tester) async {
+  Future<void> openFinalStep(
+    WidgetTester tester, {
+    Locale locale = const Locale('en'),
+  }) async {
     tester.widget<ZenListItemActions>(find.byType(ZenListItemActions)).actions.last.onPressed!();
     await tester.pumpAndSettle();
-    await tester.tap(_button('Continue'));
+    await tester.tap(_button(lookupPrudentLocalizations(locale).accountDeleteContinue));
     await tester.pumpAndSettle();
     expect(find.byType(DeleteAccountForm), findsOneWidget);
   }
@@ -88,6 +94,7 @@ void main() {
     requests = [];
     deleteStatus = 204;
     deleteBody = '';
+    deleteUnanswered = false;
   });
 
   testWidgets('cancelling either step deletes nothing', (tester) async {
@@ -138,20 +145,69 @@ void main() {
     expect(find.byType(DeleteAccountForm), findsNothing);
   });
 
-  testWidgets('a refusal stays on screen in the server\'s words', (tester) async {
-    deleteStatus = 409;
-    deleteBody = jsonEncode({'code': 'conflict', 'message': 'This account still has plans.'});
-    await pumpTile(tester);
-    await openFinalStep(tester);
-
-    await tester.enterText(textInput('Type DELETE to confirm'), 'DELETE');
+  /// Types the phrase and presses delete, in [locale].
+  Future<void> confirmDelete(WidgetTester tester, Locale locale) async {
+    final t = lookupPrudentLocalizations(locale);
+    final phrase = t.accountDeletePhrase;
+    await tester.enterText(textInput(t.accountDeletePhraseField(phrase)), phrase);
     await tester.pump();
-    await tester.tap(_button('Delete account and transactions'));
+    await tester.tap(_button(t.accountDeleteAction));
     await tester.pumpAndSettle();
+  }
 
-    expect(find.byType(DeleteAccountForm), findsOneWidget);
-    expect(find.text('This account still has plans.'), findsOneWidget);
-  });
+  // The server's message carries an id here, as a refusal of Prudent Local's store does: none of it
+  // may reach the screen.
+  const raw = 'This account still has plans. (3f2b8c1e-internal)';
+  final refusals = <({
+    String name,
+    int status,
+    String code,
+    String Function(PrudentLocalizations) sentence,
+  })>[
+    (name: 'a plan', status: 409, code: 'conflict', sentence: (t) => t.accountDeleteHasPlans),
+    (name: 'a gone account', status: 404, code: 'not_found', sentence: (t) => t.accountDeleteGone),
+    (
+      name: 'a server failure',
+      status: 500,
+      code: 'internal_error',
+      sentence: (t) => t.accountDeleteFailed,
+    ),
+  ];
+
+  for (final language in ['en', 'uk', 'pl']) {
+    final locale = Locale(language);
+
+    for (final refusal in refusals) {
+      testWidgets('${refusal.name} is said in $language, never in the error\'s words', (
+        tester,
+      ) async {
+        deleteStatus = refusal.status;
+        deleteBody = jsonEncode({'code': refusal.code, 'message': raw});
+        await pumpTile(tester, locale: locale);
+        await openFinalStep(tester, locale: locale);
+        await confirmDelete(tester, locale);
+
+        expect(find.byType(DeleteAccountForm), findsOneWidget);
+        expect(find.text(refusal.sentence(lookupPrudentLocalizations(locale))), findsOneWidget);
+        expect(find.textContaining('3f2b8c1e'), findsNothing);
+        expect(find.textContaining(raw), findsNothing);
+      });
+    }
+
+    testWidgets('no answer is not said to have deleted nothing ($language)', (tester) async {
+      deleteUnanswered = true;
+      await pumpTile(tester, locale: locale);
+      await openFinalStep(tester, locale: locale);
+      await confirmDelete(tester, locale);
+
+      expect(find.byType(DeleteAccountForm), findsOneWidget);
+      expect(
+        find.text(lookupPrudentLocalizations(locale).accountDeleteUnanswered),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Connection reset'), findsNothing);
+    });
+  }
 
   test('without the flag the repository still sends a plain delete', () async {
     final seen = <Uri>[];

@@ -50,6 +50,36 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-145 — A refused account delete is said in a localized sentence chosen by the failure's code
+
+**Date:** 2026-12-01. **Status:** accepted. **Answers:** jlogicsoftware/prudent#322. **Builds on:** ADR-081, ADR-108, ADR-113.
+
+### Decision
+
+- **The delete form never shows the error's own text.** `accountDeleteErrorText` picks an `{en, uk, pl}` sentence from the
+  failure's code, and from Prudent Local's rule where two refusals share a code. The error is logged.
+- **A refusal the person can act on says what to do:** a plan on the account, a record in conflict (settle it under
+  Settings → Conflicts and issues), a change that arrived from another device.
+- **A record in conflict has no code.** Prudent Local's store refuses the write with a bare `ZenConflictError`, so that type
+  without a code is what selects the sentence.
+- **"Nothing was deleted" is said only where it is known.** A request with no answer, and a failure the form does not
+  recognise, say to check the accounts first.
+
+### What this supersedes, and why
+
+- **"A refusal or failure is shown in the form in the server's words"** (ADR-081, Decision) → **reversed**, for this form only.
+  The rest of that sentence, that nothing is removed on a refusal, holds. *Why:* the words are English whatever the person's
+  language, and Prudent Local's store names a record by its internal id.
+
+### Consequence
+
+- The server's 409 carries no rule, so every `conflict` from it on this request is read as a plan. A second reason to refuse
+  a delete with `deleteRecords=true` needs its own code or rule before it is added.
+- No client screen edits or deletes a plan, so the plan sentence asks for something the app does not yet offer.
+- Other forms still show a refusal in the error's own words; this entry does not change them.
+
+---
+
 ## ADR-144 — Every path that locks several goals takes them in the database's id order; the erasure locks them before it deletes
 
 **Date:** 2026-12-01. **Status:** accepted. **Answers:** jlogicsoftware/prudent#317. **Corrects:** ADR-050, ADR-051 (the lock

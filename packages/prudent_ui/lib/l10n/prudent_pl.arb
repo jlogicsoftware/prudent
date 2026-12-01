@@ -139,7 +139,12 @@
     }
   },
   "accountDeleteAction": "Usuń rachunek i transakcje",
-  "accountDeleteFailed": "Nie udało się usunąć rachunku. Nic nie zostało zmienione.",
+  "accountDeleteFailed": "Nie udało się usunąć rachunku. Sprawdź swoje rachunki, zanim spróbujesz ponownie.",
+  "accountDeleteHasPlans": "Ten rachunek ma jeszcze plany, więc nie został usunięty. Usuń te plany lub przenieś je na inny rachunek i spróbuj ponownie.",
+  "accountDeleteInConflict": "Część danych tego rachunku zmieniono inaczej na dwóch urządzeniach, więc nic nie zostało usunięte. Rozstrzygnij konflikt w sekcji Ustawienia → „Konflikty i problemy”, a potem spróbuj ponownie.",
+  "accountDeleteChanged": "Dane tego rachunku zmieniły się na innym urządzeniu, więc nic nie zostało usunięte. Sprawdź rachunek i spróbuj ponownie.",
+  "accountDeleteGone": "Tego rachunku już nie ma. Mógł zostać usunięty na innym urządzeniu.",
+  "accountDeleteUnanswered": "Serwer nie odpowiedział, więc nie wiadomo, czy rachunek został usunięty. Sprawdź połączenie i swoje rachunki, zanim spróbujesz ponownie.",
   "accountDeleted": "Rachunek i jego transakcje zostały usunięte.",
   "accountReconcile": "Uzgodnij saldo",
   "accountShowActions": "Pokaż działania rachunku",
