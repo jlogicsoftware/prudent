@@ -309,6 +309,44 @@ void main() {
     });
   });
 
+  group('a repair offered before the other device settled the issue', () {
+    test(
+      'a reset picked after the other was taken back is refused: the last one stays live',
+      () async {
+        final l = await setUpLedger();
+        final request = wire.ResetBudgetCarryOverRequest(
+          categoryId: l.category,
+          month: '2026-11',
+          currency: 'PLN',
+        );
+        final first = Device.ok(await laptop.resetBudgetCarryOver(request));
+        final second = Device.ok(await phone.resetBudgetCarryOver(request));
+        await devices.sync();
+        // The phone's page is open, offered both resets, while the laptop settles the issue.
+        final stale = Device.ok(devices.phone.integrity().evaluate()).single;
+        final settle = Device.ok(devices.laptop.integrity().evaluate()).single;
+        Device.ok(await settle.actions.single.run(first.id));
+        await devices.sync();
+
+        final picked = await stale.actions.single.run(second.id);
+
+        expect(picked.errorOrNull, isA<ZenConflictError>());
+        expect(picked.errorOrNull?.internalData?['code'], IntegrityRefusals.groupGone);
+        await devices.sync();
+        for (final device in devices.both) {
+          expect(Device.ok(device.integrity().evaluate()), isEmpty);
+        }
+        expect(
+          {
+            for (final r in Device.ok(await phone.listBudgetResets()).resets)
+              r.id: r.revokedAtMs != Int64.ZERO,
+          },
+          {first.id: true, second.id: false},
+        );
+      },
+    );
+  });
+
   group('goals and envelopes', () {
     test('a deficit repaired on both devices is one entry: the envelope ends at exactly zero', () async {
       await setUpLedger();

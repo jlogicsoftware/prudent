@@ -1,5 +1,7 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:protobuf/protobuf.dart';
 import 'package:zen_core/zen_core.dart';
+import 'package:zen_store/zen_store.dart';
 
 import '../../../generated/prudent_local/v1/store.pb.dart';
 import '../../derived_ids.dart';
@@ -11,10 +13,12 @@ import '../store_snapshot.dart';
 /// The actions the store-model checks offer, each one ordinary write through [PrudentLocalStore]'s
 /// rules — so a repair can be refused like any other write, and is then shown, never retried.
 ///
-/// A delete acts on the record as it stands when the store runs it. A repair that writes a value
-/// carries what it was built from as its precondition (ADR-115): an edit from the record as it was
-/// read when the person acted, a re-creation from "still deleted" — so a sync arriving in between
-/// is never written over (a record another device restored is not reset to the defaults here).
+/// A delete acts on the record as it stands when the store runs it; one that removes a record of a
+/// group and keeps the others also requires one of the others to be there still ([anotherOfGroup]).
+/// A repair that writes a value carries what it was built from as its precondition (ADR-115): an
+/// edit from the record as it was read when the person acted, a re-creation from "still deleted" —
+/// so a sync arriving in between is never written over (a record another device restored is not
+/// reset to the defaults here).
 abstract final class Repairs {
   static IntegrityAction deleteRecord(PrudentLocalStore store, String id) =>
       IntegrityAction.now('delete_record', () => store.deleteRecord(id));
@@ -175,6 +179,39 @@ abstract final class Repairs {
   /// The ids of live, active accounts — where money may be moved.
   static Iterable<String> activeAccounts(StoreSnapshot snapshot) =>
       snapshot.accounts.values.where((a) => a.active).map((a) => a.id);
+
+  /// The precondition of a repair that removes one record of [group] and keeps the others — one of
+  /// several corrections deleted, one of several resets taken back: a record of the group other than
+  /// [chosen] must still be there, and [live]. Another device may have settled the issue since it
+  /// was shown, removing the others, and [chosen] would then be the last one.
+  ///
+  /// Call it from the write's own precondition, never before the write: it must see what a sync
+  /// delivered while the write waited for its turn. A record that cannot be read does not count as
+  /// one that is there: met before a live one, it refuses the repair with its error. The check holds
+  /// only against what this device has received: two devices that each remove a different record
+  /// before either hears of the other's still remove both.
+  static ZenError? anotherOfGroup<T extends GeneratedMessage>(
+    ZenCollection<T> collection,
+    List<String> group,
+    String chosen, {
+    bool Function(T record)? live,
+  }) {
+    for (final id in group) {
+      if (id == chosen) continue;
+      switch (collection.get(id)) {
+        case ZenSuccess(:final data):
+          if (live?.call(data) ?? true) return null;
+        case ZenFailure(error: ZenNotFoundError()):
+          break;
+        case ZenFailure(:final error):
+          return error;
+      }
+    }
+    return const ZenConflictError(
+      'The others offered with this one are gone, so nothing was changed; look at it again.',
+      internalData: {'code': IntegrityRefusals.groupGone},
+    );
+  }
 
   /// Applies [write] to the record as it stands *when the person acts*, not as it stood when the
   /// issue was found, so an edit made in between is not undone; [write] passes the same record as

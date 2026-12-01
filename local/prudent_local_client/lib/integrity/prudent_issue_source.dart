@@ -60,23 +60,37 @@ ZenIssueAction _action(
   PrudentLocalStore store,
   LocalLocalizations t,
 ) {
+  Future<ZenResult<Object?>> run([String? input]) async =>
+      _worded(await action.run(input), t);
   final choices = action.choices;
   if (choices != null) {
     return ZenIssueAction.choose(
       label: _label(action.code, t),
       choices: [for (final id in choices) (id, _nameOf(store, id))],
-      run: action.run,
+      run: run,
     );
   }
   if (action.needsText) {
     return ZenIssueAction.text(
       label: _label(action.code, t),
       fieldLabel: t.recreateNameField,
-      run: action.run,
+      run: run,
     );
   }
-  return ZenIssueAction(label: _label(action.code, t), run: action.run);
+  return ZenIssueAction(label: _label(action.code, t), run: run);
 }
+
+/// A refusal a repair makes on its own account ([IntegrityRefusals]) in the person's language:
+/// `ZenIssueScreen` shows the error's message. Every other result is passed on as it is.
+ZenResult<Object?> _worded(ZenResult<Object?> result, LocalLocalizations t) =>
+    switch (result) {
+      ZenFailure(:final error)
+          when error.internalData?['code'] == IntegrityRefusals.groupGone =>
+        ZenResult.err(
+          ZenConflictError(t.repairGroupGone, internalData: error.internalData),
+        ),
+      _ => result,
+    };
 
 /// What the person calls the record [id]: an account's or category's name, a record's title and
 /// date, a carry-over reset's month — never an amount or an account number (ADR-100 T22).

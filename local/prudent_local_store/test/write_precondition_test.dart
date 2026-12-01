@@ -478,6 +478,62 @@ void main() {
     expect(after['records:$mine'], before['records:$mine'], reason: 'the chosen one is untouched');
   });
 
+  test('deleting one correction is refused in the write\'s turn when a sync deleted the other: '
+      'the last one stays', () async {
+    final l = await ledger();
+    final mine = await correct(laptop, l.account, 5000);
+    final theirs = await correct(phone, l.account, 7000);
+    await devices.sync();
+    final issue = Device.ok(devices.laptop.integrity().evaluate())
+        .singleWhere((i) => i.code == 'correction.made_apart');
+    Device.ok(await phone.deleteCorrection(theirs));
+
+    final received = queuePhoneChanges(['records:$theirs']);
+    // Checked before the write, the other correction would still be there.
+    final delete = issue.actions.singleWhere((a) => a.code == 'delete_correction').run(mine);
+
+    expect((await delete).errorOrNull?.internalData?['code'], IntegrityRefusals.groupGone);
+    expect((await received).isSuccess, isTrue);
+    expect(devices.laptop.store.records.get(mine).isSuccess, isTrue);
+    expect(devices.laptop.store.records.get(theirs).errorOrNull, isA<ZenNotFoundError>());
+  });
+
+  test('taking back one reset is refused in the write\'s turn when a sync took back the other: '
+      'the last one stays live', () async {
+    final l = await ledger();
+    Future<String> reset(Device on) async {
+      final id = on.store.newId();
+      Device.ok(
+        await on.store.addBudgetReset(
+          BudgetCarryOverReset(
+            id: id,
+            categoryId: l.category,
+            month: '2026-11',
+            currency: 'PLN',
+            createdBy: on.store.deviceId,
+            createdAtMs: Int64(1000),
+          ),
+        ),
+      );
+      return id;
+    }
+
+    final mine = await reset(devices.laptop);
+    final theirs = await reset(devices.phone);
+    await devices.sync();
+    final issue = Device.ok(devices.laptop.integrity().evaluate())
+        .singleWhere((i) => i.code == 'budget.reset_slot_twice');
+    Device.ok(await devices.phone.store.revokeBudgetReset(theirs, atMs: 2000));
+
+    final received = queuePhoneChanges(['budget_resets:$theirs']);
+    final revoke = issue.actions.singleWhere((a) => a.code == 'revoke_reset').run(mine);
+
+    expect((await revoke).errorOrNull?.internalData?['code'], IntegrityRefusals.groupGone);
+    expect((await received).isSuccess, isTrue);
+    expect(devices.laptop.store.budgetResets.get(mine).dataOrNull!.hasRevocation(), isFalse);
+    expect(devices.laptop.store.budgetResets.get(theirs).dataOrNull!.hasRevocation(), isTrue);
+  });
+
   test('re-creating a deleted account is refused once another device restored it; its version '
       'stays', () async {
     final l = await ledger();

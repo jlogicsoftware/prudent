@@ -184,6 +184,31 @@ Future<({String account, List<Record> corrections})> _correctionsMadeApart(
   return (account: books.account, corrections: corrections);
 }
 
+/// Two live carry-over resets of one category, month and currency, as their ids in the order the
+/// prompt offers them.
+Future<List<String>> _twoResetsOfOneSlot(TwoLocalDevices devices) async {
+  final books = await openBooks(devices.phone.ledger);
+  final store = devices.phone.prudent;
+  final ids = <String>[];
+  for (var i = 0; i < 2; i++) {
+    ids.add(
+      ok(
+        await store.addBudgetReset(
+          BudgetCarryOverReset(
+            id: store.newId(),
+            categoryId: books.category,
+            month: '2026-11',
+            currency: 'PLN',
+            createdBy: store.deviceId,
+            createdAtMs: Int64(1),
+          ),
+        ),
+      ).id,
+    );
+  }
+  return ids..sort();
+}
+
 void main() {
   group('a choice among records', () {
     testWidgets(
@@ -305,6 +330,23 @@ void main() {
       },
     );
 
+    testWidgets('delete_correction, the other deleted while the choice is open: said in the '
+        'app\'s words, the last one stays', (tester) async {
+      final (c, made) = await _open(
+        tester,
+        _l.issueCorrectionsMadeApart,
+        _correctionsMadeApart,
+      );
+      final [gone, picked] = made.corrections;
+      await c.ask(_l.actionDeleteOneCorrection);
+      await c.app.run(() async => ok(await c.store.deleteRecord(gone.id)));
+      c.watch();
+      await c.choose(picked.date);
+      expect(find.text(_s.issueFailed(_l.repairGroupGone)), findsOneWidget);
+      expect(c.store.records.list().dataOrNull!.map((r) => r.id), [picked.id]);
+      expect(c.writes, 0);
+    });
+
     testWidgets(
       'correct_to_target: one correction replaces both, to the balance of the picked one',
       (tester) async {
@@ -368,30 +410,11 @@ void main() {
     testWidgets(
       'revoke_reset: the picked reset is taken back, the other stays',
       (tester) async {
-        final (c, ids) = await _open(tester, _l.issueResetSlotTwice, (
-          devices,
-        ) async {
-          final books = await openBooks(devices.phone.ledger);
-          final store = devices.phone.prudent;
-          final ids = <String>[];
-          for (var i = 0; i < 2; i++) {
-            ids.add(
-              ok(
-                await store.addBudgetReset(
-                  BudgetCarryOverReset(
-                    id: store.newId(),
-                    categoryId: books.category,
-                    month: '2026-11',
-                    currency: 'PLN',
-                    createdBy: store.deviceId,
-                    createdAtMs: Int64(1),
-                  ),
-                ),
-              ).id,
-            );
-          }
-          return ids..sort();
-        });
+        final (c, ids) = await _open(
+          tester,
+          _l.issueResetSlotTwice,
+          _twoResetsOfOneSlot,
+        );
         await c.ask(_l.actionRevokeOneReset);
         await c.cancel(_l.issueResetSlotTwiceBody);
         await c.ask(_l.actionRevokeOneReset);
@@ -409,6 +432,27 @@ void main() {
         expect(find.text(_l.issueResetSlotTwice), findsNothing);
       },
     );
+
+    testWidgets('revoke_reset, the other taken back while the choice is open: said in the '
+        'app\'s words, the last one stays live', (tester) async {
+      final (c, ids) = await _open(
+        tester,
+        _l.issueResetSlotTwice,
+        _twoResetsOfOneSlot,
+      );
+      await c.ask(_l.actionRevokeOneReset);
+      await c.app.run(
+        () async => ok(await c.store.revokeBudgetReset(ids.first, atMs: 2)),
+      );
+      c.watch();
+      await c.choose('2026-11, PLN', index: 1);
+      expect(find.text(_s.issueFailed(_l.repairGroupGone)), findsOneWidget);
+      expect(
+        c.store.budgetResets.get(ids.last).dataOrNull!.hasRevocation(),
+        isFalse,
+      );
+      expect(c.writes, 0);
+    });
 
     // One candidate is a choice like any other (jZenDev/jZen#288): the prompt names it, nothing is
     // picked for the person, and nothing is written until they confirm.
@@ -433,7 +477,10 @@ void main() {
 
         await c.ask(_l.actionMoveToAnotherAccount);
         await c.choose('Savings');
-        expect(c.store.records.list().dataOrNull!.single.posting.accountId, made);
+        expect(
+          c.store.records.list().dataOrNull!.single.posting.accountId,
+          made,
+        );
         expect(find.text(_l.issueRecordAccountMissing), findsNothing);
       },
     );

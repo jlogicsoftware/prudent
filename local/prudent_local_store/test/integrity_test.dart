@@ -349,6 +349,57 @@ void main() {
     expect(issues(), isEmpty);
   });
 
+  // A group of three offered, one of them gone since: one other left is enough, none is not.
+  group('a repair offered for three', () {
+    Future<void> refused(IntegrityIssue issue, String code, String id) async {
+      final result = await action(issue, code).run(id);
+      expect(result.errorOrNull?.internalData?['code'], IntegrityRefusals.groupGone);
+    }
+
+    test('resets: one is taken back while another is live; the last is not', () async {
+      final category = Device.ok(await store.putCategory(Fixtures.category(store)));
+      final ids = <String>[];
+      for (var i = 0; i < 3; i++) {
+        final reset = BudgetCarryOverReset(
+          id: store.newId(),
+          categoryId: category.id,
+          month: '2026-11',
+          currency: 'PLN',
+          createdBy: store.deviceId,
+          createdAtMs: Int64(1),
+        );
+        ids.add(Device.ok(await store.addBudgetReset(reset)).id);
+      }
+      // In the order the repair reads them, so the one gone is met before the one left.
+      ids.sort();
+      final issue = only('budget.reset_slot_twice');
+      Device.ok(await store.revokeBudgetReset(ids[0], atMs: 2));
+      await settle(issue, 'revoke_reset', ids[1]);
+      await refused(issue, 'revoke_reset', ids[2]);
+      expect(Device.ok(store.budgetResets.get(ids[2])).hasRevocation(), isFalse);
+    });
+
+    test('corrections: one is deleted while another is there; the last is not', () async {
+      final l = await ledger();
+      final ids = <String>[];
+      for (var i = 0; i < 3; i++) {
+        final correction = Record(
+          id: store.newId(),
+          posting: Posting(accountId: l.account.id, currency: 'PLN', amountMinor: Int64(100)),
+          date: '2026-11-05',
+          correction: CorrectionIntent(targetMinor: Int64(100)),
+        );
+        ids.add(Device.ok(await store.putRecord(correction)).id);
+      }
+      ids.sort();
+      final issue = only('correction.made_apart');
+      Device.ok(await store.deleteRecord(ids[0]));
+      await settle(issue, 'delete_correction', ids[1]);
+      await refused(issue, 'delete_correction', ids[2]);
+      expect(store.records.get(ids[2]).isSuccess, isTrue);
+    });
+  });
+
   group('the runner', () {
     test('later units extend it with checks of their own', () async {
       final extended = IntegrityRunner(

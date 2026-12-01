@@ -53,6 +53,15 @@ final class IntegrityIssue {
   String toString() => 'IntegrityIssue($id, $facts, ${actions.map((a) => a.code).toList()})';
 }
 
+/// The refusals a repair makes on its own account, beyond the store's rules: a [ZenConflictError]
+/// carrying one of these codes in `internalData['code']`, so the app can say it in the person's
+/// language.
+abstract final class IntegrityRefusals {
+  /// A repair that removes one record of a group found none of the group's others left, so removing
+  /// it would have removed the last one.
+  static const String groupGone = 'integrity.group_gone';
+}
+
 /// One thing the person can do about an [IntegrityIssue].
 ///
 /// Most actions take no input. One that needs the person to pick something names the candidates in

@@ -151,6 +151,7 @@
   "actionKeepOneCorrection": "Keep one correction",
   "actionClearOneAccountNumber": "Clear the number on one account",
   "actionRevokeOneReset": "Take back one reset",
+  "repairGroupGone": "The others offered with it are gone, so nothing was changed. Go back and look at the issues again.",
   "actionUnknown": "{code}: {name}",
   "@actionUnknown": {
     "placeholders": {
