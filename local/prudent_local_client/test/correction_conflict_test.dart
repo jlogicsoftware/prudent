@@ -1,4 +1,4 @@
-// Two devices that each delete the other's balance correction before either hears of it (ADR-147),
+// Two devices that each delete the other's balance correction before either hears of it (ADR-148),
 // on the real screens: both come back as conflicts that say in words what each held, a repair on
 // them is refused in the app's words, and the person settles them.
 import 'package:fixnum/fixnum.dart';

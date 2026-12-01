@@ -1,4 +1,4 @@
-// Correction repairs made on devices that have not heard of each other (ADR-147), on real encrypted
+// Correction repairs made on devices that have not heard of each other (ADR-148), on real encrypted
 // stores synced through jZen's ZenFolderCloud.
 //
 // "Delete one correction" is refused once no other of the group is left (ADR-146), but a device can

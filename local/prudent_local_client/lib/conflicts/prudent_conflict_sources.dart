@@ -60,7 +60,7 @@ List<ZenConflictSource> prudentConflictSources(
         5 => t.fieldCategory,
         6 => t.fieldPayee,
         7 => t.fieldNote,
-        // A correction deleted on one device and kept by a repair on another (ADR-147) shows
+        // A correction deleted on one device and kept by a repair on another (ADR-148) shows
         // every field of the kept one, these two included.
         8 => t.fieldCorrectionTarget,
         11 => t.fieldKeptByRepairs,

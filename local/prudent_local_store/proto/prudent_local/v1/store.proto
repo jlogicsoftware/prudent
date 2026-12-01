@@ -130,7 +130,7 @@ message Record {
   CorrectionIntent correction = 8;
   PlanLink plan_link = 9;
   ImportKey import_key = 10;
-  // On a correction only (ADR-147), local-only, not on the wire: how many integrity repairs kept it
+  // On a correction only (ADR-148), local-only, not on the wire: how many integrity repairs kept it
   // while removing another correction of its group. The one field of a correction that ever changes,
   // and only upwards by one, in the same write as that removal. It is there to be an edit: a device
   // that deletes the correction without having seen it meets a delete-against-edit conflict, so two

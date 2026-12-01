@@ -140,7 +140,7 @@ final class PrudentLocalStore {
 
   /// An ordinary record or a correction. The correction intent, the plan link and the import key are
   /// immutable, and a correction is never edited at all, only deleted (`RecordResource.java:232`) —
-  /// save the count a repair adds to one it keeps (ADR-147). A record that confirms an occurrence
+  /// save the count a repair adds to one it keeps (ADR-148). A record that confirms an occurrence
   /// carries the id derived from it, and an imported record the id derived from its account,
   /// fingerprint and occurrence, so two devices write one record.
   Future<ZenResult<Record>> putRecord(Record value, {WriteExpect<Record>? expect}) =>
@@ -343,7 +343,7 @@ final class PrudentLocalStore {
 
   /// An ordinary record or a correction. The correction intent, the plan link and the import key are
   /// immutable, and a correction is never edited at all, only deleted (`RecordResource.java:232`),
-  /// save that a repair which keeps one counts that ([_onlyKeptOnceMore], ADR-147). A
+  /// save that a repair which keeps one counts that ([_onlyKeptOnceMore], ADR-148). A
   /// record that confirms an occurrence carries the id derived from it, and an imported record the
   /// id derived from its account, fingerprint and occurrence, so two devices write one record.
   static final _recordRules = _Rules<Record>(
@@ -495,7 +495,7 @@ final class PrudentLocalStore {
 ///
 /// Two policies are not same-intent times: an envelope entry's place in the history keeps the later
 /// of two numbers (ADR-141), and a correction's count of the repairs that kept it the larger
-/// (ADR-147). Nobody chose either, so there is nothing to ask a person.
+/// (ADR-148). Nobody chose either, so there is nothing to ask a person.
 abstract final class StorePolicies {
   /// `Record.kept_by_repairs`: a correction kept by repairs on two devices keeps the larger count.
   /// The policy settles two counts only; a delete that has not seen a count is still a conflict.

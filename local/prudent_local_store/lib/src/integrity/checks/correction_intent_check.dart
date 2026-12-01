@@ -30,7 +30,7 @@ import 'repairs.dart';
 /// The person deletes one of them, or replaces the group by one correction to the balance one of them
 /// asked for. A delete is refused once no other correction of the group is left
 /// ([Repairs.anotherOfGroup]). That sees only what this device holds, so the delete also counts on
-/// every correction it keeps (`Record.kept_by_repairs`, ADR-147): a delete of one of those made
+/// every correction it keeps (`Record.kept_by_repairs`, ADR-148): a delete of one of those made
 /// without having seen the count is a conflict, so two devices that each keep what the other
 /// deletes are asked about both instead of being left with none. Neither action runs while a
 /// correction it was offered for waits in such a conflict.

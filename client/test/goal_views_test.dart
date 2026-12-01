@@ -107,7 +107,7 @@ class _Server {
       if (path == '/api/v1/goal-allocations') {
         final refusal = refuseAllocation;
         if (refusal != null) {
-          return _json({'code': 'CONFLICT', 'message': refusal}, 409);
+          return _json({'code': 'conflict', 'message': refusal}, 409);
         }
         return _json({'id': 'new', ...posted[path]!, 'currency': 'PLN'});
       }
@@ -398,7 +398,8 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Only 5750.00 PLN is free.'), findsOneWidget);
+    expect(find.text(lookupPrudentLocalizations(const Locale('en')).goalAllocateRefused), findsOneWidget);
+    expect(find.text('Only 5750.00 PLN is free.'), findsNothing);
     expect(find.text('Add money to Car'), findsOneWidget);
   });
 
@@ -509,7 +510,7 @@ void main() {
     expect(find.text('Add money'), findsOneWidget);
   });
 
-  testWidgets('a refused archive is reported in the server\'s words', (tester) async {
+  testWidgets('a refused archive says what to do', (tester) async {
     final s = _RefusingArchive(standard());
     await pump(tester, s);
     await tester.tap(find.text('Car'));
@@ -520,7 +521,8 @@ void main() {
     await tester.tap(find.text('Archive'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Withdraw the money first.'), findsOneWidget);
+    expect(find.text(lookupPrudentLocalizations(const Locale('en')).goalArchiveRefused), findsOneWidget);
+    expect(find.text('Withdraw the money first.'), findsNothing);
   });
 }
 
@@ -547,7 +549,7 @@ class _RefusingArchive extends _Server {
     if (request.url.path.endsWith('/archive')) {
       calls.add('POST ${request.url.path}');
       return http.Response(
-        jsonEncode({'code': 'CONFLICT', 'message': 'Withdraw the money first.'}),
+        jsonEncode({'code': 'conflict', 'message': 'Withdraw the money first.'}),
         409,
         headers: _headers,
       );

@@ -153,7 +153,13 @@ An account can be deleted together with all of its transactions (ADR-081, jlogic
 `DELETE /api/v1/accounts/{id}?deleteRecords=true` removes the account and every record touching it —
 both legs of a transfer — in one transaction, reopening any occurrence a deleted record had confirmed;
 without the flag the refusal stands, and a plan still refuses either way. The client asks twice, the
-second time for a typed phrase (`DeleteAccountForm`).
+second time for a typed phrase (`DeleteAccountForm`). A refusal there is a localized sentence chosen by its code,
+never the error's text (`accountDeleteErrorText`, ADR-145, jlogicsoftware/prudent#322).
+**No screen of `packages/prudent_ui` shows a `ZenError`'s message (ADR-147).** Each action has a `…ErrorText` function beside its
+screen that picks an `{en, uk, pl}` sentence by `failureCode` and, in Prudent Local, `failureRule`; the error goes to `logFailure`.
+A store refusal of a record in conflict has no code (`isRecordInConflict`). A new action does the same, and says "nothing was done"
+only where that is known. `client/test/form_refusals_test.dart` holds it. Prudent Local's own screens still show some messages
+(its start-failure page, its sync status).
 
 **Writes against one account are serialised (ADR-133, jlogicsoftware/prudent#299).** An account update or delete locks the account row
 (`AccountEntity.findOwnedForUpdate`); anything that writes a record or a plan against an account locks it with
@@ -326,7 +332,7 @@ all or nothing. A figure never reads a value two devices disagree about: a dispu
 balance and is named on every read that answers a balance (`Settled<T>`, `AccountBalances.unsettled`), and a correction is refused until it is settled.
 Deleting one of several corrections made apart, or taking back one of several resets of a slot, is refused inside the write
 once no other of the offered group is left (ADR-146, jlogicsoftware/prudent#319). The correction delete also raises
-`Record.kept_by_repairs` on each one it keeps, in the same write (ADR-147), so two devices that each delete the other's offline
+`Record.kept_by_repairs` on each one it keeps, in the same write (ADR-148), so two devices that each delete the other's offline
 get two delete-against-edit conflicts instead of no correction; two resets taken back that way are still both gone. Search and name order are the
 core's `SearchRules`, whose fold is a table from the JVM (`golden/fold.json`; the Dart VM's `toLowerCase` differs on 437 code
 points). `CorrectionIntent.seen_corrections` feeds the `correction.made_apart` check. The parity suite's local side is
@@ -347,7 +353,7 @@ rows 6.1–6.28, 6.46–6.50, 6.54 in the server's order; the summary, carry-ove
 write rechecking its rule inside the store's turn through jZen's `expect` (#251), edits against the exact version read;
 `EnvelopeBelowZeroCheck` and `ArchivedGoalMoneyCheck`, whose repair entry's id derives from the entries it compensates, so
 two devices applying one repair write one record, and `RepairsMadeApartCheck` undoes two made from different reads (ADR-120); `GoalArithmetic` held to `golden/goal_progress.json`; ten parity scenarios (`budget_*`, `carry_over*`, `goal*`, `free_money`) agree with the live server.
-`JZEN_REF` is `fe7d5d1` (the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129 and to `fe7d5d1` in ADR-142). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
+`JZEN_REF` is `d13951e` (the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142 and to `d13951e` for admin advisory fixes alone: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
 Unit 7 (ADR-118) is analytics: `Analytics` in `local/prudent_local_store/lib/src/analytics/` answers spend by category and by period with
 `AnalyticsResource`'s semantics (expenses only; a transfer, a correction, income and a refund are not spend; one currency, never
 inferred; whole-month windows; the UTC anchor), as `Settled`, leaving out of a figure only a record whose dispute changes *that* figure

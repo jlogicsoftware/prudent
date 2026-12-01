@@ -338,7 +338,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(erased, ['someone@else.example']);
-    expect(find.textContaining('Nothing was deleted'), findsOneWidget);
+    expect(find.text(lookupPrudentLocalizations(const Locale('en')).privacyEraseWrongEmail), findsOneWidget);
+    expect(find.textContaining('Enter the email address of this account'), findsNothing);
     expect(find.text('Delete all your data?'), findsOneWidget, reason: 'the form closed');
     expect(identity.logouts, 0, reason: 'a refused erasure signed the person out');
   });

@@ -190,7 +190,7 @@ abstract final class Repairs {
   /// one that is there: met before a live one, it refuses the repair with its error. The check holds
   /// only against what this device has received: two devices that each remove a different record
   /// before either hears of the other's both pass it. For corrections the delete also marks the ones
-  /// it keeps, so the merge asks about them (`CorrectionIntentCheck`, ADR-147); two resets taken
+  /// it keeps, so the merge asks about them (`CorrectionIntentCheck`, ADR-148); two resets taken
   /// back that way are still both taken back.
   static ZenError? anotherOfGroup<T extends GeneratedMessage>(
     ZenCollection<T> collection,

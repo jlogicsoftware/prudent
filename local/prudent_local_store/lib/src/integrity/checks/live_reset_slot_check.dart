@@ -11,7 +11,7 @@ import 'repairs.dart';
 /// each reset the same slot write two records; the person revokes all but one. Revoking is the only
 /// change a reset takes, so nothing is deleted. A revocation is refused once no other reset of the
 /// group is live ([Repairs.anotherOfGroup]). Two devices that each take back the other's before
-/// either hears of it still leave none, and nothing lists that (ADR-147: no screen makes a reset).
+/// either hears of it still leave none, and nothing lists that (ADR-148: no screen makes a reset).
 final class LiveResetSlotCheck implements IntegrityCheck {
   /// The wall clock the revocation is labelled with; it decides nothing.
   final int Function() now;

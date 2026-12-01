@@ -7,8 +7,10 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 import 'package:prudent_proto/generated/prudent/v1/goal_allocations.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/goals.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
+import '../log_failure.dart';
 import '../money.dart';
 import '../providers.dart';
+import 'goal_allocation_error.dart';
 import 'goal_figures.dart';
 
 /// Adds money to [goal]'s envelope, withdraws it, or moves it to another goal — one immutable
@@ -16,7 +18,8 @@ import 'goal_figures.dart';
 ///
 /// The form shows what the entry draws on (free money for an addition, the envelope for a
 /// withdrawal or a move) but does not enforce it: the server is the one place that rule lives
-/// (ADR-050, ADR-051), and a refusal is shown in its words, with the form left open.
+/// (ADR-050, ADR-051). A refusal leaves the form open with a localized sentence about it
+/// ([goalAllocationErrorText]).
 class GoalAllocationForm extends ConsumerStatefulWidget {
   const GoalAllocationForm({super.key, required this.goal, required this.kind});
 
@@ -32,7 +35,7 @@ class _GoalAllocationFormState extends ConsumerState<GoalAllocationForm> {
   final _note = TextEditingController();
   Goal? _moveTarget;
   String? _amountError;
-  String? _failure;
+  ZenError? _failure;
   bool _saving = false;
 
   @override
@@ -74,10 +77,13 @@ class _GoalAllocationFormState extends ConsumerState<GoalAllocationForm> {
       await ref.read(goalsProvider.notifier).recordAllocation(request);
       if (mounted) Navigator.pop(context);
     } on ZenError catch (error) {
+      logFailure('Writing an envelope entry failed.', error);
       if (!mounted) return;
+      // A refusal can mean the goals on screen are out of date.
+      ref.read(goalsProvider.notifier).reload();
       setState(() {
         _saving = false;
-        _failure = error.message.isEmpty ? t.goalActionFailed : error.message;
+        _failure = error;
       });
     }
   }
@@ -159,7 +165,15 @@ class _GoalAllocationFormState extends ConsumerState<GoalAllocationForm> {
             ),
             if (_failure != null) ...[
               const SizedBox(height: 8),
-              Text(_failure!, style: TextStyle(color: theme.colorScheme.error)),
+              Text(
+                goalAllocationErrorText(
+                  t,
+                  _failure!,
+                  kind: widget.kind,
+                  freeMoneyLeavesOut: (ref.watch(goalFreeMoneyProvider).value?.leftOut ?? 0) > 0,
+                ),
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
             ],
           ],
           const SizedBox(height: 24),
