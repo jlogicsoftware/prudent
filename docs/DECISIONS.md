@@ -13,6 +13,72 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-147 — Deleting one correction in a repair marks the ones it keeps, so two devices that pick apart are asked instead of losing both
+
+**Date:** 2026-12-01. **Status:** accepted (chosen by the user from three options). **Follows:** jlogicsoftware/prudent#319.
+**Builds on:** ADR-113, ADR-115, ADR-146. **jZen:** `ZenStore.writeAll` (jZenDev/jZen#232), `ZenMergePolicy.latest`
+(jZenDev/jZen#235).
+
+### Context
+
+ADR-146 refuses a delete once no other correction of the group is left, over what the device holds. Two devices that each
+delete a different correction before either hears of the other's both pass, and the merge left none: the balance went back to
+the uncorrected one and nothing listed it (seen with two stores, 2026-12-01). Nothing stored told that from two removals each
+meant on its own: a deleted correction cannot be read.
+
+### Decision
+
+- **A correction carries `Record.kept_by_repairs`** (field 11), local-only and not on the wire: how many repairs kept it while
+  removing another of its group.
+- **"Delete one correction" is one `writeAll`:** it deletes the picked one and writes every other correction of the group still
+  here with the count one higher. It needs at least one such, and each as it was read.
+- **jZen then asks.** A delete that has not seen a write on its record is a delete-against-edit conflict. Two devices that each
+  keep what the other deletes find both back as conflicts, in no balance and named as unsettled until the person keeps or drops
+  each. The same pick on both devices writes the same count and merges.
+- **A count, not a flag.** A flag already set is no edit, so a second repair over the same correction would protect nothing.
+  Counts made apart merge to the larger (`StorePolicies.records`); the merged value counts as seen only by a delete that saw
+  every write behind it.
+- **It is the one edit a correction takes:** the store admits an update of a correction only when the count is one higher and
+  nothing else differs.
+- **Neither repair runs while a correction of the group is in conflict.** The refusal, and `correct_to_target`'s over an
+  unsettled balance, carry `IntegrityRefusals.unsettled`, which the Local app says in en, uk and pl. The conflict screen names
+  the balance asked for and the count.
+
+### Not taken
+
+- **A record of each removal and a check that lists a group removed whole.** It would cover resets too and ask one clearer
+  question, for a new synced collection, a kept copy of each removed correction, new actions and a settled state: too much for
+  two offline devices answering one issue differently.
+- **Accepting the gap.** The balance would change with nothing said.
+
+### What this supersedes, and why
+
+- **"A correction is never edited at all, only deleted"** (`prudent_local_store.dart`, ADR-113; `RecordResource.java:232`) →
+  **refined: one local-only count changes.** *Why:* nothing a person or a figure reads changes, and an edit is the only thing
+  jZen's merge sets against a delete.
+- **"Closing this needs a check on the merged records, as ADR-120 has for envelope repairs"** (ADR-146, Consequence) →
+  **changed for corrections.** *Why:* a write on the correction kept makes the store's own conflict do it.
+
+### Consequence
+
+- **No sequence of "delete one correction" repairs empties a group without a question.** Each keeps and marks at least one;
+  whatever later deletes that one has either seen the mark, so was decided after the repair, or has not, and is asked.
+- **It can ask where something survives.** Of three corrections, two devices that delete different ones are asked about both,
+  although the third stays. A `correct_to_target` on one device asks about a correction another device's delete kept.
+- **A removal that is not this repair marks nothing:** a correction deleted by itself, or with its account, on one device, and
+  another on a second, are two removals and both stand.
+- **Resets are unchanged:** two devices that each take back the other's still leave no live reset, unlisted. A revocation is a
+  field edit, which merges beside a mark on the other reset instead of conflicting. No screen in either app makes a reset
+  (jlogicsoftware/prudent#35); the screen that does must settle this.
+- A build without field 11 writes no count, so a delete by it asks nothing. Prudent Local is not released.
+- Checked 2026-12-01: `task test:local-store` (863 tests) and `dart analyze` in `local/prudent_local_store`; `flutter analyze`
+  and `flutter test` (macOS defines, 131 tests) in `local/prudent_local_client`; `task verify:controls` and
+  `task verify:boundaries`. With the repair as ADR-146 left it, six of the seven two-device tests then written
+  (`correction_repairs_apart_test.dart`) fail; the seventh, the same pick on both devices, passes either way. The screen tests
+  were not run without the change. Seen on no device.
+
+---
+
 ## ADR-146 — A repair that removes one of a group is refused once no other of the group is left
 
 **Date:** 2026-12-01. **Status:** accepted. **Answers:** jlogicsoftware/prudent#319.

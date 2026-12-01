@@ -725,6 +725,7 @@ class Record extends $pb.GeneratedMessage {
     CorrectionIntent? correction,
     PlanLink? planLink,
     ImportKey? importKey,
+    $fixnum.Int64? keptByRepairs,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -737,6 +738,7 @@ class Record extends $pb.GeneratedMessage {
     if (correction != null) result.correction = correction;
     if (planLink != null) result.planLink = planLink;
     if (importKey != null) result.importKey = importKey;
+    if (keptByRepairs != null) result.keptByRepairs = keptByRepairs;
     return result;
   }
 
@@ -768,6 +770,7 @@ class Record extends $pb.GeneratedMessage {
         subBuilder: PlanLink.create)
     ..aOM<ImportKey>(10, _omitFieldNames ? '' : 'importKey',
         subBuilder: ImportKey.create)
+    ..aInt64(11, _omitFieldNames ? '' : 'keptByRepairs')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -886,6 +889,21 @@ class Record extends $pb.GeneratedMessage {
   void clearImportKey() => $_clearField(10);
   @$pb.TagNumber(10)
   ImportKey ensureImportKey() => $_ensure(9);
+
+  /// On a correction only (ADR-147), local-only, not on the wire: how many integrity repairs kept it
+  /// while removing another correction of its group. The one field of a correction that ever changes,
+  /// and only upwards by one, in the same write as that removal. It is there to be an edit: a device
+  /// that deletes the correction without having seen it meets a delete-against-edit conflict, so two
+  /// devices that each keep what the other removes are asked instead of losing both.
+  /// ZenMergePolicy.latest: counts made apart keep the larger. Field number pinned by merge_table_test.
+  @$pb.TagNumber(11)
+  $fixnum.Int64 get keptByRepairs => $_getI64(10);
+  @$pb.TagNumber(11)
+  set keptByRepairs($fixnum.Int64 value) => $_setInt64(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasKeptByRepairs() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearKeptByRepairs() => $_clearField(11);
 }
 
 /// Collection `transfers`: ONE immutable record holding both legs, so a leg can never arrive alone

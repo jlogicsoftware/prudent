@@ -82,15 +82,21 @@ ZenIssueAction _action(
 
 /// A refusal a repair makes on its own account ([IntegrityRefusals]) in the person's language:
 /// `ZenIssueScreen` shows the error's message. Every other result is passed on as it is.
-ZenResult<Object?> _worded(ZenResult<Object?> result, LocalLocalizations t) =>
-    switch (result) {
-      ZenFailure(:final error)
-          when error.internalData?['code'] == IntegrityRefusals.groupGone =>
-        ZenResult.err(
-          ZenConflictError(t.repairGroupGone, internalData: error.internalData),
-        ),
-      _ => result,
+ZenResult<Object?> _worded(ZenResult<Object?> result, LocalLocalizations t) {
+  if (result case ZenFailure(:final error)) {
+    final words = switch (error.internalData?['code']) {
+      IntegrityRefusals.groupGone => t.repairGroupGone,
+      IntegrityRefusals.unsettled => t.repairUnsettled,
+      _ => null,
     };
+    if (words != null) {
+      return ZenResult.err(
+        ZenConflictError(words, internalData: error.internalData),
+      );
+    }
+  }
+  return result;
+}
 
 /// What the person calls the record [id]: an account's or category's name, a record's title and
 /// date, a carry-over reset's month — never an amount or an account number (ADR-100 T22).

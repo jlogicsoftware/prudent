@@ -134,6 +134,32 @@ void main() {
       expect((await store.deleteRecord(correction.id)).isSuccess, isTrue);
     });
 
+    test('a correction takes one edit: one more repair that kept it, and nothing beside it', () async {
+      final a = await account();
+      final correction = Device.ok(
+        await store.putRecord(
+          Fixtures.record(store, accountId: a.id, amount: 300)
+            ..correction = CorrectionIntent(targetMinor: Int64(10300), seenMinor: Int64(10000)),
+        ),
+      );
+      final kept = Device.ok(
+        await store.putRecord(correction.deepCopy()..keptByRepairs = Int64(1)),
+      );
+      for (final other in [
+        kept.deepCopy()..keptByRepairs = Int64(3),
+        kept.deepCopy()..keptByRepairs = Int64(0),
+        kept.deepCopy()
+          ..keptByRepairs = Int64(2)
+          ..note = 'adjusted',
+      ]) {
+        refused(await store.putRecord(other), 'is a correction, which is never edited');
+      }
+      expect(
+        (await store.putRecord(kept.deepCopy()..keptByRepairs = Int64(2))).isSuccess,
+        isTrue,
+      );
+    });
+
     test(
       'an ordinary record cannot later claim a correction, a plan link or an import key',
       () async {
