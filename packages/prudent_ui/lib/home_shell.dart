@@ -46,7 +46,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         id: 'records',
         label: t.navRecords,
         icon: Icons.swap_vert_outlined,
-        builder: (context) => const RecordsScreen(),
+        builder:
+            (_) => RecordsScreen(
+              onFailureAfterLeaving: (message) {
+                // The shell's context, not the tab's: the tab may be gone by now.
+                if (mounted) showZenMessage(this.context, message);
+              },
+            ),
       ),
       ZenNavigationItem(
         id: 'budgets',

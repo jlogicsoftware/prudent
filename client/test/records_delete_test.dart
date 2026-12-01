@@ -6,10 +6,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:prudent/server_prudent_repository.dart';
+import 'package:prudent_ui/home_shell.dart';
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
+import 'package:prudent_ui/notification/notification_providers.dart';
+import 'package:prudent_ui/notification/reminder_notification_outcome.dart';
 import 'package:prudent_ui/providers.dart';
 import 'package:prudent_ui/record/records_screen.dart';
 import 'package:zen_transport/zen_transport.dart';
+import 'package:zen_ui_navigation/zen_ui_navigation.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 /// Deleting from the records list, through the real screen and repository, against a server that
@@ -39,10 +43,13 @@ void main() {
   late List<String> writes;
   // When set, every DELETE answers this status with a ZenError, whatever the route.
   int? deleteFailure;
+  // The same for every POST, which here is the Undo re-creating a record.
+  int? createFailure;
 
   setUp(() {
     writes = [];
     deleteFailure = null;
+    createFailure = null;
   });
 
   http.Response json(Object body, int status) => http.Response(
@@ -72,10 +79,17 @@ void main() {
       }
       return http.Response('', 204);
     }
+    final failure = createFailure;
+    if (failure != null) {
+      return json({'code': 'conflict', 'message': 'server text'}, failure);
+    }
     return json(ordinary, 201);
   }
 
-  Future<void> pumpScreen(WidgetTester tester) async {
+  Future<void> pumpScreen(
+    WidgetTester tester, {
+    Widget home = const RecordsScreen(),
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -88,15 +102,21 @@ void main() {
               ),
             ),
           ),
+          reminderNotificationSyncProvider.overrideWith(
+            (ref) async => const ReminderNotificationResult(
+              ReminderNotificationOutcome.unsupported,
+            ),
+          ),
         ],
         child: MaterialApp(
           localizationsDelegates: [
             ...PrudentLocalizations.localizationsDelegates,
             ...GlobalMaterialLocalizations.delegates,
             zenWidgetsLocaleDelegate,
+            navigationLocaleDelegate,
           ],
           supportedLocales: PrudentLocalizations.supportedLocales,
-          home: const RecordsScreen(),
+          home: home,
         ),
       ),
     );
@@ -128,6 +148,16 @@ void main() {
             matching: find.byType(ZenButton),
           )
           .last,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  // Each platform's layout offers the destinations differently, so the choice is made on the
+  // navigation itself.
+  Future<void> chooseTab(WidgetTester tester, String id) async {
+    final navigation = tester.widget<ZenNavigation>(find.byType(ZenNavigation));
+    navigation.onItemSelected(
+      navigation.items.indexWhere((item) => item.id == id),
     );
     await tester.pumpAndSettle();
   }
@@ -212,4 +242,41 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('a refused undo says the record was not restored', (
+    tester,
+  ) async {
+    createFailure = 409;
+    await pumpScreen(tester);
+    await delete(tester, 'Coffee');
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+
+    expect(writes.last, 'POST /api/v1/records');
+    expect(find.text('Coffee'), findsNothing);
+    expect(find.text('Could not restore the record.'), findsOneWidget);
+    expect(find.textContaining('server text'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  // The message outlives the records screen: choosing another tab disposes the screen while
+  // Undo is still on offer.
+  testWidgets('a refused undo is reported after leaving the records tab', (
+    tester,
+  ) async {
+    createFailure = 409;
+    await pumpScreen(tester, home: const HomeShell());
+    await chooseTab(tester, 'records');
+    await delete(tester, 'Coffee');
+
+    await chooseTab(tester, 'analytics');
+    expect(find.byType(RecordsScreen), findsNothing);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+
+    expect(writes.last, 'POST /api/v1/records');
+    expect(find.text('Could not restore the record.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
