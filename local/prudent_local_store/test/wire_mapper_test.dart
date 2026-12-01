@@ -322,6 +322,17 @@ void main() {
       }
     });
 
+    test('a correction kept by a repair: the count is local-only', () {
+      final correction = Record(
+        id: rec,
+        posting: Posting(accountId: acc, currency: 'PLN', amountMinor: Int64(100)),
+        date: '2026-11-05',
+        correction: CorrectionIntent(targetMinor: Int64(100)),
+        keptByRepairs: Int64(987654321),
+      );
+      expect(WireMapper.recordToWire(correction).writeToJson().contains('987654321'), isFalse);
+    });
+
     test('a repair entry: its compensated entries and its place in the history are local-only, '
         'inputs going in', () {
       final repair = GoalAllocation(

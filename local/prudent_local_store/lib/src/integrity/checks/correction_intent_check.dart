@@ -29,7 +29,11 @@ import 'repairs.dart';
 ///
 /// The person deletes one of them, or replaces the group by one correction to the balance one of them
 /// asked for. A delete is refused once no other correction of the group is left
-/// ([Repairs.anotherOfGroup]).
+/// ([Repairs.anotherOfGroup]). That sees only what this device holds, so the delete also counts on
+/// every correction it keeps (`Record.kept_by_repairs`, ADR-148): a delete of one of those made
+/// without having seen the count is a conflict, so two devices that each keep what the other
+/// deletes are asked about both instead of being left with none. Neither action runs while a
+/// correction it was offered for waits in such a conflict.
 final class CorrectionIntentCheck implements IntegrityCheck {
   const CorrectionIntentCheck();
 
@@ -57,10 +61,7 @@ final class CorrectionIntentCheck implements IntegrityCheck {
             IntegrityAction.choose(
               'delete_correction',
               ids,
-              (chosen) => store.deleteRecord(
-                chosen,
-                expect: (_) => Repairs.anotherOfGroup(store.records, ids, chosen),
-              ),
+              (chosen) => _deleteOne(store, ids, chosen),
             ),
             IntegrityAction.choose(
               'correct_to_target',
@@ -103,6 +104,55 @@ final class CorrectionIntentCheck implements IntegrityCheck {
     return groups;
   }
 
+  /// Deletes [chosen] and counts, on every other correction of the group still here, that a repair
+  /// kept it — as one write. Refused when none is left, and while one of them waits to be settled.
+  static Future<ZenResult<Object?>> _deleteOne(
+    PrudentLocalStore store,
+    List<String> ids,
+    String chosen,
+  ) async {
+    for (final id in ids) {
+      switch (store.records.conflictFor(id)) {
+        case ZenSuccess(data: null):
+          break;
+        case ZenSuccess():
+          return ZenResult.err(_unsettled);
+        case ZenFailure(:final error):
+          return ZenResult.err(error);
+      }
+    }
+    final kept = <Record>[];
+    for (final id in ids) {
+      if (id == chosen) continue;
+      switch (store.records.get(id)) {
+        case ZenSuccess(:final data):
+          kept.add(data);
+        case ZenFailure(error: ZenNotFoundError()):
+          break;
+        case ZenFailure(:final error):
+          return ZenResult.err(error);
+      }
+    }
+    // One of those counted on below must be there, so a delete never leaves without marking one. The
+    // delete goes first: when a sync removed them all before this write's turn, that is the refusal
+    // the person gets.
+    final keptIds = [chosen, for (final r in kept) r.id];
+    final batch = StoreBatch(store)
+      ..deleteRecord(chosen, expect: (_) => Repairs.anotherOfGroup(store.records, keptIds, chosen));
+    for (final r in kept) {
+      batch.putRecord(
+        r.deepCopy()..keptByRepairs = r.keptByRepairs + 1,
+        expect: WriteExpects.asRead(r),
+      );
+    }
+    return store.writeAll(batch);
+  }
+
+  static const _unsettled = ZenConflictError(
+    'This balance is not settled; settle its conflicts first.',
+    internalData: {'code': IntegrityRefusals.unsettled},
+  );
+
   /// Deletes every correction of the group and writes one correction that brings the balance to
   /// what [chosen] asked for, from the balance without the group — as one write. Run against the
   /// store as it stands when the person acts.
@@ -124,9 +174,7 @@ final class CorrectionIntentCheck implements IntegrityCheck {
     final accountId = target.posting.accountId;
     final currency = target.posting.currency;
     if (view.unsettledIn(accountId, currency).isNotEmpty || !view.accounts.containsKey(accountId)) {
-      return ZenResult.err(
-        const ZenConflictError('This balance is not settled; settle its conflicts first.'),
-      );
+      return ZenResult.err(_unsettled);
     }
     final group = [for (final id in ids) ?view.records[id]];
     final int without;

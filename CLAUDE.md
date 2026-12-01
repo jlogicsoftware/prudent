@@ -331,8 +331,9 @@ shaped as the server's (`LedgerErrors`). Several records are written as one only
 all or nothing. A figure never reads a value two devices disagree about: a disputed posting, transfer or opening counts in no
 balance and is named on every read that answers a balance (`Settled<T>`, `AccountBalances.unsettled`), and a correction is refused until it is settled.
 Deleting one of several corrections made apart, or taking back one of several resets of a slot, is refused inside the write
-once no other of the offered group is left (ADR-146, jlogicsoftware/prudent#319); two devices that each pick offline can
-still remove both. Search and name order are the
+once no other of the offered group is left (ADR-146, jlogicsoftware/prudent#319). The correction delete also raises
+`Record.kept_by_repairs` on each one it keeps, in the same write (ADR-148), so two devices that each delete the other's offline
+get two delete-against-edit conflicts instead of no correction; two resets taken back that way are still both gone. Search and name order are the
 core's `SearchRules`, whose fold is a table from the JVM (`golden/fold.json`; the Dart VM's `toLowerCase` differs on 437 code
 points). `CorrectionIntent.seen_corrections` feeds the `correction.made_apart` check. The parity suite's local side is
 `StoreBackend` (`package:prudent_local_store/parity.dart`); thirteen scenarios agree with the live server. An account update that moved a currency onto a position another row still held (a reorder, or a drop such as `[EUR, PLN, USD]` to `[PLN, USD]`, though not `[EUR, PLN]` to `[PLN]`) answered 500 until jlogicsoftware/prudent#261 was fixed: the (account, currency) uniqueness is now checked at commit (`V20261127185652`).

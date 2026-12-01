@@ -303,6 +303,7 @@ const Record$json = {
       '6': '.prudent_local.v1.ImportKey',
       '10': 'importKey'
     },
+    {'1': 'kept_by_repairs', '3': 11, '4': 1, '5': 3, '10': 'keptByRepairs'},
   ],
   '8': [
     {'1': '_category_id'},
@@ -320,7 +321,8 @@ final $typed_data.Uint8List recordDescriptor = $convert.base64Decode(
     'bhgIIAEoCzIiLnBydWRlbnRfbG9jYWwudjEuQ29ycmVjdGlvbkludGVudFIKY29ycmVjdGlvbh'
     'I3CglwbGFuX2xpbmsYCSABKAsyGi5wcnVkZW50X2xvY2FsLnYxLlBsYW5MaW5rUghwbGFuTGlu'
     'axI6CgppbXBvcnRfa2V5GAogASgLMhsucHJ1ZGVudF9sb2NhbC52MS5JbXBvcnRLZXlSCWltcG'
-    '9ydEtleUIOCgxfY2F0ZWdvcnlfaWRCCAoGX3BheWVlQgcKBV9ub3Rl');
+    '9ydEtleRImCg9rZXB0X2J5X3JlcGFpcnMYCyABKANSDWtlcHRCeVJlcGFpcnNCDgoMX2NhdGVn'
+    'b3J5X2lkQggKBl9wYXllZUIHCgVfbm90ZQ==');
 
 @$core.Deprecated('Use transferDescriptor instead')
 const Transfer$json = {

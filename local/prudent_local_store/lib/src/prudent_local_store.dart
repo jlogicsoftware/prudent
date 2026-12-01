@@ -59,7 +59,11 @@ final class PrudentLocalStore {
     : accounts = zen.collection('accounts', Account.fromBuffer),
       accountCurrencies = zen.collection('account_currencies', AccountCurrency.fromBuffer),
       categories = zen.collection('categories', Category.fromBuffer),
-      records = zen.collection('records', Record.fromBuffer),
+      records = zen.collection(
+        'records',
+        Record.fromBuffer,
+        mergePolicies: StorePolicies.records,
+      ),
       transfers = zen.collection('transfers', Transfer.fromBuffer),
       budgets = zen.collection('budgets', Budget.fromBuffer),
       budgetResets = zen.collection(
@@ -135,9 +139,10 @@ final class PrudentLocalStore {
   // ── Records and transfers ───────────────────────────────────────────────────────────────────
 
   /// An ordinary record or a correction. The correction intent, the plan link and the import key are
-  /// immutable, and a correction is never edited at all, only deleted (`RecordResource.java:232`). A
-  /// record that confirms an occurrence carries the id derived from it, and an imported record the
-  /// id derived from its account, fingerprint and occurrence, so two devices write one record.
+  /// immutable, and a correction is never edited at all, only deleted (`RecordResource.java:232`) —
+  /// save the count a repair adds to one it keeps (ADR-148). A record that confirms an occurrence
+  /// carries the id derived from it, and an imported record the id derived from its account,
+  /// fingerprint and occurrence, so two devices write one record.
   Future<ZenResult<Record>> putRecord(Record value, {WriteExpect<Record>? expect}) =>
       _put(records, value, _recordRules, expect);
 
@@ -337,7 +342,8 @@ final class PrudentLocalStore {
   );
 
   /// An ordinary record or a correction. The correction intent, the plan link and the import key are
-  /// immutable, and a correction is never edited at all, only deleted (`RecordResource.java:232`). A
+  /// immutable, and a correction is never edited at all, only deleted (`RecordResource.java:232`),
+  /// save that a repair which keeps one counts that ([_onlyKeptOnceMore], ADR-148). A
   /// record that confirms an occurrence carries the id derived from it, and an imported record the
   /// id derived from its account, fingerprint and occurrence, so two devices write one record.
   static final _recordRules = _Rules<Record>(
@@ -371,10 +377,17 @@ final class PrudentLocalStore {
       return _randomId(v);
     },
     immutable: const ['correction', 'planLink', 'importKey'],
-    onUpdate: (current, next) => current.hasCorrection()
+    onUpdate: (current, next) => current.hasCorrection() && !_onlyKeptOnceMore(current, next)
         ? 'records/${next.id} is a correction, which is never edited: delete it and correct again.'
         : null,
   );
+
+  /// Whether [next] is [current] with `kept_by_repairs` one higher and nothing else different — the
+  /// only edit a correction takes.
+  static bool _onlyKeptOnceMore(Record current, Record next) {
+    final expected = current.deepCopy()..keptByRepairs = current.keptByRepairs + 1;
+    return _sameBytes(expected.writeToBuffer(), next.writeToBuffer());
+  }
 
   static final _importSessionRules = _Rules<LocalImportSession>(
     id: _randomId,
@@ -451,8 +464,10 @@ final class PrudentLocalStore {
       return copy.writeToBuffer();
     }
 
-    final left = only(a);
-    final right = only(b);
+    return _sameBytes(only(a), only(b));
+  }
+
+  static bool _sameBytes(List<int> left, List<int> right) {
     if (left.length != right.length) return false;
     for (var i = 0; i < left.length; i++) {
       if (left[i] != right[i]) return false;
@@ -478,9 +493,16 @@ final class PrudentLocalStore {
 /// consumed in ADR-114), which keeps the whole earlier version, so the author is never taken from
 /// the other device than the time beside it.
 ///
-/// One policy is not a same-intent time: an envelope entry's place in the history keeps the later of
-/// two numbers (ADR-141). Nobody chose either, so there is nothing to ask a person.
+/// Two policies are not same-intent times: an envelope entry's place in the history keeps the later
+/// of two numbers (ADR-141), and a correction's count of the repairs that kept it the larger
+/// (ADR-148). Nobody chose either, so there is nothing to ask a person.
 abstract final class StorePolicies {
+  /// `Record.kept_by_repairs`: a correction kept by repairs on two devices keeps the larger count.
+  /// The policy settles two counts only; a delete that has not seen a count is still a conflict.
+  static final Map<int, ZenMergePolicy> records = {
+    _tag(Record(), 'keptByRepairs'): ZenMergePolicy.latest,
+  };
+
   /// `Goal.status_changed_at_ms`: completing (or archiving) one goal on two devices keeps the first
   /// moment. The status itself stays a plain field, so completing on one device and archiving on
   /// another is still a question.

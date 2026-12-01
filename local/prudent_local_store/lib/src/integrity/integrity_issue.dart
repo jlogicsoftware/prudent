@@ -60,6 +60,10 @@ abstract final class IntegrityRefusals {
   /// A repair that removes one record of a group found none of the group's others left, so removing
   /// it would have removed the last one.
   static const String groupGone = 'integrity.group_gone';
+
+  /// A repair of a balance found a change to it that two devices disagree about, still waiting for
+  /// the person.
+  static const String unsettled = 'integrity.unsettled';
 }
 
 /// One thing the person can do about an [IntegrityIssue].

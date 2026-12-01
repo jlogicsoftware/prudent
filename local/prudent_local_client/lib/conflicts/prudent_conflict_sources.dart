@@ -60,11 +60,18 @@ List<ZenConflictSource> prudentConflictSources(
         5 => t.fieldCategory,
         6 => t.fieldPayee,
         7 => t.fieldNote,
+        // A correction deleted on one device and kept by a repair on another (ADR-148) shows
+        // every field of the kept one, these two included.
+        8 => t.fieldCorrectionTarget,
+        11 => t.fieldKeptByRepairs,
         _ => null,
       },
       fieldValue: (r, field) => switch (field) {
         3 when r.hasPosting() => posting(r.posting),
         5 when r.hasCategoryId() => categoryName(r.categoryId),
+        // A balance of zero is stored as an unset target, and reads as zero here.
+        8 when r.hasCorrection() =>
+          '${formatMinorUnits(r.correction.targetMinor)} ${r.posting.currency}',
         _ => null,
       },
     ),
