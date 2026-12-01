@@ -117,13 +117,23 @@ class RecordsNotifier extends AsyncNotifier<List<Record>> {
     return result.fold((response) => response.records, (error) => throw error);
   }
 
+  /// Drops what is calculated from income and expense records, after one is added, edited or
+  /// deleted: the accounts' DERIVED balances (ADR-014), the budgets, the analytics totals and the
+  /// free money for goals. No Account row changes, so only reading again shows the new balances.
+  /// Transfers and corrections move balances but are not spending, so they drop less.
+  void _invalidateRecordFigures() {
+    ref.invalidate(accountsProvider);
+    ref.invalidate(budgetSummaryProvider);
+    ref.invalidate(spendByCategoryProvider);
+    ref.invalidate(spendByPeriodProvider);
+    ref.invalidate(goalFreeMoneyProvider);
+  }
+
   Future<void> addRecord(CreateRecordRequest request) async {
     final result = await _repository.createRecord(request);
     final record = result.fold((r) => r, (error) => throw error);
     state = AsyncValue.data(_ordered([...?state.value, record]));
-    ref.invalidate(accountsProvider);
-    ref.invalidate(budgetSummaryProvider);
-    ref.invalidate(goalFreeMoneyProvider);
+    _invalidateRecordFigures();
   }
 
   Future<void> editRecord(String id, UpdateRecordRequest request) async {
@@ -132,8 +142,7 @@ class RecordsNotifier extends AsyncNotifier<List<Record>> {
     state = AsyncValue.data(_ordered([
       for (final r in state.value ?? const <Record>[]) if (r.id == id) updated else r,
     ]));
-    ref.invalidate(budgetSummaryProvider);
-    ref.invalidate(goalFreeMoneyProvider);
+    _invalidateRecordFigures();
   }
 
   /// Deletes immediately; the caller re-creates on undo (a new server-minted id — there is no
@@ -142,16 +151,17 @@ class RecordsNotifier extends AsyncNotifier<List<Record>> {
     final removed = state.value?.where((r) => r.id == id).firstOrNull;
     final result = await _repository.deleteRecord(id);
     result.fold((_) => null, (error) => throw error);
-    // Deleting the record a confirmation made reopens its occurrence (ADR-040), which can be a
-    // reminder to deliver again.
+    // Deleting the record a confirmation made reopens its occurrence (ADR-040): it is expected
+    // again, can be due in the reminder centre, and can be a notification to deliver again.
     if (removed != null && removed.planOccurrenceId.isNotEmpty) {
+      ref.invalidate(plannedOccurrencesProvider);
+      ref.invalidate(remindersProvider);
       ref.read(reminderScheduleRevisionProvider.notifier).bump();
     }
     state = AsyncValue.data([
       for (final r in state.value ?? const <Record>[]) if (r.id != id) r,
     ]);
-    ref.invalidate(budgetSummaryProvider);
-    ref.invalidate(goalFreeMoneyProvider);
+    _invalidateRecordFigures();
   }
 
   /// Creates a same-currency transfer (jlogicsoftware/prudent#32) and adds both legs to state.
@@ -553,6 +563,8 @@ class OccurrenceActions {
     _ref.invalidate(recordsProvider);
     _ref.invalidate(accountsProvider);
     _ref.invalidate(budgetSummaryProvider);
+    _ref.invalidate(spendByCategoryProvider);
+    _ref.invalidate(spendByPeriodProvider);
     _ref.invalidate(goalFreeMoneyProvider);
     return confirmed.occurrence;
   }
