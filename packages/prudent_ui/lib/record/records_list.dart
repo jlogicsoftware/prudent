@@ -68,13 +68,38 @@ class RecordsList extends ConsumerWidget {
       );
     }
 
+    // A transfer leg and a balance correction are refused by the single-record routes, both for
+    // editing and for deleting: each is deleted as what it is, so the words name what will go.
+    ({String action, String title, String confirm}) deletion(Record record) {
+      if (record.hasTransferId()) {
+        return (
+          action: t.transfersDelete,
+          title: t.transfersDeleteTitle,
+          confirm: t.transfersDeleteConfirm,
+        );
+      }
+      if (record.isCorrection) {
+        return (
+          action: t.correctionsDelete,
+          title: t.correctionsDeleteTitle,
+          confirm: t.correctionsDeleteConfirm,
+        );
+      }
+      return (
+        action: t.recordsDelete,
+        title: t.recordsDeleteTitle,
+        confirm: t.recordsDeleteConfirm,
+      );
+    }
+
     Future<void> remove(Record record) async {
+      final words = deletion(record);
       final confirmed = await showDialog<bool>(
         context: context,
         builder:
             (dialogContext) => AlertDialog(
-              title: Text(t.recordsDeleteTitle),
-              content: Text(t.recordsDeleteConfirm),
+              title: Text(words.title),
+              content: Text(words.confirm),
               actions: [
                 ZenButton(
                   label: t.cancel,
@@ -82,7 +107,7 @@ class RecordsList extends ConsumerWidget {
                   onPressed: () => Navigator.pop(dialogContext, false),
                 ),
                 ZenButton(
-                  label: t.recordsDelete,
+                  label: words.action,
                   variant: ZenButtonVariant.text,
                   onPressed: () => Navigator.pop(dialogContext, true),
                 ),
@@ -105,15 +130,16 @@ class RecordsList extends ConsumerWidget {
               showActionsLabel: t.recordsShowActions,
               hideActionsLabel: t.recordsHideActions,
               actions: [
-                ZenListItemAction(
-                  icon: Icons.edit,
-                  label: t.recordsEdit,
-                  onPressed: () => edit(record),
-                ),
+                if (!record.hasTransferId() && !record.isCorrection)
+                  ZenListItemAction(
+                    icon: Icons.edit,
+                    label: t.recordsEdit,
+                    onPressed: () => edit(record),
+                  ),
                 ZenListItemAction(
                   icon: Icons.delete,
                   variant: ZenListItemActionVariant.destructive,
-                  label: t.recordsDelete,
+                  label: deletion(record).action,
                   onPressed: () => remove(record),
                 ),
               ],
