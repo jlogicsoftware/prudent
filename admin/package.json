@@ -22,24 +22,27 @@
       "esbuild"
     ],
     "//overrides": {
-      "react-router": "GHSA-qwww-vcr4-c8h2, pinned to match jZen's zen_demo_admin (../jZen/apps/zen_demo/zen_demo_admin/package.json) — see that file for the full rationale.",
+      "react-router": "GHSA-qwww-vcr4-c8h2, then GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj and GHSA-mjj8-rxh9-q8f5 (fixed in 8.5.1). Outside ra-core's declared peer range; pinned to match jZen's zen_demo_admin (../jZen/apps/zen_demo/zen_demo_admin/package.json) — see that file for the full rationale.",
       "js-yaml": "GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj and GHSA-2883-xcg3-v3hh (CPU use via empty merge sources), via openapi-typescript > @redocly/openapi-core. Build tooling only; same reasoning as zen_demo_admin.",
       "brace-expansion": "GHSA-mh99-v99m-4gvg, GHSA-rgw5-rvv9-x895, GHSA-6j4f-fj2g-mc7p, GHSA-qhr7-859c-m2p7 and GHSA-q2hr-2g5m-vwhr, via openapi-typescript > @redocly/openapi-core > minimatch. Build tooling only; same reasoning as zen_demo_admin.",
       "postcss": "GHSA-fxqj-rqcc-2cmp, same reasoning as zen_demo_admin.",
       "nanoid": "GHSA-2v37-7h3g-55p8, same reasoning as zen_demo_admin.",
-      "dompurify": "GHSA-p98j-92pf-mc4p (DOM XSS via an afterSanitize hook with IN_PLACE), via react-admin > ra-ui-materialui. Shipped in the bundle; the fix is a patch release.",
+      "dompurify": "GHSA-p98j-92pf-mc4p (DOM XSS via an afterSanitize hook with IN_PLACE), then GHSA-c6gr-qvv4-5v3f, GHSA-cg2g-xh64-v4q7 and GHSA-mrv2-3pqr-j5jr (fixed in 3.4.17), via react-admin > ra-ui-materialui. Shipped in the bundle; the fix is a patch release.",
       "source-map-js": "GHSA-68fv-2mgg-jv7q (event-loop DoS through indexed source-map section offsets), via vite > postcss. Build tooling only; the fix is a patch release.",
-      "decode-uri-component": "GHSA-vcc3-ghjq-m6fr (DoS by exponential decoding of malformed percent-encoded input), via ra-data-simple-rest > query-string. Shipped in the bundle."
+      "decode-uri-component": "GHSA-vcc3-ghjq-m6fr (DoS by exponential decoding of malformed percent-encoded input) and GHSA-qr28-fpjm-wq7f (quadratic decoding, fixed in 0.5.1), via ra-data-simple-rest and ra-core > query-string. Shipped in the bundle. Every fixed release is ESM-only while query-string 7 loads it with require(), so the pin alone makes every parse throw; jZen's patch, consumed from the sibling checkout under patchedDependencies, makes that require() accept the module namespace. Drop the pin and the patch when ra-core moves off query-string 7."
     },
     "overrides": {
-      "react-router": "^8.3.0",
+      "react-router": "^8.5.1",
       "js-yaml": "^4.3.2",
       "brace-expansion": "^2.1.7",
       "postcss": "^8.5.23",
       "nanoid": "^3.3.18",
-      "dompurify": "^3.4.16",
+      "dompurify": "^3.4.17",
       "source-map-js": "^1.2.2",
-      "decode-uri-component": "^0.5.0"
+      "decode-uri-component": "^0.5.1"
+    },
+    "patchedDependencies": {
+      "query-string@7.1.3": "../../jZen/admin/patches/query-string@7.1.3.patch"
     }
   },
   "devDependencies": {
@@ -49,6 +52,6 @@
     "@vitejs/plugin-react": "^4.3.4",
     "openapi-typescript": "^7.5.2",
     "typescript": "^5.7.2",
-    "vite": "^7.3.1"
+    "vite": "^7.3.7"
   }
 }
