@@ -7,8 +7,10 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/goals.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
+import '../log_failure.dart';
 import '../money.dart';
 import '../providers.dart';
+import 'goal_save_error.dart';
 
 /// Creates a goal, or edits [goal]'s name, target and date (ADR-049).
 ///
@@ -17,8 +19,9 @@ import '../providers.dart';
 /// envelope can only be filled from an account. An edit sends the date it shows, so clearing the
 /// field clears the date (`UpdateGoalRequest` is a full replacement).
 ///
-/// The form stays open when the server refuses, and says why in the server's words: closing it
-/// would throw away what the user typed for a reason they never saw.
+/// The form stays open when saving is refused, with a localized sentence about it
+/// ([goalSaveErrorText]): closing it would throw away what the user typed for a reason they never
+/// saw.
 class GoalForm extends ConsumerStatefulWidget {
   const GoalForm({super.key, this.goal});
 
@@ -35,7 +38,7 @@ class _GoalFormState extends ConsumerState<GoalForm> {
   String? _currency;
   DateTime? _date;
   String? _targetError;
-  String? _failure;
+  ZenError? _failure;
   bool _saving = false;
 
   @override
@@ -90,10 +93,13 @@ class _GoalFormState extends ConsumerState<GoalForm> {
       }
       if (mounted) Navigator.pop(context);
     } on ZenError catch (error) {
+      logFailure('Saving a goal failed.', error);
       if (!mounted) return;
+      // A refusal can mean the goals on screen are out of date.
+      ref.read(goalsProvider.notifier).reload();
       setState(() {
         _saving = false;
-        _failure = error.message.isEmpty ? t.goalActionFailed : error.message;
+        _failure = error;
       });
     }
   }
@@ -157,7 +163,10 @@ class _GoalFormState extends ConsumerState<GoalForm> {
               ),
               if (_failure != null) ...[
                 const SizedBox(height: 16),
-                Text(_failure!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                Text(
+                  goalSaveErrorText(t, _failure!),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ],
             ],
             const SizedBox(height: 24),

@@ -5,8 +5,10 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
+import '../log_failure.dart';
 import '../money.dart';
 import '../providers.dart';
+import 'occurrence_change_error.dart';
 import 'occurrence_figure_row.dart';
 import 'reminder_figures.dart';
 
@@ -16,8 +18,8 @@ import 'reminder_figures.dart';
 /// The occurrence shown is the last one the server answered with — the one passed in, then each
 /// action's own response — so the status drawn is the stored one. What each status offers follows
 /// the server's rules: a planned or overdue occurrence can be confirmed or skipped, a skipped one
-/// restored, a completed one nothing. Offering only that is a convenience; the server still
-/// decides, and a refusal is shown in its words.
+/// restored, a completed one nothing. Offering only that is a convenience; the repository still
+/// decides, and a refusal is said in a localized sentence ([occurrenceChangeErrorText]).
 ///
 /// Confirming here writes the record exactly as the plan has it. Changing the date, amount, account
 /// or category for one transaction is not offered on this screen; the server takes it
@@ -35,20 +37,26 @@ class _OccurrenceDetailScreenState extends ConsumerState<OccurrenceDetailScreen>
   late PlanOccurrence _occurrence = widget.occurrence;
   bool _busy = false;
 
-  Future<void> _act(Future<PlanOccurrence> Function(OccurrenceActions actions) action) async {
+  Future<void> _act(
+    Future<PlanOccurrence> Function(OccurrenceActions actions) action, {
+    bool confirming = false,
+  }) async {
     final t = PrudentLocalizations.of(context);
     setState(() => _busy = true);
     try {
       final updated = await action(ref.read(occurrenceActionsProvider));
       if (mounted) setState(() => _occurrence = updated);
     } on ZenError catch (error) {
+      logFailure('Changing a planned transaction failed.', error);
       if (!mounted) return;
+      // A refusal can mean the reminders behind this screen are out of date.
+      ref.invalidate(remindersProvider);
       await showDialog<void>(
         context: context,
         builder:
             (ctx) => AlertDialog(
               title: Text(_occurrence.title),
-              content: Text(error.message.isEmpty ? t.occurrenceActionFailed : error.message),
+              content: Text(occurrenceChangeErrorText(t, error, confirming: confirming)),
               actions: [
                 ZenButton(
                   label: t.okay,
@@ -122,7 +130,10 @@ class _OccurrenceDetailScreenState extends ConsumerState<OccurrenceDetailScreen>
                   icon: Icons.check,
                   isLoading: _busy,
                   onPressed:
-                      () => _act((actions) => actions.confirm(_occurrence.id)),
+                      () => _act(
+                        (actions) => actions.confirm(_occurrence.id),
+                        confirming: true,
+                      ),
                 ),
                 ZenButton(
                   label: t.occurrenceSkip,
