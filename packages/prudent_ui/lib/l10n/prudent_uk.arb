@@ -32,6 +32,7 @@
   "recordsDeleted": "Запис видалено.",
   "recordsUndo": "Скасувати",
   "recordsDeleteFailed": "Не вдалося видалити. Спробуйте ще раз.",
+  "recordsRestoreFailed": "Не вдалося відновити запис.",
   "recordsEmpty": "Записів не знайдено. Додайте перший!",
   "recordsLoadError": "Не вдалося завантажити записи.",
   "recordsFilterTooltip": "Фільтр",

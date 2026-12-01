@@ -32,6 +32,7 @@
   "recordsDeleted": "Wpis usunięty.",
   "recordsUndo": "Cofnij",
   "recordsDeleteFailed": "Nie udało się usunąć. Spróbuj ponownie.",
+  "recordsRestoreFailed": "Nie udało się przywrócić wpisu.",
   "recordsEmpty": "Nie znaleziono wpisów. Dodaj pierwszy!",
   "recordsLoadError": "Nie udało się wczytać wpisów.",
   "recordsFilterTooltip": "Filtr",

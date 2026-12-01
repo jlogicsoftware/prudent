@@ -16,9 +16,13 @@ import 'records_filter_sheet.dart';
 import 'records_list.dart';
 
 class RecordsScreen extends ConsumerStatefulWidget {
-  const RecordsScreen({super.key});
+  const RecordsScreen({super.key, this.onFailureAfterLeaving});
 
   static const routeName = '/records';
+
+  /// Says [message] once this screen is gone. A deleted record's Undo stays on offer after
+  /// another tab is chosen, so it can fail when there is no screen left to say so.
+  final ValueChanged<String>? onFailureAfterLeaving;
 
   @override
   ConsumerState<RecordsScreen> createState() => _RecordsState();
@@ -74,6 +78,7 @@ class _RecordsState extends ConsumerState<RecordsScreen> {
   Future<void> _removeRecord(Record record) async {
     final t = PrudentLocalizations.of(context);
     final records = ref.read(recordsProvider.notifier);
+    final onFailureAfterLeaving = widget.onFailureAfterLeaving;
     try {
       if (record.hasTransferId()) {
         await records.removeTransfer(record.transferId);
@@ -106,19 +111,34 @@ class _RecordsState extends ConsumerState<RecordsScreen> {
       context,
       t.recordsDeleted,
       actionLabel: t.recordsUndo,
-      onAction: () {
-        records.addRecord(
-          CreateRecordRequest(
-            title: record.title,
-            amountMinor: record.amountMinor,
-            date: record.date,
-            categoryId: record.categoryId,
-            accountId: record.accountId,
-            currency: record.currency,
-            payee: record.payee,
-            note: record.note,
-          ),
-        );
+      onAction: () async {
+        try {
+          await records.addRecord(
+            CreateRecordRequest(
+              title: record.title,
+              amountMinor: record.amountMinor,
+              date: record.date,
+              categoryId: record.categoryId,
+              accountId: record.accountId,
+              currency: record.currency,
+              payee: record.payee,
+              note: record.note,
+            ),
+          );
+        } on ZenError catch (error, stackTrace) {
+          developer.log(
+            'Could not restore a record',
+            name: 'prudent',
+            level: 1000,
+            error: error,
+            stackTrace: stackTrace,
+          );
+          if (mounted) {
+            showZenMessage(context, t.recordsRestoreFailed);
+          } else {
+            onFailureAfterLeaving?.call(t.recordsRestoreFailed);
+          }
+        }
       },
     );
   }
