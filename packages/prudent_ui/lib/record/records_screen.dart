@@ -1,5 +1,8 @@
+import 'dart:developer' as developer;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart';
@@ -61,30 +64,61 @@ class _RecordsState extends ConsumerState<RecordsScreen> {
     );
   }
 
-  /// Deletes immediately; undo re-creates via a fresh POST, which the server answers with a new
-  /// id (docs/prudent-migration-plan.md "delete-with-undo").
-  void _removeRecord(Record record) {
+  /// Deletes immediately, and says so only once the deletion has happened. A transfer leg takes
+  /// the whole transfer with it, and a balance correction has its own route.
+  ///
+  /// Only an ordinary record offers undo, which re-creates it via a fresh POST that is answered
+  /// with a new id (docs/implemented-plans/prudent-migration-plan.md "delete-with-undo"). The
+  /// other two cannot be re-created from a row: a correction is asked for as a true balance, not
+  /// as its difference, and a filtered list may hold only one side of a transfer.
+  Future<void> _removeRecord(Record record) async {
     final t = PrudentLocalizations.of(context);
-    ref.read(recordsProvider.notifier).removeRecord(record.id);
+    final records = ref.read(recordsProvider.notifier);
+    try {
+      if (record.hasTransferId()) {
+        await records.removeTransfer(record.transferId);
+      } else if (record.isCorrection) {
+        await records.removeCorrection(record.id);
+      } else {
+        await records.removeRecord(record.id);
+      }
+    } on ZenError catch (error, stackTrace) {
+      developer.log(
+        'Could not delete a record',
+        name: 'prudent',
+        level: 1000,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) showZenMessage(context, t.recordsDeleteFailed);
+      return;
+    }
+    if (!mounted) return;
+    if (record.hasTransferId()) {
+      showZenMessage(context, t.transfersDeleted);
+      return;
+    }
+    if (record.isCorrection) {
+      showZenMessage(context, t.correctionsDeleted);
+      return;
+    }
     showZenMessage(
       context,
       t.recordsDeleted,
       actionLabel: t.recordsUndo,
       onAction: () {
-        ref
-            .read(recordsProvider.notifier)
-            .addRecord(
-              CreateRecordRequest(
-                title: record.title,
-                amountMinor: record.amountMinor,
-                date: record.date,
-                categoryId: record.categoryId,
-                accountId: record.accountId,
-                currency: record.currency,
-                payee: record.payee,
-                note: record.note,
-              ),
-            );
+        records.addRecord(
+          CreateRecordRequest(
+            title: record.title,
+            amountMinor: record.amountMinor,
+            date: record.date,
+            categoryId: record.categoryId,
+            accountId: record.accountId,
+            currency: record.currency,
+            payee: record.payee,
+            note: record.note,
+          ),
+        );
       },
     );
   }
