@@ -109,6 +109,10 @@ public class PrudentDataEraser {
     // Goals are never deleted through the API (ADR-049); like the reset history, they go here
     // because erasing a person outranks that promise. The envelope history is just as permanent
     // and references goals with no cascade (ADR-050), so it goes first.
+    // The goals are locked before either delete: in the order every envelope entry takes them, and
+    // so that an entry being written commits first and goes with the history. Left to the delete,
+    // an entry could commit between the two and refuse the goals' removal, or deadlock with it.
+    GoalEntity.lockAllOwned(userId);
     long allocations = GoalAllocationEntity.delete("userId", userId);
     long goals = GoalEntity.delete("userId", userId);
     // Statement import staging (ADR-089): rows reference their session without a cascade, so rows

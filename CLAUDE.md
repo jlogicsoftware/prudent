@@ -166,6 +166,10 @@ corrections and with writes to the account (`CorrectionConcurrencyTest`); deleti
 per-user advisory lock before it clears the other accounts' flag, so anything that sets `is_default` calls it first — before the transaction
 reads, locks or writes any account, or it can deadlock. `DefaultAccountConcurrencyTest` holds it.
 
+**Goals are locked in the database's id order (ADR-144, jlogicsoftware/prudent#317).** A path that locks several goals uses a query with
+`order by id` (`GoalEntity.lockOwned`, `lockOwnedIn`, `lockAllOwned`), never ids sorted in Java, whose `UUID.compareTo` is signed; the
+erasure locks them before it deletes their history. `GoalConcurrencyTest` holds it.
+
 M5 (local reminders) has begun: a plan carries a reminder setting (ADR-054, jlogicsoftware/prudent#40) —
 `Plan.reminder`, `enabled` plus `lead_days` — on `prudent_plan`. It is a setting only: nothing stores,
 schedules or sends a reminder yet. It is off by default (existing plans too), the lead time is one of 0, 1, 2, 3

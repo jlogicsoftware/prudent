@@ -13,6 +13,52 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-144 — Every path that locks several goals takes them in the database's id order; the erasure locks them before it deletes
+
+**Date:** 2026-12-01. **Status:** accepted. **Answers:** jlogicsoftware/prudent#317. **Corrects:** ADR-050, ADR-051 (the lock
+order was decided there and not held). **Builds on:** ADR-019, ADR-071.
+
+### What failed
+
+A `MOVE` beside an `ALLOCATE` in one currency could deadlock, and one of the two answered 500 (SQLSTATE `40P01`); the failed
+transaction rolled back. An `ALLOCATE` locks the currency's goals with `order by id`, which Postgres compares as unsigned bytes.
+`GoalAllocationResource.lockGoals` sorted the ids it locks in a `TreeSet<UUID>`, and `UUID.compareTo` compares two signed longs.
+The two disagree whenever two ids differ in the high bit, so each request could hold a goal the other waited for.
+
+The new test found a second failure in the erasure, which deleted the envelope history and then the goals without locking them
+first. An entry written meanwhile could commit between the two, and the goals' removal was then refused by the entry's foreign
+key; with the entries' order fixed, the same race ended in a deadlock. Either way the erasure failed whole.
+
+### Decision
+
+- **The database orders, nothing else does.** A path that locks several goals does it with a query that says `order by id`:
+  `GoalEntity.lockOwned` (the goals an entry names, now one query), `lockOwnedIn` (an `ALLOCATE`'s currency) and
+  `lockAllOwned` (the erasure). Ids are never sorted in Java to decide a lock order. `findOwnedForUpdate` is for one goal.
+- **`PrudentDataEraser` locks the user's goals before it deletes their history.** An entry being written commits first and is
+  deleted with the rest; one that comes later finds no goal.
+- **A 404 for an entry naming goals that do not exist names the source first**, as Prudent Local's ledger checks them. Before,
+  the signed order of the ids chose.
+
+### What this supersedes, and why
+
+- **"in id order"** (ADR-050, ADR-051) → **refined:** the database's id order. *Why:* "id order" has two meanings on the JVM
+  and the database, and the code took one of each.
+
+### Considered and not done
+
+- **Sorting in Java as unsigned bytes** (or by the id's string). It agrees with Postgres today, and it is a second definition of
+  the order that every new path would have to know about.
+- **Retrying a deadlocked request.** It would hide the next path that orders its locks differently.
+
+### Consequence
+
+- `GoalConcurrencyTest` holds both pairs over two ids that differ in the high bit, with a database lock that makes the race
+  repeatable. On the code before this change its three cases failed (two `40P01`, one foreign-key refusal).
+- No route, message or schema changes. Prudent Local takes no row locks and is unchanged.
+- Nothing holds a path written later to the rule except review.
+
+---
+
 ## ADR-143 — `task test:e2e` stops only the server it started, by its process id; a taken port fails the task
 
 **Date:** 2026-11-29. **Status:** accepted. **Builds on:** ADR-017, ADR-107.
