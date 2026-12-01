@@ -130,6 +130,7 @@
   "actionKeepOneCorrection": "Залишити одне коригування",
   "actionClearOneAccountNumber": "Очистити номер на одному рахунку",
   "actionRevokeOneReset": "Скасувати одне скидання",
+  "repairGroupGone": "Решти запропонованих разом із ним уже немає, тому нічого не змінено. Поверніться й перегляньте проблеми ще раз.",
   "actionUnknown": "{code}: {name}",
   "recreateNameField": "Назва",
   "conflictNotSet": "не задано",

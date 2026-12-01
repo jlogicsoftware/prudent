@@ -329,7 +329,10 @@ category, record, transfer, correction and settings rule of §0.3 rows 5.1–5.5
 shaped as the server's (`LedgerErrors`). Several records are written as one only through jZen's `ZenStore.writeAll`
 (`PrudentLocalStore.writeAll(StoreBatch)`, jZenDev/jZen#232; `JZEN_REF` was then `4fa887a`), so an account deleted with its records is
 all or nothing. A figure never reads a value two devices disagree about: a disputed posting, transfer or opening counts in no
-balance and is named on every read that answers a balance (`Settled<T>`, `AccountBalances.unsettled`), and a correction is refused until it is settled. Search and name order are the
+balance and is named on every read that answers a balance (`Settled<T>`, `AccountBalances.unsettled`), and a correction is refused until it is settled.
+Deleting one of several corrections made apart, or taking back one of several resets of a slot, is refused inside the write
+once no other of the offered group is left (ADR-146, jlogicsoftware/prudent#319); two devices that each pick offline can
+still remove both. Search and name order are the
 core's `SearchRules`, whose fold is a table from the JVM (`golden/fold.json`; the Dart VM's `toLowerCase` differs on 437 code
 points). `CorrectionIntent.seen_corrections` feeds the `correction.made_apart` check. The parity suite's local side is
 `StoreBackend` (`package:prudent_local_store/parity.dart`); thirteen scenarios agree with the live server. An account update that moved a currency onto a position another row still held (a reorder, or a drop such as `[EUR, PLN, USD]` to `[PLN, USD]`, though not `[EUR, PLN]` to `[PLN]`) answered 500 until jlogicsoftware/prudent#261 was fixed: the (account, currency) uniqueness is now checked at commit (`V20261127185652`).

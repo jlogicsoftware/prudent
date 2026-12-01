@@ -130,6 +130,7 @@
   "actionKeepOneCorrection": "Zostaw jedną korektę",
   "actionClearOneAccountNumber": "Wyczyść numer na jednym koncie",
   "actionRevokeOneReset": "Cofnij jedno wyzerowanie",
+  "repairGroupGone": "Pozostałych pozycji z tej propozycji już nie ma, więc nic nie zmieniono. Wróć i sprawdź problemy jeszcze raz.",
   "actionUnknown": "{code}: {name}",
   "recreateNameField": "Nazwa",
   "conflictNotSet": "nie ustawiono",

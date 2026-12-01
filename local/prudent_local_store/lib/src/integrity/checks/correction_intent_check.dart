@@ -9,6 +9,7 @@ import '../../write_expect.dart';
 import '../integrity_issue.dart';
 import '../integrity_runner.dart';
 import '../store_snapshot.dart';
+import 'repairs.dart';
 
 /// Corrections of one account and currency made without seeing each other (ADR-102 D7, ADR-113).
 ///
@@ -27,7 +28,8 @@ import '../store_snapshot.dart';
 /// nothing (ADR-102). Only a second correction makes the result one no order could give.
 ///
 /// The person deletes one of them, or replaces the group by one correction to the balance one of them
-/// asked for.
+/// asked for. A delete is refused once no other correction of the group is left
+/// ([Repairs.anotherOfGroup]).
 final class CorrectionIntentCheck implements IntegrityCheck {
   const CorrectionIntentCheck();
 
@@ -52,7 +54,14 @@ final class CorrectionIntentCheck implements IntegrityCheck {
           key: ids.join('+'),
           facts: {'accountId': accountId, 'currency': currency, 'corrections': ids.join(',')},
           actions: [
-            IntegrityAction.choose('delete_correction', ids, store.deleteRecord),
+            IntegrityAction.choose(
+              'delete_correction',
+              ids,
+              (chosen) => store.deleteRecord(
+                chosen,
+                expect: (_) => Repairs.anotherOfGroup(store.records, ids, chosen),
+              ),
+            ),
             IntegrityAction.choose(
               'correct_to_target',
               ids,

@@ -419,6 +419,39 @@ void main() {
     expect(Device.ok(devices.phone.integrity().evaluate()), isEmpty);
   });
 
+  test('a correction picked after the other device settled the issue is refused: the last one '
+      'stays', () async {
+    final l = await ledger();
+    Future<String> correct(Ledger on, int target) async => Device.ok(
+      await on.createCorrection(
+        wire.CreateCorrectionRequest(
+          accountId: l.account,
+          currency: 'PLN',
+          balanceMinor: Int64(target),
+          date: '2026-11-05',
+        ),
+      ),
+    ).id;
+    final mine = await correct(laptop, 9000);
+    final theirs = await correct(phone, 9500);
+    await devices.sync();
+    // The phone's page is open, offered both corrections, while the laptop settles the issue.
+    final stale = Device.ok(devices.phone.integrity().evaluate()).single;
+    final settle = Device.ok(devices.laptop.integrity().evaluate()).single;
+    Device.ok(await settle.actions.firstWhere((a) => a.code == 'delete_correction').run(mine));
+    await devices.sync();
+
+    final picked = await stale.actions.firstWhere((a) => a.code == 'delete_correction').run(theirs);
+
+    expect(picked.errorOrNull, isA<ZenConflictError>());
+    expect(picked.errorOrNull?.internalData?['code'], IntegrityRefusals.groupGone);
+    await devices.sync();
+    for (final device in devices.both) {
+      expect(Device.ok(device.store.records.list()).map((r) => r.id), [theirs]);
+      expect(Device.ok(device.integrity().evaluate()), isEmpty);
+    }
+  });
+
   test('two devices that start fresh write the same five starters once', () async {
     Device.ok(await laptop.startFresh());
     Device.ok(await phone.startFresh());

@@ -63,6 +63,43 @@ issue covers these screens. **Builds on:** ADR-053, ADR-055, ADR-071, ADR-090, A
 
 ---
 
+## ADR-146 — A repair that removes one of a group is refused once no other of the group is left
+
+**Date:** 2026-12-01. **Status:** accepted. **Answers:** jlogicsoftware/prudent#319.
+**Builds on:** ADR-113, ADR-115.
+
+### Decision
+
+- **"Delete one correction" and "take back one reset" require another of the group.** The group is the records the issue was
+  offered for. At least one of them besides the picked one must still be there: a correction not deleted, a reset not revoked
+  (`Repairs.anotherOfGroup`).
+- **The rule is the write's precondition**, run inside the store's turn (jZenDev/jZen#251), so a sync queued before the write
+  counts. A group record that cannot be read does not count as one that is there: met before a live one, it refuses the
+  repair with its error.
+- **A record outside the group does not count.** A third correction or reset that appeared after the issue was shown is a new
+  issue, shown with its own choices.
+- **The refusal has a code**, `IntegrityRefusals.groupGone`, and the Local app says it in en, uk and pl.
+
+### What this supersedes, and why
+
+- **"A delete acts on the record as it stands when the store runs it."** (`repairs.dart`; ADR-115's writes carry what they were
+  decided against) → **refined** for these two repairs. *Why:* what made the pick safe was the other records of the group, not
+  the picked one. With the others removed on another device, the pick removed the last one: no correction of the balance, or
+  no live reset.
+
+### Consequence
+
+- **Not covered: two devices that each pick before either hears of the other's.** Each device holds the other record, so both
+  picks are allowed, and after the sync none is left. A precondition sees one device's store; closing this needs a check on
+  the merged records, as ADR-120 has for envelope repairs, and the store records nothing today that tells such a pair from two
+  deliberate removals. Seen with two stores for resets, in a throwaway test that is not kept.
+- Checked 2026-12-01: `dart analyze` and `dart test` in `local/prudent_local_store`, and `flutter analyze` and `flutter test`
+  (macOS defines) in `local/prudent_local_client`. With the two checks as they were, the four two-device and write-turn
+  tests and the two screen tests fail (the screen tests in the review's run). Two more tests hold that one other of three is
+  enough. Seen on no device.
+
+---
+
 ## ADR-145 — A refused account delete is said in a localized sentence chosen by the failure's code
 
 **Date:** 2026-12-01. **Status:** accepted. **Answers:** jlogicsoftware/prudent#322. **Builds on:** ADR-081, ADR-108, ADR-113.
