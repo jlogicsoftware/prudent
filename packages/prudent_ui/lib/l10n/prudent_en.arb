@@ -32,6 +32,7 @@
   "recordsDeleted": "Record deleted.",
   "recordsUndo": "Undo",
   "recordsDeleteFailed": "Could not delete. Please try again.",
+  "recordsRestoreFailed": "Could not restore the record.",
   "recordsEmpty": "No records found. Start adding some!",
   "recordsLoadError": "Could not load records.",
   "recordsFilterTooltip": "Filter",
