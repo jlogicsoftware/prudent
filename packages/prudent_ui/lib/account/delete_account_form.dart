@@ -1,3 +1,5 @@
+import 'dart:developer' as developer;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zen_core/zen_core.dart';
@@ -6,14 +8,15 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../providers.dart';
+import 'account_delete_error.dart';
 
 /// The last step before an account and all of its transactions are deleted
 /// (jlogicsoftware/prudent#201): it says what will go and asks the person to type a phrase shown
 /// on the screen before the delete button works.
 ///
 /// The phrase is a guard against a stray tap, so it is compared here; the server does not know it.
-/// The delete itself is one server transaction, so a refusal or a failure comes back in the
-/// server's words with the form left open and nothing deleted.
+/// A refusal or a failure leaves the form open with a localized sentence about it
+/// ([accountDeleteErrorText]); the delete itself is one transaction, so a refusal deletes nothing.
 class DeleteAccountForm extends ConsumerStatefulWidget {
   const DeleteAccountForm({super.key, required this.account});
 
@@ -25,7 +28,7 @@ class DeleteAccountForm extends ConsumerStatefulWidget {
 
 class _DeleteAccountFormState extends ConsumerState<DeleteAccountForm> {
   final _typed = TextEditingController();
-  String? _failure;
+  ZenError? _failure;
   bool _deleting = false;
 
   @override
@@ -46,10 +49,17 @@ class _DeleteAccountFormState extends ConsumerState<DeleteAccountForm> {
           .read(accountsProvider.notifier)
           .removeAccount(widget.account.id, deleteRecords: true);
     } on ZenError catch (error) {
+      developer.log(
+        'Deleting an account failed.',
+        name: 'prudent',
+        level: 1000,
+        error: error,
+        stackTrace: error.stackTrace,
+      );
       if (!mounted) return;
       setState(() {
         _deleting = false;
-        _failure = error.message.isEmpty ? t.accountDeleteFailed : error.message;
+        _failure = error;
       });
       return;
     }
@@ -93,7 +103,10 @@ class _DeleteAccountFormState extends ConsumerState<DeleteAccountForm> {
           ),
           if (_failure != null) ...[
             const SizedBox(height: 8),
-            Text(_failure!, style: TextStyle(color: theme.colorScheme.error)),
+            Text(
+              accountDeleteErrorText(t, _failure!),
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
           ],
           const SizedBox(height: 24),
           // A Wrap, not a Row: the delete label is long, longer still in Ukrainian and Polish, and on a

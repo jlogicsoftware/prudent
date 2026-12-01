@@ -153,7 +153,8 @@ An account can be deleted together with all of its transactions (ADR-081, jlogic
 `DELETE /api/v1/accounts/{id}?deleteRecords=true` removes the account and every record touching it —
 both legs of a transfer — in one transaction, reopening any occurrence a deleted record had confirmed;
 without the flag the refusal stands, and a plan still refuses either way. The client asks twice, the
-second time for a typed phrase (`DeleteAccountForm`).
+second time for a typed phrase (`DeleteAccountForm`). A refusal there is a localized sentence chosen by its code,
+never the error's text (`accountDeleteErrorText`, ADR-145, jlogicsoftware/prudent#322); other forms still show the error's words.
 
 **Writes against one account are serialised (ADR-133, jlogicsoftware/prudent#299).** An account update or delete locks the account row
 (`AccountEntity.findOwnedForUpdate`); anything that writes a record or a plan against an account locks it with
