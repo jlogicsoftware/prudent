@@ -131,6 +131,7 @@
   "actionClearOneAccountNumber": "Wyczyść numer na jednym koncie",
   "actionRevokeOneReset": "Cofnij jedno wyzerowanie",
   "repairGroupGone": "Pozostałych pozycji z tej propozycji już nie ma, więc nic nie zmieniono. Wróć i sprawdź problemy jeszcze raz.",
+  "repairIssueGone": "To zostało już rozwiązane lub zmienione na innym urządzeniu, więc nic nie zmieniono. Wróć i sprawdź problemy jeszcze raz.",
   "repairUnsettled": "To saldo ma nierozstrzygnięte konflikty, więc nic nie zmieniono. Najpierw je rozstrzygnij.",
   "actionUnknown": "{code}: {name}",
   "recreateNameField": "Nazwa",

@@ -2,10 +2,12 @@ import 'package:zen_core/zen_core.dart';
 
 import '../../../generated/prudent_local/v1/store.pb.dart';
 import '../../derived_ids.dart';
+import '../../write_expect.dart';
 import '../../prudent_local_store.dart';
 import '../integrity_issue.dart';
 import '../integrity_runner.dart';
 import '../store_snapshot.dart';
+import 'repairs.dart';
 
 /// An occurrence that one device skipped and another confirmed.
 ///
@@ -33,15 +35,49 @@ final class OccurrenceSkippedAndPaidCheck implements IntegrityCheck {
         recordId: state.id,
         facts: {'planId': state.planId, 'date': state.occurrenceDate, 'recordId': confirming},
         actions: [
-          IntegrityAction.now('clear_skip', () => _clearSkip(store, state)),
-          IntegrityAction.now('delete_record', () => store.deleteRecord(confirming)),
+          IntegrityAction.now('clear_skip', () => _clearSkip(store, state.id, confirming)),
+          IntegrityAction.now(
+            'delete_record',
+            // Deleting the payment reopens the occurrence as skipped, so it is right only while the
+            // skip is still there to be kept: after the other device took it back, this would
+            // delete money that moved for nothing (ADR-149).
+            () => store.deleteRecord(
+              confirming,
+              expect: Repairs.whileBroken<Record>((_) => _skipped(store, state.id)),
+            ),
+          ),
         ],
       );
     }
   }
 
-  static Future<ZenResult<Object?>> _clearSkip(PrudentLocalStore store, OccurrenceState state) async {
-    final next = state.deepCopy()..clearSkipped();
-    return await store.putOccurrenceState(next);
+  /// Whether the occurrence [stateId] is still skipped, as the store holds it now.
+  static bool _skipped(PrudentLocalStore store, String stateId) =>
+      store.occurrences.get(stateId).dataOrNull?.skipped ?? false;
+
+  /// Takes the skip back on the state as it stands when the person acts, and only while the state is
+  /// still skipped and the confirming record is still there: with the payment deleted elsewhere, the
+  /// skip is the whole truth and is not the person's to take back from here (ADR-149).
+  static Future<ZenResult<Object?>> _clearSkip(
+    PrudentLocalStore store,
+    String stateId,
+    String confirming,
+  ) async {
+    switch (store.occurrences.get(stateId)) {
+      case ZenSuccess(:final data):
+        return store.putOccurrenceState(
+          data.deepCopy()..clearSkipped(),
+          expect: Repairs.both(
+            Repairs.whileBroken<OccurrenceState>(
+              (current) => current.skipped && store.records.get(confirming).isSuccess,
+            ),
+            WriteExpects.asRead(data),
+          ),
+        );
+      case ZenFailure(error: ZenNotFoundError()):
+        return ZenResult.err(Repairs.issueGone);
+      case ZenFailure(:final error):
+        return ZenResult.err(error);
+    }
   }
 }

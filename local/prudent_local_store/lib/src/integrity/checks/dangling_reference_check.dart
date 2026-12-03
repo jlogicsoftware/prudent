@@ -1,3 +1,4 @@
+import '../../../generated/prudent_local/v1/store.pb.dart';
 import '../../prudent_local_store.dart';
 import '../integrity_issue.dart';
 import '../integrity_runner.dart';
@@ -31,6 +32,10 @@ final class DanglingReferenceCheck implements IntegrityCheck {
 
     for (final record in snapshot.records.values) {
       final accountId = record.posting.accountId;
+      // Each repair below holds only while this break does (ADR-149): the record still names the id,
+      // and nothing is there under it, as the write's turn finds the store.
+      bool onMissingAccount(Record current) =>
+          current.posting.accountId == accountId && Repairs.absent(store.accounts, accountId);
       if (!hasAccount(accountId)) {
         yield IntegrityIssue(
           code: 'reference.record_account_missing',
@@ -38,14 +43,18 @@ final class DanglingReferenceCheck implements IntegrityCheck {
           recordId: record.id,
           facts: {'accountId': accountId},
           actions: [
-            Repairs.deleteRecord(store, record.id),
+            Repairs.deleteRecord(store, record.id, stillBroken: onMissingAccount),
             // A correction is never edited, and an imported record's id is derived from its account.
             if (!record.hasCorrection() && !record.hasImportKey())
-              ?Repairs.moveRecordToAccount(store, record, accounts),
+              ?Repairs.moveRecordToAccount(store, record, accounts, stillBroken: onMissingAccount),
             Repairs.recreateAccount(store, accountId),
           ],
         );
       }
+      bool onMissingCategory(Record current) =>
+          current.hasCategoryId() &&
+          current.categoryId == record.categoryId &&
+          Repairs.absent(store.categories, record.categoryId);
       if (record.hasCategoryId() && !hasCategory(record.categoryId)) {
         yield IntegrityIssue(
           code: 'reference.record_category_missing',
@@ -53,8 +62,13 @@ final class DanglingReferenceCheck implements IntegrityCheck {
           recordId: record.id,
           facts: {'categoryId': record.categoryId},
           actions: [
-            Repairs.deleteRecord(store, record.id),
-            ?Repairs.moveRecordToCategory(store, record, categories),
+            Repairs.deleteRecord(store, record.id, stillBroken: onMissingCategory),
+            ?Repairs.moveRecordToCategory(
+              store,
+              record,
+              categories,
+              stillBroken: onMissingCategory,
+            ),
             Repairs.recreateCategory(store, record.categoryId),
           ],
         );
@@ -75,7 +89,14 @@ final class DanglingReferenceCheck implements IntegrityCheck {
           facts: {'accountId': posting.accountId, 'side': side},
           // A transfer is never edited (ADR-102), so it cannot be moved.
           actions: [
-            Repairs.deleteTransfer(store, transfer.id),
+            Repairs.deleteTransfer(
+              store,
+              transfer.id,
+              stillBroken: (current) =>
+                  (side == 'source' ? current.source : current.destination).accountId ==
+                      posting.accountId &&
+                  Repairs.absent(store.accounts, posting.accountId),
+            ),
             Repairs.recreateAccount(store, posting.accountId),
           ],
         );
@@ -90,13 +111,23 @@ final class DanglingReferenceCheck implements IntegrityCheck {
         recordId: currency.id,
         facts: {'accountId': currency.accountId, 'currency': currency.currency},
         actions: [
-          Repairs.deleteAccountCurrency(store, currency.id),
+          Repairs.deleteAccountCurrency(
+            store,
+            currency.id,
+            stillBroken: (current) => Repairs.absent(store.accounts, current.accountId),
+          ),
           Repairs.recreateAccount(store, currency.accountId),
         ],
       );
     }
 
     for (final plan in snapshot.plans.values) {
+      bool onMissingAccount(Plan current) =>
+          current.posting.accountId == plan.posting.accountId &&
+          Repairs.absent(store.accounts, plan.posting.accountId);
+      bool onMissingCategory(Plan current) =>
+          current.categoryId == plan.categoryId &&
+          Repairs.absent(store.categories, plan.categoryId);
       if (!hasAccount(plan.posting.accountId)) {
         yield IntegrityIssue(
           code: 'reference.plan_account_missing',
@@ -104,8 +135,8 @@ final class DanglingReferenceCheck implements IntegrityCheck {
           recordId: plan.id,
           facts: {'accountId': plan.posting.accountId},
           actions: [
-            Repairs.deletePlan(store, plan.id),
-            ?Repairs.movePlanToAccount(store, plan, accounts),
+            Repairs.deletePlan(store, plan.id, stillBroken: onMissingAccount),
+            ?Repairs.movePlanToAccount(store, plan, accounts, stillBroken: onMissingAccount),
             Repairs.recreateAccount(store, plan.posting.accountId),
           ],
         );
@@ -117,8 +148,8 @@ final class DanglingReferenceCheck implements IntegrityCheck {
           recordId: plan.id,
           facts: {'categoryId': plan.categoryId},
           actions: [
-            Repairs.deletePlan(store, plan.id),
-            ?Repairs.movePlanToCategory(store, plan, categories),
+            Repairs.deletePlan(store, plan.id, stillBroken: onMissingCategory),
+            ?Repairs.movePlanToCategory(store, plan, categories, stillBroken: onMissingCategory),
             Repairs.recreateCategory(store, plan.categoryId),
           ],
         );
@@ -139,7 +170,11 @@ final class DanglingReferenceCheck implements IntegrityCheck {
         // A budget's category is part of its id, so it cannot be moved: delete it, or bring the
         // category back.
         actions: [
-          Repairs.deleteBudget(store, budget.id),
+          Repairs.deleteBudget(
+            store,
+            budget.id,
+            stillBroken: (current) => Repairs.absent(store.categories, current.categoryId),
+          ),
           Repairs.recreateCategory(store, budget.categoryId),
         ],
       );

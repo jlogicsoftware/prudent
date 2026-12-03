@@ -86,6 +86,7 @@ ZenResult<Object?> _worded(ZenResult<Object?> result, LocalLocalizations t) {
   if (result case ZenFailure(:final error)) {
     final words = switch (error.internalData?['code']) {
       IntegrityRefusals.groupGone => t.repairGroupGone,
+      IntegrityRefusals.issueGone => t.repairIssueGone,
       IntegrityRefusals.unsettled => t.repairUnsettled,
       _ => null,
     };

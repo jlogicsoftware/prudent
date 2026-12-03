@@ -61,6 +61,10 @@ abstract final class IntegrityRefusals {
   /// it would have removed the last one.
   static const String groupGone = 'integrity.group_gone';
 
+  /// A repair was offered for a state that no longer holds: another device settled the issue, or
+  /// changed the record, since it was shown, so the repair would have undone that.
+  static const String issueGone = 'integrity.issue_gone';
+
   /// A repair of a balance found a change to it that two devices disagree about, still waiting for
   /// the person.
   static const String unsettled = 'integrity.unsettled';

@@ -35,28 +35,42 @@ final class DefaultAccountCheck implements IntegrityCheck {
       actions: [
         IntegrityAction.now(
           'clear_default_account',
-          () => _edit(store, (s) => s.clearDefaultAccountId()),
+          () => _edit(store, missing, (s) => s.clearDefaultAccountId()),
         ),
         if (choices.isNotEmpty)
           IntegrityAction.choose(
             'choose_default_account',
             choices,
-            (id) => _edit(store, (s) => s.defaultAccountId = id),
+            (id) => _edit(store, missing, (s) => s.defaultAccountId = id),
           ),
       ],
     );
   }
 
-  /// Edits the settings as they stand when the person acts.
+  /// Edits the settings as they stand when the person acts, but only while they still name [missing]
+  /// as the default and no account is there under it: a default another device chose, or an account
+  /// it brought back, is not cleared or chosen over (ADR-149).
   static Future<ZenResult<Object?>> _edit(
     PrudentLocalStore store,
+    String missing,
     void Function(Settings settings) change,
   ) {
     switch (store.settings.get(DerivedIds.settings)) {
       case ZenSuccess(:final data):
         final next = data.deepCopy();
         change(next);
-        return store.putSettings(next, expect: WriteExpects.asRead(data));
+        return store.putSettings(
+          next,
+          expect: Repairs.both(
+            Repairs.whileBroken<Settings>(
+              (current) =>
+                  current.hasDefaultAccountId() &&
+                  current.defaultAccountId == missing &&
+                  Repairs.absent(store.accounts, missing),
+            ),
+            WriteExpects.asRead(data),
+          ),
+        );
       case ZenFailure(:final error):
         return Future.value(ZenResult.err(error));
     }

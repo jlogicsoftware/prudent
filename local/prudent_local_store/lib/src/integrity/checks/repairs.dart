@@ -13,27 +13,97 @@ import '../store_snapshot.dart';
 /// The actions the store-model checks offer, each one ordinary write through [PrudentLocalStore]'s
 /// rules — so a repair can be refused like any other write, and is then shown, never retried.
 ///
-/// A delete acts on the record as it stands when the store runs it; one that removes a record of a
+/// A repair acts on the record as it stands when the store runs it, but only while the issue it was
+/// offered for is still the one that holds: a delete, a move or a clear is given the break it
+/// answers as a `stillBroken` test and run in the write's own turn, so a sync that delivered another
+/// device's settlement meanwhile refuses it ([issueGone], ADR-149). One that removes a record of a
 /// group and keeps the others also requires one of the others to be there still ([anotherOfGroup]).
 /// A repair that writes a value carries what it was built from as its precondition (ADR-115): an
 /// edit from the record as it was read when the person acted, a re-creation from "still deleted" —
 /// so a sync arriving in between is never written over (a record another device restored is not
 /// reset to the defaults here).
 abstract final class Repairs {
-  static IntegrityAction deleteRecord(PrudentLocalStore store, String id) =>
-      IntegrityAction.now('delete_record', () => store.deleteRecord(id));
+  static IntegrityAction deleteRecord(
+    PrudentLocalStore store,
+    String id, {
+    required bool Function(Record current) stillBroken,
+  }) => IntegrityAction.now(
+    'delete_record',
+    () => store.deleteRecord(id, expect: whileBroken(stillBroken)),
+  );
 
-  static IntegrityAction deleteTransfer(PrudentLocalStore store, String id) =>
-      IntegrityAction.now('delete_transfer', () => store.deleteTransfer(id));
+  static IntegrityAction deleteTransfer(
+    PrudentLocalStore store,
+    String id, {
+    required bool Function(Transfer current) stillBroken,
+  }) => IntegrityAction.now(
+    'delete_transfer',
+    () => store.deleteTransfer(id, expect: whileBroken(stillBroken)),
+  );
 
-  static IntegrityAction deletePlan(PrudentLocalStore store, String id) =>
-      IntegrityAction.now('delete_plan', () => store.deletePlan(id));
+  static IntegrityAction deletePlan(
+    PrudentLocalStore store,
+    String id, {
+    required bool Function(Plan current) stillBroken,
+  }) => IntegrityAction.now(
+    'delete_plan',
+    () => store.deletePlan(id, expect: whileBroken(stillBroken)),
+  );
 
-  static IntegrityAction deleteBudget(PrudentLocalStore store, String id) =>
-      IntegrityAction.now('delete_budget', () => store.deleteBudget(id));
+  static IntegrityAction deleteBudget(
+    PrudentLocalStore store,
+    String id, {
+    required bool Function(Budget current) stillBroken,
+  }) => IntegrityAction.now(
+    'delete_budget',
+    () => store.deleteBudget(id, expect: whileBroken(stillBroken)),
+  );
 
-  static IntegrityAction deleteAccountCurrency(PrudentLocalStore store, String id) =>
-      IntegrityAction.now('delete_account_currency', () => store.deleteAccountCurrency(id));
+  static IntegrityAction deleteAccountCurrency(
+    PrudentLocalStore store,
+    String id, {
+    required bool Function(AccountCurrency current) stillBroken,
+  }) => IntegrityAction.now(
+    'delete_account_currency',
+    () => store.deleteAccountCurrency(id, expect: whileBroken(stillBroken)),
+  );
+
+  /// The refusal of a repair whose issue is no longer the one it was offered for: another device
+  /// settled it, or changed the record, since it was shown. Nothing was written.
+  static const ZenError issueGone = ZenConflictError(
+    'This was settled or changed on another device, so nothing was changed; look at it again.',
+    internalData: {'code': IntegrityRefusals.issueGone},
+  );
+
+  /// The precondition of a repair that is right only while [stillBroken] holds of the record it acts
+  /// on: it runs inside the write's turn, so it sees what a sync delivered while the write waited,
+  /// and reads whatever else the break depends on ([absent], [held]) from the store then. A record
+  /// that is gone is the store's own answer, given before this runs.
+  static WriteExpect<T> whileBroken<T extends GeneratedMessage>(
+    bool Function(T current) stillBroken,
+  ) =>
+      (current) => current != null && stillBroken(current) ? null : issueGone;
+
+  /// [first], then [second]: the first refusal wins, so a repair says "settled elsewhere" before it
+  /// says "changed".
+  static WriteExpect<T> both<T extends GeneratedMessage>(
+    WriteExpect<T> first,
+    WriteExpect<T> second,
+  ) =>
+      (current) => first(current) ?? second(current);
+
+  /// Whether the record [id] of [collection] is not there: never written or deleted. A record that
+  /// cannot be read is not absent, so a repair that needs it gone is refused rather than guessing.
+  static bool absent<T extends GeneratedMessage>(ZenCollection<T> collection, String id) =>
+      collection.get(id).errorOrNull is ZenNotFoundError;
+
+  /// Whether [accountId] holds [currency] now (an account-currency record for the pair).
+  static bool held(PrudentLocalStore store, String accountId, String currency) => switch (store
+      .accountCurrencies
+      .list()) {
+    ZenSuccess(:final data) => data.any((c) => c.accountId == accountId && c.currency == currency),
+    ZenFailure() => true,
+  };
 
   /// Re-creates a deleted account under its old id, with the name the person gives. The store keeps
   /// no content of a deleted record (a tombstone), so only the name can be asked for; the rest takes
@@ -49,7 +119,7 @@ abstract final class Repairs {
             includeInTotal: true,
             includeInOverview: true,
           ),
-          expect: WriteExpects.asRead(null),
+          expect: WriteExpects.asRead(null, changed: () => issueGone),
         ),
       );
 
@@ -59,7 +129,7 @@ abstract final class Repairs {
         'recreate_category',
         (title) => store.putCategory(
           Category(id: id, title: title.trim()),
-          expect: WriteExpects.asRead(null),
+          expect: WriteExpects.asRead(null, changed: () => issueGone),
         ),
       );
 
@@ -83,8 +153,11 @@ abstract final class Repairs {
           openingMinor: Int64.ZERO,
           position: position,
         ),
-        // Another device may have added the currency meanwhile, with an opening of its own.
-        expect: WriteExpects.asRead(null),
+        // Another device may have added the currency meanwhile, with an opening of its own, or
+        // deleted the account: giving a currency to an account that is not there breaks it again.
+        expect: (current) => store.accounts.get(accountId).isSuccess
+            ? WriteExpects.asRead<AccountCurrency>(null, changed: () => issueGone)(current)
+            : issueGone,
       ),
     );
   }
@@ -94,8 +167,9 @@ abstract final class Repairs {
   static IntegrityAction? moveRecordToAccount(
     PrudentLocalStore store,
     Record record,
-    Iterable<String> accountIds,
-  ) {
+    Iterable<String> accountIds, {
+    required bool Function(Record current) stillBroken,
+  }) {
     final choices = accountIds.where((id) => id != record.posting.accountId).toList()..sort();
     if (choices.isEmpty) return null;
     return IntegrityAction.choose(
@@ -105,7 +179,7 @@ abstract final class Repairs {
         store.records.get(record.id),
         (current) => store.putRecord(
           current.deepCopy()..posting = (current.posting.deepCopy()..accountId = accountId),
-          expect: WriteExpects.asRead(current),
+          expect: both(whileBroken(stillBroken), WriteExpects.asRead(current)),
         ),
       ),
     );
@@ -115,8 +189,9 @@ abstract final class Repairs {
   static IntegrityAction? moveRecordToCategory(
     PrudentLocalStore store,
     Record record,
-    Iterable<String> categoryIds,
-  ) {
+    Iterable<String> categoryIds, {
+    required bool Function(Record current) stillBroken,
+  }) {
     final choices = categoryIds.where((id) => id != record.categoryId).toList()..sort();
     if (choices.isEmpty) return null;
     return IntegrityAction.choose(
@@ -126,7 +201,7 @@ abstract final class Repairs {
         store.records.get(record.id),
         (current) => store.putRecord(
           current.deepCopy()..categoryId = categoryId,
-          expect: WriteExpects.asRead(current),
+          expect: both(whileBroken(stillBroken), WriteExpects.asRead(current)),
         ),
       ),
     );
@@ -135,8 +210,9 @@ abstract final class Repairs {
   static IntegrityAction? movePlanToAccount(
     PrudentLocalStore store,
     Plan plan,
-    Iterable<String> accountIds,
-  ) {
+    Iterable<String> accountIds, {
+    required bool Function(Plan current) stillBroken,
+  }) {
     final choices = accountIds.where((id) => id != plan.posting.accountId).toList()..sort();
     if (choices.isEmpty) return null;
     return IntegrityAction.choose(
@@ -146,7 +222,7 @@ abstract final class Repairs {
         store.plans.get(plan.id),
         (current) => store.putPlan(
           current.deepCopy()..posting = (current.posting.deepCopy()..accountId = accountId),
-          expect: WriteExpects.asRead(current),
+          expect: both(whileBroken(stillBroken), WriteExpects.asRead(current)),
         ),
       ),
     );
@@ -155,8 +231,9 @@ abstract final class Repairs {
   static IntegrityAction? movePlanToCategory(
     PrudentLocalStore store,
     Plan plan,
-    Iterable<String> categoryIds,
-  ) {
+    Iterable<String> categoryIds, {
+    required bool Function(Plan current) stillBroken,
+  }) {
     final choices = categoryIds.where((id) => id != plan.categoryId).toList()..sort();
     if (choices.isEmpty) return null;
     return IntegrityAction.choose(
@@ -166,7 +243,7 @@ abstract final class Repairs {
         store.plans.get(plan.id),
         (current) => store.putPlan(
           current.deepCopy()..categoryId = categoryId,
-          expect: WriteExpects.asRead(current),
+          expect: both(whileBroken(stillBroken), WriteExpects.asRead(current)),
         ),
       ),
     );
