@@ -70,10 +70,7 @@ abstract final class Repairs {
 
   /// The refusal of a repair whose issue is no longer the one it was offered for: another device
   /// settled it, or changed the record, since it was shown. Nothing was written.
-  static const ZenError issueGone = ZenConflictError(
-    'This was settled or changed on another device, so nothing was changed; look at it again.',
-    internalData: {'code': IntegrityRefusals.issueGone},
-  );
+  static const ZenError issueGone = IntegrityRefusals.issueGoneError;
 
   /// The precondition of a repair that is right only while [stillBroken] holds of the record it acts
   /// on: it runs inside the write's turn, so it sees what a sync delivered while the write waited,
@@ -105,6 +102,31 @@ abstract final class Repairs {
     ZenFailure() => true,
   };
 
+  /// Whether anything in the store still names the account [id]: a record's or plan's posting, a
+  /// transfer's side or an account-currency. A collection that cannot be read counts as naming it,
+  /// so a re-creation is not refused on a guess.
+  static bool accountNamed(PrudentLocalStore store, String id) =>
+      _anyNames(store.records.list(), (Record r) => r.posting.accountId == id) ||
+      _anyNames(
+        store.transfers.list(),
+        (Transfer t) => t.source.accountId == id || t.destination.accountId == id,
+      ) ||
+      _anyNames(store.plans.list(), (Plan p) => p.posting.accountId == id) ||
+      _anyNames(store.accountCurrencies.list(), (AccountCurrency c) => c.accountId == id);
+
+  /// Whether anything still names the category [id]: a record, a plan, a budget or a reset.
+  static bool categoryNamed(PrudentLocalStore store, String id) =>
+      _anyNames(store.records.list(), (Record r) => r.hasCategoryId() && r.categoryId == id) ||
+      _anyNames(store.plans.list(), (Plan p) => p.categoryId == id) ||
+      _anyNames(store.budgets.list(), (Budget b) => b.categoryId == id) ||
+      _anyNames(store.budgetResets.list(), (BudgetCarryOverReset r) => r.categoryId == id);
+
+  static bool _anyNames<T>(ZenResult<Iterable<T>> result, bool Function(T) names) =>
+      switch (result) {
+        ZenSuccess(:final data) => data.any(names),
+        ZenFailure() => true,
+      };
+
   /// Re-creates a deleted account under its old id, with the name the person gives. The store keeps
   /// no content of a deleted record (a tombstone), so only the name can be asked for; the rest takes
   /// the defaults of a new account and can be edited afterwards.
@@ -119,7 +141,11 @@ abstract final class Repairs {
             includeInTotal: true,
             includeInOverview: true,
           ),
-          expect: WriteExpects.asRead(null, changed: () => issueGone),
+          // Only while something still names it: another device may have deleted what did, and an
+          // account nothing needs would be one more to look after.
+          expect: (current) => accountNamed(store, id)
+              ? WriteExpects.asRead<Account>(null, changed: () => issueGone)(current)
+              : issueGone,
         ),
       );
 
@@ -129,7 +155,9 @@ abstract final class Repairs {
         'recreate_category',
         (title) => store.putCategory(
           Category(id: id, title: title.trim()),
-          expect: WriteExpects.asRead(null, changed: () => issueGone),
+          expect: (current) => categoryNamed(store, id)
+              ? WriteExpects.asRead<Category>(null, changed: () => issueGone)(current)
+              : issueGone,
         ),
       );
 

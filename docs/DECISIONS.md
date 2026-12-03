@@ -48,14 +48,24 @@ person had open while another device settled the issue, and the two synced, undi
   `category_takes_both` now answer with the same code.
 - **Duplicate numbers reuse ADR-146's rule:** clearing one account's number requires another account of the group still holding
   that number (`Repairs.anotherOfGroup`, refusal `groupGone`), and the picked account still holding it.
+- **A repair whose record is gone says the same.** jZen answers a delete or a read of an absent record with its own bare
+  `ZenNotFoundError` before any precondition runs ("records/<id> does not exist."), which names no rule and which the app could
+  not word. `IntegrityAction.run` turns such an error (no `status`, no `code`) into `issueGone`, so a stale pick on a record the
+  other device already deleted, the commonest case, is told in en, uk and pl like the rest.
+- **`recreate_account` and `recreate_category` also require that something still names the id** (`Repairs.accountNamed`,
+  `categoryNamed`): once the other device deleted what pointed at it, re-creating would add an account or category nothing
+  needs. A collection that cannot be read counts as naming it, so the repair is not refused on a guess.
 - **`clear_skip` reads the state when the person acts** and writes it with that exact version as well, and only while the state is
   still skipped and the confirming record is still there; `delete_record` runs only while the skip is still there.
 
 ### Not taken
 
 - **A kept-by-repair mark as ADR-148 has.** It answers two devices that each pick offline, by turning the merge into a conflict.
-  `Record.kept_by_repairs` is a correction's field and does not cover any of these. The offline pair of these repairs (both clear
-  one number, each deletes what the other kept) is not closed here.
+  `Record.kept_by_repairs` is a correction's field and does not cover any of these. **Two offline pairs are documented and not
+  closed:** (1) the skipped-and-paid pair: the laptop's `clear_skip` and the phone's `delete_record`, each made offline, delete
+  the payment and clear the skip, and no issue is raised afterwards; (2) the duplicate-number pair: each device clears a
+  different account's number, and neither is left with it. Each pick passes the check against what its device had received, which
+  still showed the other side.
 - **Checking the chosen target** of a move or a default: the destination that was deleted while the prompt was open is
   jlogicsoftware/prudent#318.
 
@@ -69,12 +79,14 @@ person had open while another device settled the issue, and the two synced, undi
 
 - **A repair that is stale because of a sync is refused and says so, writing nothing.** The person goes back and looks at the
   issues again; the one that was settled is gone from the list.
-- **Not covered:** two devices that each pick before either hears of the other's (see above); and a target deleted meanwhile (#318).
+- **Not covered:** two devices that each pick before either hears of the other's (the two pairs above, which end with the payment
+  deleted and the skip cleared, or with no account holding the number); and a target deleted meanwhile (#318).
   The envelope repairs, `recreate_*` and the `repairs_made_apart` check already carried preconditions and are unchanged.
-- Checked 2026-12-02: `dart analyze` and `dart test` (876 tests) in `local/prudent_local_store`; `flutter analyze` and `flutter test`
+- Checked 2026-12-03: `dart analyze` and `dart test` (878 tests) in `local/prudent_local_store`; `flutter analyze` and `flutter test`
   (macOS defines, 148 tests) in `local/prudent_local_client`. Twelve two-device tests of `stale_repairs_test.dart` all failed
   with the repairs as they were (each stale action went through) and pass now; the thirteenth, for the category kind, was
-  written after and not run without the change, and neither was the screen test of the new sentence. Seen on no device.
+  written after and not run without the change, and neither was the screen test of the new sentence. The two tests added for a
+  deleted target and a stale `recreate_account` fail without their fix. Seen on no device.
 
 ---
 

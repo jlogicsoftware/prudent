@@ -65,6 +65,13 @@ abstract final class IntegrityRefusals {
   /// changed the record, since it was shown, so the repair would have undone that.
   static const String issueGone = 'integrity.issue_gone';
 
+  /// The error that carries [issueGone]. A repair returns it from its precondition, and
+  /// [IntegrityAction.run] answers it for a record that is gone, which jZen reports itself.
+  static const ZenError issueGoneError = ZenConflictError(
+    'This was settled or changed on another device, so nothing was changed; look at it again.',
+    internalData: {'code': issueGone},
+  );
+
   /// A repair of a balance found a change to it that two devices disagree about, still waiting for
   /// the person.
   static const String unsettled = 'integrity.unsettled';
@@ -124,6 +131,21 @@ final class IntegrityAction {
     if (choices == null && !needsText && input != null) {
       return Future.value(ZenResult.err(const ZenValidationError('This action takes no input.')));
     }
-    return _run(input);
+    return _run(input).then(_settled);
+  }
+
+  /// A repair whose record is no longer there was settled elsewhere: jZen answers a delete or a
+  /// read of a record that is absent with its own bare [ZenNotFoundError], before any precondition
+  /// runs, which names no rule and which the app could not word. It becomes the refusal every other
+  /// stale repair gives ([IntegrityRefusals.issueGone]). An error that carries a status or a code of
+  /// its own passes unchanged.
+  static ZenResult<Object?> _settled(ZenResult<Object?> result) {
+    if (result case ZenFailure(:final error)
+        when error is ZenNotFoundError &&
+            error.internalData?['status'] == null &&
+            error.internalData?['code'] == null) {
+      return ZenResult.err(IntegrityRefusals.issueGoneError);
+    }
+    return result;
   }
 }

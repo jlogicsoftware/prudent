@@ -206,6 +206,53 @@ void main() {
     );
 
     test(
+      'a record deleted on the other device: delete and move say so, not "does not exist"',
+      () async {
+        final other = Device.ok(await laptop.putAccount(Fixtures.account(laptop, name: 'Bank')));
+        Device.ok(await laptop.putAccountCurrency(Fixtures.currency(other.id, 'PLN')));
+        Device.ok(await laptop.deleteAccount(account.id));
+        await devices.sync();
+        final stale = issuesOn(devices.phone);
+        Device.ok(await laptop.deleteRecord(record.id));
+        await devices.sync();
+        expect(phone.records.get(record.id).errorOrNull, isA<ZenNotFoundError>());
+
+        await expectRefused(stale, 'reference.record_account_missing', 'delete_record');
+        await expectRefused(
+          stale,
+          'reference.record_account_missing',
+          'move_to_account',
+          input: other.id,
+        );
+      },
+    );
+
+    test('re-creating an account nothing names any more is refused', () async {
+      Device.ok(await laptop.deleteAccount(account.id));
+      await devices.sync();
+      final stale = issuesOn(devices.phone);
+      final names = stale
+          .where((i) => i.facts['accountId'] == account.id)
+          .map((i) => (i.collection, i.recordId))
+          .toList();
+      expect(names, isNotEmpty);
+      for (final (collection, id) in names) {
+        Device.ok(
+          collection == 'records'
+              ? await laptop.deleteRecord(id)
+              : await laptop.deleteAccountCurrency(id),
+        );
+      }
+      await devices.sync();
+      expect(issuesOn(devices.phone).where((i) => i.facts['accountId'] == account.id), isEmpty);
+
+      final issueOf = stale.firstWhere((i) => i.facts['accountId'] == account.id);
+      final result = await action(issueOf, 'recreate_account').run('Wallet');
+      expect(result.errorOrNull?.internalData?['code'], IntegrityRefusals.issueGone);
+      expect(phone.accounts.get(account.id).errorOrNull, isA<ZenNotFoundError>());
+    });
+
+    test(
       'a record under a deleted category: delete and move are refused after it is back',
       () async {
         final bakery = Device.ok(
