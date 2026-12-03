@@ -46,10 +46,24 @@ final class CategoryKindCheck implements IntegrityCheck {
             () => store.putCategory(
               category.deepCopy()..kind = CategoryDirection.CATEGORY_DIRECTION_UNSPECIFIED,
               // Built from the category as the check saw it: never written over a later edit.
-              expect: WriteExpects.asRead(category),
+              expect: WriteExpects.asRead(
+                category,
+                gone: () => Repairs.issueGone,
+                changed: () => Repairs.issueGone,
+              ),
             ),
           ),
-          ?Repairs.moveRecordToCategory(store, record, fits),
+          // Only while the record is still under that category and the category still refuses it.
+          ?Repairs.moveRecordToCategory(
+            store,
+            record,
+            fits,
+            stillBroken: (current) {
+              if (!current.hasCategoryId() || current.categoryId != category.id) return false;
+              final live = store.categories.get(category.id).dataOrNull;
+              return live != null && !canFile(live.kind, current.posting.amountMinor.toInt());
+            },
+          ),
         ],
       );
     }

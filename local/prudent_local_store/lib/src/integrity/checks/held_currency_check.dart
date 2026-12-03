@@ -1,3 +1,4 @@
+import '../../../generated/prudent_local/v1/store.pb.dart';
 import '../../prudent_local_store.dart';
 import '../integrity_issue.dart';
 import '../integrity_runner.dart';
@@ -22,6 +23,13 @@ final class HeldCurrencyCheck implements IntegrityCheck {
   Iterable<IntegrityIssue> check(StoreSnapshot snapshot, PrudentLocalStore store) sync* {
     bool broken(String accountId, String currency) =>
         snapshot.accounts.containsKey(accountId) && !snapshot.holds(accountId, currency);
+    // The same break, read from the store in the write's turn (ADR-149): the posting is still in
+    // that currency, its account is still there, and nothing holds the currency yet.
+    bool stillBroken(Posting posting, String accountId, String currency) =>
+        posting.accountId == accountId &&
+        posting.currency == currency &&
+        store.accounts.get(accountId).isSuccess &&
+        !Repairs.held(store, accountId, currency);
 
     for (final record in snapshot.records.values) {
       final p = record.posting;
@@ -33,7 +41,11 @@ final class HeldCurrencyCheck implements IntegrityCheck {
         facts: {'accountId': p.accountId, 'currency': p.currency},
         actions: [
           Repairs.addCurrency(store, snapshot, p.accountId, p.currency),
-          Repairs.deleteRecord(store, record.id),
+          Repairs.deleteRecord(
+            store,
+            record.id,
+            stillBroken: (current) => stillBroken(current.posting, p.accountId, p.currency),
+          ),
         ],
       );
     }
@@ -52,7 +64,15 @@ final class HeldCurrencyCheck implements IntegrityCheck {
           facts: {'accountId': p.accountId, 'currency': p.currency, 'side': side},
           actions: [
             Repairs.addCurrency(store, snapshot, p.accountId, p.currency),
-            Repairs.deleteTransfer(store, transfer.id),
+            Repairs.deleteTransfer(
+              store,
+              transfer.id,
+              stillBroken: (current) => stillBroken(
+                side == 'source' ? current.source : current.destination,
+                p.accountId,
+                p.currency,
+              ),
+            ),
           ],
         );
       }
@@ -68,7 +88,11 @@ final class HeldCurrencyCheck implements IntegrityCheck {
         facts: {'accountId': p.accountId, 'currency': p.currency},
         actions: [
           Repairs.addCurrency(store, snapshot, p.accountId, p.currency),
-          Repairs.deletePlan(store, plan.id),
+          Repairs.deletePlan(
+            store,
+            plan.id,
+            stillBroken: (current) => stillBroken(current.posting, p.accountId, p.currency),
+          ),
         ],
       );
     }

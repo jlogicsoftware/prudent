@@ -6,6 +6,7 @@ import '../../write_expect.dart';
 import '../integrity_issue.dart';
 import '../integrity_runner.dart';
 import '../store_snapshot.dart';
+import 'repairs.dart';
 
 /// Two or more accounts with one account number.
 ///
@@ -26,7 +27,7 @@ final class DuplicateAccountNumberCheck implements IntegrityCheck {
       if (account.accountNumber.isEmpty) continue;
       byNumber.putIfAbsent(account.accountNumber, () => []).add(account.id);
     }
-    for (final ids in byNumber.values) {
+    for (final MapEntry(key: number, value: ids) in byNumber.entries) {
       if (ids.length < 2) continue;
       ids.sort();
       yield IntegrityIssue(
@@ -40,7 +41,19 @@ final class DuplicateAccountNumberCheck implements IntegrityCheck {
             return switch (store.accounts.get(id)) {
               ZenSuccess(:final data) => store.putAccount(
                 data.deepCopy()..clearAccountNumber(),
-                expect: WriteExpects.asRead(data),
+                // Another account must still hold the number, or clearing this one would leave no
+                // account with it (ADR-149); and this one must still hold the number being cleared.
+                expect: Repairs.both(
+                  (current) => current != null && current.accountNumber == number
+                      ? Repairs.anotherOfGroup(
+                          store.accounts,
+                          ids,
+                          id,
+                          live: (other) => other.accountNumber == number,
+                        )
+                      : Repairs.issueGone,
+                  WriteExpects.asRead(data),
+                ),
               ),
               ZenFailure(:final error) => Future.value(ZenResult.err(error)),
             };

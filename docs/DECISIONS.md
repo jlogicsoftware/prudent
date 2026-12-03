@@ -13,6 +13,83 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-149 — A repair is refused inside its write once the issue it was offered for has been settled or changed on another device
+
+**Date:** 2026-12-02. **Status:** accepted. **Answers:** jlogicsoftware/prudent#337. **Builds on:** ADR-115, ADR-146, ADR-148.
+
+### Context
+
+An integrity repair is built from the store as it stood when the issue was found. ADR-146 refused the two repairs that remove one
+of a group once no other of the group is left. The others still acted on whatever the store held when they ran, so a repair the
+person had open while another device settled the issue, and the two synced, undid that settlement (seen with two stores,
+2026-12-02, each fails without this change):
+
+- **Skipped and paid.** One device takes the skip back; the other's `delete_record` then deletes the payment that the occurrence
+  now rests on. The other order (`delete_record`, then a stale `clear_skip`) ends the same way. `clear_skip` also wrote the
+  snapshot's state with no precondition.
+- **Duplicate account number.** One device clears the number on account A; the other's pick clears it on B; no account keeps it.
+- **Dangling reference.** After the account (or category) was re-created elsewhere, a stale `delete_record`, `delete_transfer`,
+  `delete_plan`, `delete_budget`, `delete_account_currency` or a move still ran.
+- **Held currency.** After another device ran `add_currency`, a stale delete still removed the money; an `add_currency` after the
+  account was deleted gave a currency to an account that is not there.
+- **Default account.** `clear_default_account` and `choose_default_account` acted on the settings as they stand when the person
+  acts, so a default chosen on another device was cleared or chosen over.
+- **Category kind** (found while reading the same code): the move, after the category took both directions elsewhere.
+
+### Decision
+
+- **Each such repair is given the break it answers** as a `stillBroken` test (`Repairs.whileBroken`) and carries it as the write's
+  `expect`, which jZen runs inside the store's turn (jZenDev/jZen#251). It reads what else the break depends on from the store
+  then (`Repairs.absent`, `Repairs.held`, the occurrence's skip and its confirming record). What is refused is a repair whose
+  break no longer holds: the record names another account, the target is back, the currency is held, the default is another one.
+- **The refusal has a code**, `IntegrityRefusals.issueGone`, and the Local app says it in en, uk and pl (`repairIssueGone`). Where
+  a repair already carried an exact-version precondition (`asRead`), the "settled elsewhere" test runs first, so the person is
+  told that rather than a raw English "changed on another device"; `recreate_account`, `recreate_category`, `add_currency` and
+  `category_takes_both` now answer with the same code.
+- **Duplicate numbers reuse ADR-146's rule:** clearing one account's number requires another account of the group still holding
+  that number (`Repairs.anotherOfGroup`, refusal `groupGone`), and the picked account still holding it.
+- **A repair whose record is gone says the same.** jZen answers a delete or a read of an absent record with its own bare
+  `ZenNotFoundError` before any precondition runs ("records/<id> does not exist."), which names no rule and which the app could
+  not word. `IntegrityAction.run` turns such an error (no `status`, no `code`) into `issueGone`, so a stale pick on a record the
+  other device already deleted, the commonest case, is told in en, uk and pl like the rest.
+- **`recreate_account` and `recreate_category` also require that something still names the id** (`Repairs.accountNamed`,
+  `categoryNamed`): once the other device deleted what pointed at it, re-creating would add an account or category nothing
+  needs. A collection that cannot be read counts as naming it, so the repair is not refused on a guess.
+- **`clear_skip` reads the state when the person acts** and writes it with that exact version as well, and only while the state is
+  still skipped and the confirming record is still there; `delete_record` runs only while the skip is still there.
+
+### Not taken
+
+- **A kept-by-repair mark as ADR-148 has.** It answers two devices that each pick offline, by turning the merge into a conflict.
+  `Record.kept_by_repairs` is a correction's field and does not cover any of these. **Two offline pairs are documented and not
+  closed:** (1) the skipped-and-paid pair: the laptop's `clear_skip` and the phone's `delete_record`, each made offline, delete
+  the payment and clear the skip, and no issue is raised afterwards; (2) the duplicate-number pair: each device clears a
+  different account's number, and neither is left with it. Each pick passes the check against what its device had received, which
+  still showed the other side.
+- **Checking the chosen target** of a move or a default: the destination that was deleted while the prompt was open is
+  jlogicsoftware/prudent#318.
+
+### What this supersedes, and why
+
+- **"A delete acts on the record as it stands when the store runs it"** (`repairs.dart`; ADR-146 narrowed it to two repairs) →
+  **narrowed further:** a repair acts on the record as it stands, but only while the break it was offered for does. *Why:* what
+  made the pick right was the issue, not the record; with the issue settled elsewhere the same write destroys that settlement.
+
+### Consequence
+
+- **A repair that is stale because of a sync is refused and says so, writing nothing.** The person goes back and looks at the
+  issues again; the one that was settled is gone from the list.
+- **Not covered:** two devices that each pick before either hears of the other's (the two pairs above, which end with the payment
+  deleted and the skip cleared, or with no account holding the number); and a target deleted meanwhile (#318).
+  The envelope repairs, `recreate_*` and the `repairs_made_apart` check already carried preconditions and are unchanged.
+- Checked 2026-12-03: `dart analyze` and `dart test` (878 tests) in `local/prudent_local_store`; `flutter analyze` and `flutter test`
+  (macOS defines, 148 tests) in `local/prudent_local_client`. Twelve two-device tests of `stale_repairs_test.dart` all failed
+  with the repairs as they were (each stale action went through) and pass now; the thirteenth, for the category kind, was
+  written after and not run without the change, and neither was the screen test of the new sentence. The two tests added for a
+  deleted target and a stale `recreate_account` fail without their fix. Seen on no device.
+
+---
+
 ## ADR-148 — Deleting one correction in a repair marks the ones it keeps, so two devices that pick apart are asked instead of losing both
 
 **Date:** 2026-12-01. **Status:** accepted (chosen by the user from three options). **Follows:** jlogicsoftware/prudent#319.
