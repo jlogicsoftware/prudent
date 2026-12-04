@@ -236,6 +236,129 @@
     }
   },
   "budgetLoadError": "Could not load budgets.",
+  "budgetAdd": "Set a budget",
+  "budgetAddTitle": "Set a budget",
+  "budgetEditTitle": "Change budget",
+  "budgetSlot": "{month}, {currency}",
+  "@budgetSlot": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      },
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetCategoryField": "Category",
+  "budgetAmountField": "Budget amount",
+  "budgetAmountInvalid": "Enter an amount above zero",
+  "budgetNoCategories": "There is no category left to budget in this month. Add an expense category, or change an existing budget instead.",
+  "budgetNoteField": "Note (optional)",
+  "budgetSave": "Save",
+  "budgetActions": "Budget actions",
+  "budgetActionEdit": "Change amount",
+  "budgetActionRemove": "Remove budget",
+  "budgetActionReset": "Reset carry-over",
+  "budgetActionRevoke": "Take reset back",
+  "budgetRemoveTitle": "Remove this budget?",
+  "budgetRemoveConfirm": "Remove the {category} budget for {month} in {currency}? Nothing you spent changes, but the carry-over into later months does.",
+  "@budgetRemoveConfirm": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "month": {
+        "type": "String"
+      },
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetRemoveAction": "Remove",
+  "budgetResetTitle": "Reset carry-over: {category}",
+  "@budgetResetTitle": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetResetExplain": "Carry-over into {month} in {currency} becomes zero, and only budgeted months from then on count toward later ones. No budget or record changes and earlier months keep their figures. The reset is kept in a history, and you can take it back.",
+  "@budgetResetExplain": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      },
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetResetDiscards": "This discards a carry-over of {amount}.",
+  "@budgetResetDiscards": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetResetConfirm": "Reset",
+  "budgetRevokeTitle": "Take back the reset: {category}",
+  "@budgetRevokeTitle": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetRevokeExplain": "The carry-over counted before {month} will count again. The reset stays in the history, marked as taken back.",
+  "@budgetRevokeExplain": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetRevokeDiscarded": "The reset discarded {amount}.",
+  "@budgetRevokeDiscarded": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetRevokeNote": "Note: {note}",
+  "@budgetRevokeNote": {
+    "placeholders": {
+      "note": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetRevokeNone": "No reset is in effect for this category any more, so there is nothing to take back.",
+  "budgetRevokeConfirm": "Take back",
+  "budgetResetsLoadError": "Could not load the reset. Try again.",
+  "budgetInConflict": "This budget was changed differently on two devices, so nothing was changed. Settle it in Settings, under Conflicts and issues, then try again.",
+  "budgetChanged": "The budget changed, perhaps on another device, so nothing was done. Check it, then try again.",
+  "budgetCategoryGone": "This category could not be found, so nothing was changed. Check your categories.",
+  "budgetSaveInvalid": "The budget was not saved. Enter an amount above zero.",
+  "budgetSaveArchived": "This category is archived, so a new budget was not saved. Choose another category.",
+  "budgetSaveUnanswered": "The server did not answer, so the budget may or may not have been saved. Check your connection and the budget before you try again.",
+  "budgetSaveFailed": "The budget could not be saved. Check it before you try again.",
+  "budgetRemoveGone": "There is no budget here to remove, so nothing was changed. It may have been removed on another device.",
+  "budgetRemoveUnanswered": "The server did not answer, so the budget may or may not have been removed. Check your connection and the budget before you try again.",
+  "budgetRemoveFailed": "The budget could not be removed. Check it before you try again.",
+  "budgetResetInvalid": "Nothing was reset. Keep the note within 500 characters.",
+  "budgetResetAlready": "The carry-over of this category is already reset from this month, so nothing was changed. Take that reset back first if you want to make it again.",
+  "budgetResetUnsettled": "Nothing was reset. The carry-over either leaves out changes two devices disagree about or changed while the reset was being made. Settle them in Settings, under Conflicts and issues, or check the carry-over, then try again.",
+  "budgetResetUnanswered": "The server did not answer, so the carry-over may or may not have been reset. Check your connection and the budget before you try again.",
+  "budgetResetFailed": "The carry-over could not be reset. Check the budget before you try again.",
+  "budgetRevokeAlready": "This reset was already taken back, so nothing was changed.",
+  "budgetRevokeGone": "This reset could not be found, so nothing was changed. Check the budget.",
+  "budgetRevokeUnanswered": "The server did not answer, so the reset may or may not have been taken back. Check your connection and the budget before you try again.",
+  "budgetRevokeFailed": "The reset could not be taken back. Check the budget before you try again.",
   "goalsTitle": "Goals",
   "goalNew": "New goal",
   "goalSegmentActive": "Active",

@@ -13,7 +13,59 @@ own — ADR-001 is the first instance.
 
 ---
 
-## ADR-151 — `test:native` finds a port's holder by three means, and a signal sent to its script alone stops its command
+## ADR-151 — The Budgets tab sets, changes and removes a budget and resets and restores a carry-over, from the card
+
+**Date:** 2026-12-04. **Status:** accepted. **Answers:** jlogicsoftware/prudent#325. **Builds on:** ADR-043, ADR-045, ADR-046, ADR-047, ADR-048, ADR-113, ADR-116, ADR-147.
+
+### Decision
+
+- **A budget is set from the tab, a change from its card.** An add action in the page bar (and in a month's empty state) opens
+  `BudgetForm` for the month and currency the overview is showing, so the slot is never chosen twice. Each category's card has a menu
+  (`BudgetCardMenu`, a `PopupMenuButton`, the carve-out `verify:controls` allows): change the amount, remove the budget, reset the
+  carry-over, take the reset back. Everything is an `showAdaptivePresentation` form or an `AlertDialog`, built from `zen_ui_widgets`
+  (`ZenAmountField` with `minorUnitDigits`, `ZenSelect`, `ZenTextField`, `ZenButton`).
+- **A new budget is offered only categories that can take one.** Active expense categories (`selectableCategories(expense: true)`)
+  without a budget in the slot. A category that already has one is left out because `PUT` replaces the slot, so offering it would
+  overwrite an amount the person never saw; an archived one takes no new budget (ADR-047). The add action waits for the month's
+  summary so that list is known. An archived category's existing budget can still be changed, removed and reset.
+- **A reset is made from the month shown and offered where it can be made.** Carry-over into that month becomes zero (ADR-046). The
+  form says what is discarded (the figure on the card) and that no budget or record changes; the note is optional, at most 500
+  characters. A card whose live reset is of this very month offers taking it back instead of a second reset, which the server and
+  the ledger refuse.
+- **Taking a reset back reads the history.** The summary names only the month of the reset that bounds a figure, so
+  `BudgetRevokeResetForm` reads `budgetResetsProvider` (the category's history in that currency), picks the entry in effect for that
+  month, shows what it discarded and its note, and revokes it by id. If none is in effect any more it says so and offers nothing.
+- **Removing asks first**, and says that no spending changes but later carry-over does.
+- **All four writes go through `BudgetActions`** (`budgetActionsProvider`), which drops what is read from budgets after a success and
+  after a failure: a write moves the carry-over of every later month (ADR-045), and a refusal can mean the figures on screen are older
+  than the store (ADR-147).
+- **A refusal is a sentence chosen by code and rule, never the error's text** (ADR-147): `budgetSaveErrorText`,
+  `budgetRemoveErrorText`, `budgetResetErrorText`, `budgetRevokeErrorText`. The server's 409 on a set is an archived category and on a
+  reset an already-live reset; both carry no rule. Prudent Local's are rule 6.4 (archived), 6.1 (slot changed or gone), 6.9 (already
+  reset), 6.10 (already revoked) and 6.12 (the carry-over leaves out a dispute between devices, or changed while the reset was written),
+  and a record in conflict has no code. The forms stay open on a refusal; a removal says it in a dialog.
+
+### What this supersedes, and why
+
+- **"no client screen sets, edits or deletes a budget or a reset — the repository methods exist, the screens do not
+  (jlogicsoftware/prudent#35)"** (CLAUDE.md, Current state, M3; ADR-046 "Percent / overspent / empty states and any screen") →
+  **reversed.** *Why:* without it a person could not create a budget in either app, which blocked onboarding and dogfooding a budget
+  cycle (jlogicsoftware/prudent#78, #81).
+
+### Consequence
+
+- Held by `client/test/budget_actions_test.dart` (the flows over an in-memory repository, the category choices, the empty and zero
+  amount, the menu's offers, taking back the entry in effect and not a revoked one), `client/test/form_refusals_test.dart` (every
+  server refusal of the four actions, in `en`, `uk` and `pl`, with the error's text planted and never shown),
+  `local/prudent_local_client/test/form_refusal_test.dart` (the real ledger's rules 6.1, 6.4, 6.9, 6.10 and 6.12) and
+  `local/prudent_local_client/test/budget_screens_test.dart` (set, reset and take back through the Local app over a real store).
+- **Not verified:** removing a budget through the Local app (a widget test of it left the test's teardown waiting; the ledger's delete
+  and the client's removal pass on their own), any device, and any Ukrainian or Polish sentence by a native speaker. There is still no
+  screen for the reset history as a list, nor for who changed a budget (ADR-046, "Audit of budget edits").
+
+---
+
+## ADR-152 — `test:native` finds a port's holder by three means, and a signal sent to its script alone stops its command
 
 **Date:** 2026-12-04. **Status:** accepted. **Builds on:** ADR-150 (jlogicsoftware/prudent#327, findings 2 and 3 of its review).
 

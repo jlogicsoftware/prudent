@@ -8,12 +8,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show Icons;
 import 'package:prudent_local_store/prudent_local_store.dart';
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart' as wire;
+import 'package:prudent_proto/generated/prudent/v1/budgets.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/goal_allocations.pb.dart'
     as wire;
 import 'package:prudent_proto/generated/prudent/v1/goals.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart' as wire;
 import 'package:prudent_ui/account/correction_error.dart';
+import 'package:prudent_ui/budget/budget_remove_error.dart';
+import 'package:prudent_ui/budget/budget_reset_error.dart';
+import 'package:prudent_ui/budget/budget_revoke_error.dart';
+import 'package:prudent_ui/budget/budget_save_error.dart';
 import 'package:prudent_ui/goal/goal_allocation_error.dart';
 import 'package:prudent_ui/goal/goal_change_error.dart';
 import 'package:prudent_ui/goal/goal_save_error.dart';
@@ -253,6 +258,86 @@ void main() {
           archiving: false,
         ),
         t.goalInConflict,
+      );
+    });
+
+    test('a budget: an archived category, an empty slot, a reset made twice', () async {
+      final books = await openBooks(laptop);
+      const month = '2026-11';
+      wire.ResetBudgetCarryOverRequest reset(String from) =>
+          wire.ResetBudgetCarryOverRequest(
+            categoryId: books.category,
+            month: from,
+            currency: 'PLN',
+          );
+
+      expect(
+        budgetRemoveErrorText(
+          t,
+          refusal(await laptop.deleteBudget(books.category, month, 'PLN')),
+        ),
+        t.budgetRemoveGone,
+      );
+
+      ok(await laptop.archiveCategory(books.category));
+      expect(
+        budgetSaveErrorText(
+          t,
+          refusal(await laptop.setBudget(books.category, month, 'PLN', 5000)),
+        ),
+        t.budgetSaveArchived,
+      );
+      ok(await laptop.restoreCategory(books.category));
+
+      final first = ok(await laptop.resetBudgetCarryOver(reset(month)));
+      expect(
+        budgetResetErrorText(
+          t,
+          refusal(await laptop.resetBudgetCarryOver(reset(month))),
+        ),
+        t.budgetResetAlready,
+      );
+
+      ok(await laptop.revokeBudgetReset(first.id));
+      expect(
+        budgetRevokeErrorText(
+          t,
+          refusal(await laptop.revokeBudgetReset(first.id)),
+        ),
+        t.budgetRevokeAlready,
+      );
+      expect(
+        budgetRevokeErrorText(
+          t,
+          refusal(await laptop.revokeBudgetReset('not-a-reset')),
+        ),
+        t.budgetRevokeGone,
+      );
+    });
+
+    test('a reset while the carry-over leaves out a dispute', () async {
+      final books = await openBooks(laptop);
+      ok(await laptop.setBudget(books.category, '2026-11', 'PLN', 5000));
+      final record = (await addRecord(laptop, books)).id;
+      await devices.sync();
+      await editAmount(laptop, books, record, -1200);
+      await editAmount(phone, books, record, -1500);
+      await devices.sync();
+
+      expect(
+        budgetResetErrorText(
+          t,
+          refusal(
+            await phone.resetBudgetCarryOver(
+              wire.ResetBudgetCarryOverRequest(
+                categoryId: books.category,
+                month: '2026-12',
+                currency: 'PLN',
+              ),
+            ),
+          ),
+        ),
+        t.budgetResetUnsettled,
       );
     });
 
