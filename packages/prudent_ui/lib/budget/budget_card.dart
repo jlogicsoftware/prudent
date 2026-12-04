@@ -21,6 +21,7 @@ class BudgetCard extends StatelessWidget {
     required this.currency,
     this.archived = false,
     this.carryOverResetMonth,
+    this.menu,
   });
 
   final String title;
@@ -32,6 +33,10 @@ class BudgetCard extends StatelessWidget {
 
   /// The already-formatted month a carry-over reset bounds this figure at, or null for none.
   final String? carryOverResetMonth;
+
+  /// What can be done to this budget, drawn at the end of the title row; null for the total, which
+  /// is not a budget of its own.
+  final Widget? menu;
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +62,7 @@ class BudgetCard extends StatelessWidget {
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
+                ?menu,
               ],
             ),
             if (percent != null) ...[
