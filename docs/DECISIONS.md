@@ -13,6 +13,41 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-150 — `task test:native` gives each run names of its own, refuses a held port, and fails when its cleanup does
+
+**Date:** 2026-12-04. **Status:** accepted. **Builds on:** ADR-143.
+
+### Decision
+
+- **`scripts/native_smoke.sh`, run by bash, owns what one `test:native` run creates.** Its containers, network and image carry a
+  run id (`prudent-smoke-<epoch>-<pid>-db`, `-migrate`, `-app`, `-net`; `prudent-native-smoke:<epoch>-<pid>`). They reach the
+  smoke steps (`task test:native:smoke`) as `SMOKE_*` variables, and the script removes exactly those when the steps end, however
+  they end. A name that is somehow taken is refused by `docker run --name` / `docker network create`, never shared.
+- **The port is not made unique, because the web bundle has it baked in.** `test:native` reads `ZEN_SMOKE_PORT` (default 18085),
+  puts it in the bundle, and refuses a held port before the native build starts, naming the holder and leaving it running.
+- **A cleanup that fails is said and fails the task.** Every removal is attempted whatever the one before it did; one that is
+  refused is named with Docker's own answer; a failed cleanup never hides the steps' own failing status. A name that is already
+  gone ("No such ...", "not found") is the state a cleanup wants, not a failure. Nothing in the task ends a removal in `|| true`.
+- **`task test:native-smoke`** (CI, `gates`) holds this against a stand-in `docker`, the tasks included; it builds nothing.
+
+### What this supersedes, and why
+
+- **Fixed container, network and image names, and a cleanup that discarded its own errors** → **reversed.**
+  *Why:* two runs from two checkouts or worktrees shared the names, so the second run's first cleanup removed the first run's
+  containers, and a leftover container or network was never reported (jlogicsoftware/prudent#327; the same class as ADR-143).
+
+### Consequence
+
+- Two runs need different ports; the second is refused instead of removing the first one's containers. They still share the
+  local Supabase stack, which `test:native` starts if needed and never stops.
+- The run's image is removed with it, so a run no longer leaves `prudent-native-smoke:local` behind; Docker's layer cache keeps the
+  next build fast.
+- A run killed with SIGKILL cannot clean up; what it left carries `prudent-smoke-` and the run id, so `docker ps -a --filter name=prudent-smoke-` finds it.
+- Not run: the real `task test:native` (a native build); the shell body was only syntax-checked and its docker calls exercised
+  through the stand-in.
+
+---
+
 ## ADR-149 — A repair is refused inside its write once the issue it was offered for has been settled or changed on another device
 
 **Date:** 2026-12-02. **Status:** accepted. **Answers:** jlogicsoftware/prudent#337. **Builds on:** ADR-115, ADR-146, ADR-148.
