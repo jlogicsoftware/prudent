@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
+import 'package:prudent_proto/generated/prudent/v1/budgets.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../account/unsettled_balance_note.dart';
 import '../load_error_view.dart';
 import '../providers.dart';
+import 'budget_form.dart';
 import 'budget_month.dart';
 import 'budget_month_bar.dart';
 import 'budget_summary_view.dart';
@@ -50,8 +52,23 @@ class _BudgetOverviewScreenState extends ConsumerState<BudgetOverviewScreen> {
         category.id: category,
     };
 
+    // Offered once the month's budgets are known: a category that already has one is not offered
+    // again, because setting a budget would replace its amount unseen.
+    final loaded = summaryAsync.value;
+    final budgeted = <String>{
+      for (final item in loaded?.value.items ?? const <CategoryBudgetSummary>[]) item.categoryId,
+    };
+    final VoidCallback? openAdd =
+        loaded == null
+            ? null
+            : () => showAdaptivePresentation<void>(
+              context,
+              builder: (_) => BudgetForm(month: _month, currency: currency, budgeted: budgeted),
+            );
+
     return ZenPageScaffold(
       title: t.budgetsTitle,
+      actions: [ZenIconButton(icon: Icons.add, label: t.budgetAdd, onPressed: openAdd)],
       body: Column(
         children: [
           Padding(
@@ -98,6 +115,7 @@ class _BudgetOverviewScreenState extends ConsumerState<BudgetOverviewScreen> {
                           summary: answer.value,
                           month: _month,
                           categories: categories,
+                          onAdd: openAdd!,
                         ),
                       ),
                     ],
