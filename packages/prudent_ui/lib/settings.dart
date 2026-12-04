@@ -9,6 +9,7 @@ import 'account/account_screen.dart';
 import 'category/categories_screen.dart';
 import 'l10n/generated/prudent_localizations.dart';
 import 'overview/planned_cash_flow.dart';
+import 'plan/plans_screen.dart';
 import 'providers.dart';
 import 'settings_entries.dart';
 import 'settings_session.dart';
@@ -55,7 +56,7 @@ class SettingsScreen extends ConsumerWidget {
     final entries = ref.watch(settingsEntriesProvider);
     final privacyScreen = ref.watch(privacyScreenProvider);
 
-    // Accounts, Categories and Profile open as the detail of this screen (ADR-062): beside it on a
+    // Accounts, Categories, Planned transactions and Profile open as the detail of this screen (ADR-062): beside it on a
     // wide host, so the navigation sidebar stays, and a full-screen push on a narrow one.
     return ZenDetailHost(
       // The Builder's context sits under the host, which is where showZenDetail looks for it.
@@ -94,6 +95,15 @@ class SettingsScreen extends ConsumerWidget {
                           () => showZenDetail<void>(
                             context,
                             builder: (_) => const CategoriesScreen(),
+                          ),
+                    ),
+                    ZenButton(
+                      label: t.plansTitle,
+                      variant: ZenButtonVariant.text,
+                      onPressed:
+                          () => showZenDetail<void>(
+                            context,
+                            builder: (_) => const PlansScreen(),
                           ),
                     ),
                     for (final entry in entries)
