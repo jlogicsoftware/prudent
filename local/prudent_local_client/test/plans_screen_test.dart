@@ -7,6 +7,7 @@
 // store (not diagnosed; the same delete over the ledger alone finishes).
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prudent_local_core/prudent_local_core.dart' show PlanZones;
 import 'package:prudent_local_store/prudent_local_store.dart';
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart' as wire;
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
@@ -106,5 +107,11 @@ void main() {
     await press(app, tester, t.planSave);
     expect((await stored()).single.title, 'Fibre');
     expect((await stored()).single.reminder.leadDays, 3);
+  });
+
+  test('every zone the form offers is one Prudent Local accepts', () {
+    for (final zone in planTimeZoneChoices) {
+      expect(PlanZones.isValid(zone), isTrue, reason: zone);
+    }
   });
 }

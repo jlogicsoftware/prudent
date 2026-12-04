@@ -56,7 +56,7 @@ reminder could never be switched on and no notification could be seen (M5 was un
 
 ### Consequence
 
-Verified: `client/test/plan_views_test.dart` (21 tests, over the real `ServerPrudentRepository` and a mock server, on `macos`, `ios` and
+Verified: `client/test/plan_views_test.dart` (24 tests, over the real `ServerPrudentRepository` and a mock server, on `macos`, `ios` and
 `android` defines) covers the list, empty and failed states, create, edit, delete, validation, refusals, the occurrence list and
 the three languages; `local/prudent_local_client/test/plans_screen_test.dart` creates and edits a plan through the Local app over the
 real ledger and store; `form_refusal_test.dart` holds the two error functions to the real Local ledger's refusals. `task verify:controls`,
@@ -66,7 +66,7 @@ real ledger and store; `form_refusal_test.dart` holds the two error functions to
 sentences are not reviewed); the notification a plan's reminder schedules (no notification has been seen to fire); the device zone read
 on any real platform (tests override it). Deleting a plan through the Local app's widget harness left that test's teardown waiting on the
 store and is not in the Local suite; the same delete over the ledger alone finishes, and the shared screen's delete is tested over the
-server. A plan's occurrences are listed from a 366-day window of the two existing views (there is no per-plan route), thirty at a time.
+server. A plan's occurrences are listed from a 366-day window of the two existing views (there is no per-plan route), thirty at a time, overdue first. On Prudent Local a plan that two devices disagree about has no occurrences in those views, and its detail then says nothing is due without saying why (the repository drops the `Settled` wrapper that names what is left out). The Overview's link to the screen has no test of its own.
 
 ---
 

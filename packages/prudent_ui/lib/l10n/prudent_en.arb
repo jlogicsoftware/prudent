@@ -937,7 +937,7 @@
   "planDetailTimeZone": "Time zone",
   "planOccurrencesTitle": "Overdue and upcoming",
   "planOccurrencesEmpty": "Nothing is overdue or due in the next year.",
-  "planOccurrencesMore": "{count, plural, one{1 more occurrence is further ahead.} other{{count} more occurrences are further ahead.}}",
+  "planOccurrencesMore": "{count} more are not listed.",
   "@planOccurrencesMore": {"placeholders": {"count": {"type": "int"}}},
   "planOccurrencesLoadError": "Could not load its occurrences.",
   "planOccurrenceSubtitle": "{status} · {amount}",

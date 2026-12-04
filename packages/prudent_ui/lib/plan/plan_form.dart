@@ -130,7 +130,6 @@ class _PlanFormState extends ConsumerState<PlanForm> {
   }
 
   Future<void> _submit(PrudentLocalizations t) async {
-    debugPrint('DBG submit');
     final canonical = normalizeAmount(
       _amount.text,
       maxFractionDigits: minorUnitDigits,
@@ -167,7 +166,6 @@ class _PlanFormState extends ConsumerState<PlanForm> {
         _accountId == null ||
         _currency == null ||
         _categoryId == null) {
-      debugPrint('DBG invalid $amountValid $intervalValid $countValid $untilMissing $untilEarly $_zone $_accountId $_currency $_categoryId');
       return;
     }
 
@@ -225,7 +223,6 @@ class _PlanFormState extends ConsumerState<PlanForm> {
       }
       if (mounted) Navigator.pop(context);
     } on ZenError catch (error) {
-      debugPrint('DBG err ${error.runtimeType} ${error.internalData}');
       logFailure('Saving a planned transaction failed.', error);
       if (!mounted) return;
       // A refusal can mean the plans on screen are out of date.
@@ -241,9 +238,14 @@ class _PlanFormState extends ConsumerState<PlanForm> {
   Widget build(BuildContext context) {
     final t = PrudentLocalizations.of(context);
     final editing = widget.plan != null;
-    final accounts = _usable(ref.watch(accountsProvider).value ?? const <Account>[]);
+    final accountsAsync = ref.watch(accountsProvider);
+    final categoriesAsync = ref.watch(categoriesProvider);
+    // Until both are read the form cannot say "add an account first": that would be false while they
+    // load and when they failed to.
+    final loaded = accountsAsync.hasValue && categoriesAsync.hasValue;
+    final accounts = _usable(accountsAsync.value ?? const <Account>[]);
     final categories = selectableCategories(
-      ref.watch(categoriesProvider).value ?? const <Category>[],
+      categoriesAsync.value ?? const <Category>[],
       keep: widget.plan?.categoryId,
       expense: _isExpense,
     );
@@ -262,7 +264,7 @@ class _PlanFormState extends ConsumerState<PlanForm> {
     final account = accounts.where((a) => a.id == _accountId).firstOrNull;
     final currencies = [for (final balance in account?.balances ?? const <CurrencyBalance>[]) balance.currency];
     final repeats = planRepeats(_frequency);
-    final blocked = accounts.isEmpty || categories.isEmpty;
+    final blocked = !loaded || accounts.isEmpty || categories.isEmpty;
 
     return Form(
       key: _formKey,
@@ -276,7 +278,11 @@ class _PlanFormState extends ConsumerState<PlanForm> {
               style: Theme.of(context).textTheme.titleLarge,
             ),
             const SizedBox(height: 16),
-            if (accounts.isEmpty)
+            if (!loaded)
+              accountsAsync.hasError || categoriesAsync.hasError
+                  ? Text(t.plansLoadError, style: Theme.of(context).textTheme.bodyLarge)
+                  : const Center(child: ZenProgressIndicator())
+            else if (accounts.isEmpty)
               Text(t.planNoAccount, style: Theme.of(context).textTheme.bodyLarge)
             else if (categories.isEmpty)
               Text(t.planNoCategory, style: Theme.of(context).textTheme.bodyLarge)

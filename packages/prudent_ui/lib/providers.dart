@@ -155,6 +155,7 @@ class RecordsNotifier extends AsyncNotifier<List<Record>> {
     // again, can be due in the reminder centre, and can be a notification to deliver again.
     if (removed != null && removed.planOccurrenceId.isNotEmpty) {
       ref.invalidate(plannedOccurrencesProvider);
+      ref.invalidate(planOccurrencesProvider);
       ref.invalidate(remindersProvider);
       ref.read(reminderScheduleRevisionProvider.notifier).bump();
     }
@@ -274,6 +275,7 @@ class AccountsNotifier extends AsyncNotifier<List<Account>> {
       ref.invalidate(spendByCategoryProvider);
       ref.invalidate(spendByPeriodProvider);
       ref.invalidate(plannedOccurrencesProvider);
+      ref.invalidate(planOccurrencesProvider);
       ref.invalidate(remindersProvider);
       ref.read(reminderScheduleRevisionProvider.notifier).bump();
     }
@@ -849,6 +851,8 @@ void invalidateRepositoryReads(void Function(ProviderOrFamily provider) invalida
     spendByCategoryProvider,
     spendByPeriodProvider,
     plannedOccurrencesProvider,
+    plansProvider,
+    planOccurrencesProvider,
     remindersProvider,
     budgetSummaryProvider,
     goalsProvider,

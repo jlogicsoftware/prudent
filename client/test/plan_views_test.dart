@@ -287,9 +287,9 @@ void main() {
 
     testWidgets('renders in Ukrainian and Polish', (tester) async {
       await pump(tester, standard(), locale: const Locale('uk'));
-      expect(find.text('Заплановані операції'), findsOneWidget);
+      expect(find.text('Заплановані транзакції'), findsOneWidget);
       expect(find.textContaining('Кожні 2 тижні'), findsOneWidget);
-      expect(find.textContaining('Нагадування: За 2 дні'), findsOneWidget);
+      expect(find.textContaining('Нагадування: За 2 дні до'), findsOneWidget);
 
       await pump(tester, standard(), locale: const Locale('pl'));
       expect(find.text('Planowane transakcje'), findsOneWidget);
@@ -387,6 +387,29 @@ void main() {
       expect(recurrence['interval'], 2);
       expect(recurrence['occurrenceCount'], 6);
       expect(recurrence.containsKey('untilDate'), isFalse);
+    });
+
+    testWidgets('a repeating plan that ends on a date sends that date and no count', (tester) async {
+      if (skipWithoutZenPlatform()) return;
+      await pump(tester, _Server([]));
+      await openForm(tester);
+
+      await tester.enterText(textInput('Title'), 'Course');
+      await tester.enterText(textInput('Amount (PLN)'), '10');
+      select<PlanEndKind>(tester).onChanged!(PlanEndKind.onDate);
+      await tester.pumpAndSettle();
+      tester
+          .widget<ZenDateField>(
+            find.byWidgetPredicate((w) => w is ZenDateField && w.label == en().planUntilField),
+          )
+          .onChanged!(DateTime(2090, 1, 31));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      final recurrence = server.bodies['POST /api/v1/plans']!['recurrence'] as Map;
+      expect(recurrence['untilDate'], '2090-01-31');
+      expect(recurrence.containsKey('occurrenceCount'), isFalse);
     });
 
     testWidgets('an amount of zero, a bad interval or a missing end date is refused before anything is sent', (
@@ -539,6 +562,56 @@ void main() {
       expect(container.read(reminderScheduleRevisionProvider), greaterThan(revision));
     });
 
+    testWidgets('keeps a count end and an interval, and clears a payee that was emptied', (tester) async {
+      if (skipWithoutZenPlatform()) return;
+      await pump(tester, standard());
+      await tester.tap(find.text('Gym'));
+      await tester.pumpAndSettle();
+      await tester.tap(iconButton('Edit'));
+      await tester.pumpAndSettle();
+
+      expect(textOf(tester, textInput('Repeat every (number of weeks)')), '2');
+      expect(textOf(tester, textInput('Number of times')), '10');
+      await tester.enterText(textInput(en().recordsPayeeField), 'Club');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final first = server.bodies['PUT /api/v1/plans/gym']!;
+      expect(first['payee'], 'Club');
+      expect((first['recurrence'] as Map)['interval'], 2);
+      expect((first['recurrence'] as Map)['occurrenceCount'], 10);
+      expect((first['recurrence'] as Map).containsKey('untilDate'), isFalse);
+
+      // Emptying the payee clears it: an absent one is cleared by a full replacement.
+      await tester.tap(iconButton('Edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(textInput(en().recordsPayeeField), '');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(server.bodies['PUT /api/v1/plans/gym']!.containsKey('payee'), isFalse);
+    });
+
+    testWidgets('a one-off income plan is edited without gaining an interval or an end', (tester) async {
+      if (skipWithoutZenPlatform()) return;
+      await pump(tester, standard());
+      await tester.tap(find.text('Bonus'));
+      await tester.pumpAndSettle();
+      await tester.tap(iconButton('Edit'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ZenSelect<PlanEndKind>), findsNothing);
+      await tester.enterText(textInput('Amount (PLN)'), '6000');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      final body = server.bodies['PUT /api/v1/plans/bonus']!;
+      expect(body['amountMinor'], '600000');
+      final recurrence = body['recurrence'] as Map;
+      expect(recurrence['frequency'], 'RECURRENCE_FREQUENCY_ONCE');
+      expect(recurrence.containsKey('interval'), isFalse);
+      expect(recurrence.containsKey('untilDate'), isFalse);
+      expect(recurrence.containsKey('occurrenceCount'), isFalse);
+    });
+
     testWidgets('switching the reminder off keeps its lead time', (tester) async {
       if (skipWithoutZenPlatform()) return;
       await pump(tester, standard());
@@ -577,6 +650,7 @@ void main() {
 
       expect(server.count('DELETE /api/v1/plans/rent'), 1);
       expect(find.text('Rent'), findsNothing);
+      expect(find.text(en().planGone), findsNothing, reason: 'the detail closed, it did not turn to "gone"');
       expect(find.text('Gym'), findsOneWidget);
       expect(container.read(reminderScheduleRevisionProvider), greaterThan(revision));
     });

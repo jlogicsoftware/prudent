@@ -573,7 +573,7 @@
   "planDetailTimeZone": "Strefa czasowa",
   "planOccurrencesTitle": "Zaległe i nadchodzące",
   "planOccurrencesEmpty": "Nic nie jest zaległe ani nie przypada w ciągu następnego roku.",
-  "planOccurrencesMore": "{count, plural, one{Jeszcze 1 wystąpienie jest dalej w przyszłości.} few{Jeszcze {count} wystąpienia są dalej w przyszłości.} many{Jeszcze {count} wystąpień jest dalej w przyszłości.} other{Jeszcze {count} wystąpienia jest dalej w przyszłości.}}",
+  "planOccurrencesMore": "Nie pokazano jeszcze {count}.",
   "planOccurrencesLoadError": "Nie udało się wczytać jego wystąpień.",
   "planOccurrenceSubtitle": "{status} · {amount}",
   "planDeleteTitle": "Usunąć tę planowaną transakcję?",
