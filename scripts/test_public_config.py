@@ -7,10 +7,11 @@ Two halves, because the risk is in two places:
   * scripts/public_config.sh, sourced the way the Taskfile sources it: what it accepts, what it
     refuses by name, and that the three derived values cannot disagree with WEB_API_URL.
   * the Taskfile text of `deploy:cloudrun`, which cannot be run here (it builds a native image and
-    calls a cloud). What it can be held to is the shape the acceptance criteria name: the secret
-    list holds only genuine secrets, and the migration job AND the service both receive all five
-    public values as literals. A value slipping back into --set-secrets, or onto only one of the
-    two, deploys green and is found by a configuration check or not at all.
+    calls a cloud). What it can be held to is the shape the acceptance criteria name: the secrets
+    are one mounted file and no environment variable (ADR-154), and the migration job AND the
+    service both receive all five public values as literals. A value slipping back into
+    --set-secrets, or onto only one of the two, deploys green and is found by a configuration
+    check or not at all.
 
 Run by `task test:public-config`, which CI runs. Written to Python 3.9 like the other scripts.
 """
@@ -26,10 +27,10 @@ from typing import Dict, Optional, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ("SUPABASE_URL", "SUPABASE_KEY", "SITE_URL", "CORS_ORIGINS", "AUTH_REDIRECT_URI", "AUTH_REDIRECT_URIS")
 MAIL = ("SMTP_HOST", "SMTP_PORT", "SMTP_FROM")
-SECRETS = ("DB_URL", "DB_USERNAME", "DB_PASSWORD", "ZEN_JOBS_TRIGGER_TOKEN",
-           "SMTP_USERNAME", "SMTP_PASSWORD")
-APP_DB = ("APP_DB_USERNAME", "APP_DB_PASSWORD")
-ADMIN_KEY = ("SUPABASE_SECRET_KEY",)
+# The nine secrets: keys of ONE file the job and the service mount (ADR-154), never a binding.
+SECRETS = ("DB_URL", "DB_USERNAME", "DB_PASSWORD", "ZEN_JOBS_TRIGGER_TOKEN", "SMTP_USERNAME",
+           "SMTP_PASSWORD", "APP_DB_USERNAME", "APP_DB_PASSWORD", "SUPABASE_SECRET_KEY")
+MOUNT = "/work/config/application.properties=PRUDENT_SECRETS:latest"
 
 GOOD = {
     "WEB_API_URL": "https://svc-123.europe-west1.run.app",
@@ -179,36 +180,72 @@ class TaskfileShape(unittest.TestCase):
         body = text[start:end]
         cls.body = body[body.index("    cmds:"):]  # the commands, not the prose of the summary
 
-    def secrets_line(self, name):
-        m = re.search(r'^\s*%s="([^"]*)"' % name, self.body, re.M)
-        self.assertIsNotNone(m, "no %s= line in deploy:cloudrun" % name)
-        return [pair.split("=")[0] for pair in m.group(1).split(",")]
-
     def gcloud_call(self, subcommand):
         m = re.search(r"gcloud run %s .*?--quiet" % re.escape(subcommand), self.body, re.S)
         self.assertIsNotNone(m, "no `gcloud run %s` call" % subcommand)
         return m.group(0)
 
-    def test_the_secret_list_holds_the_nine_genuine_secrets_and_no_public_value(self):
-        names = self.secrets_line("SECRETS") + self.secrets_line("APP_DB") + self.secrets_line("ADMIN_KEY")
-        self.assertEqual(sorted(names), sorted(SECRETS + APP_DB + ADMIN_KEY))
-        for public in PUBLIC + MAIL:
-            self.assertNotIn(public, names)
+    def test_the_secrets_are_one_mounted_file_and_not_one_binding_each(self):
+        # 88% of the billing account was Secret Manager, billed per version: nine bindings were nine
+        # versions. A binding by name, or a read of one secret, returning is the regression.
+        for forbidden in ("secretKeyRef", "gcloud secrets", "APP_DB=", "ADMIN_KEY",
+                          "--update-secrets", "--remove-secrets", "--clear-secrets"):
+            self.assertNotIn(forbidden, self.body)
+        self.assertNotRegex(self.body, r"(?m)^\s*SECRETS=")
+        self.assertIn('SECRETS_MOUNT="%s"' % MOUNT, self.body)
 
-    def test_the_migration_job_gets_the_secrets_but_not_the_runtime_login_or_the_secret_key(self):
-        job = self.gcloud_call("jobs deploy")
-        self.assertIn('--set-secrets="${SECRETS}"', job)
-        self.assertNotIn("APP_DB", job)
-        # ADR-075: the key that administers every identity goes where it is used, and only there.
-        self.assertNotIn("ADMIN_KEY", job)
-        self.assertNotIn("SUPABASE_SECRET_KEY", job)
+    def test_the_switch_is_one_set_secrets_call_on_each_of_the_job_and_the_service(self):
+        # --set-secrets replaces the whole list, so one call drops the bindings an older deploy made
+        # and adds the file together. Remove-then-add leaves a revision with no credentials.
+        for where, call in (("migration job", self.gcloud_call("jobs deploy")), ("service", self.gcloud_call("deploy"))):
+            with self.subTest(where=where):
+                self.assertEqual(call.count("--set-secrets"), 1)
+                self.assertIn('--set-secrets="${SECRETS_MOUNT}"', call)
+        self.assertEqual(len(re.findall(r"(?m)^\s*--set-secrets=", self.body)), 2)
 
-    def test_the_service_gets_the_runtime_login_and_the_secret_key_as_well(self):
-        self.assertIn('--set-secrets="${SECRETS},${APP_DB},${ADMIN_KEY}"', self.gcloud_call("deploy"))
+    def test_the_mount_is_where_quarkus_reads_it_from(self):
+        # Quarkus loads $PWD/config/application.properties, and the native image's WORKDIR is /work/.
+        dockerfile = (ROOT / "server/src/main/docker/Dockerfile.native-micro").read_text()
+        self.assertRegex(dockerfile, r"(?m)^WORKDIR /work/?\s*$")
+        self.assertTrue(MOUNT.startswith("/work/config/application.properties="))
 
-    def test_the_secret_key_is_not_supabase_key(self):
-        # SUPABASE_KEY travels on every call made for a person; the secret key must not.
-        self.assertNotIn("SUPABASE_SECRET_KEY", self.secrets_line("SECRETS"))
+    def test_the_one_name_is_the_same_everywhere_it_is_written(self):
+        text = (ROOT / "Taskfile.yml").read_text()
+        helper = (ROOT / "scripts/secret_bundle.sh").read_text()
+        self.assertRegex(text, r"(?m)^      ZEN_SECRETS_NAME: PRUDENT_SECRETS$")
+        self.assertRegex(helper, r"(?m)^BUNDLE_NAME=PRUDENT_SECRETS$")
+        self.assertIn("=PRUDENT_SECRETS:latest", self.body)
+
+    def test_the_bundle_is_read_before_anything_is_built_pushed_or_migrated(self):
+        # Without this a key missing from the file boots with its value empty where there is a
+        # default: no failure anywhere, and every admin call or jobs tick quietly refused.
+        self.assertRegex(self.body, r"(?m)^        sh scripts/secret_bundle\.sh check$")  # bare: a failure stops
+        check = self.body.index("sh scripts/secret_bundle.sh check")
+        for later in ("task: deploy:check-origin-config", "task: build:web", "docker build",
+                      "docker push", "gcloud run jobs deploy", "gcloud run deploy"):
+            with self.subTest(later=later):
+                self.assertLess(check, self.body.index(later))
+
+    def test_the_runtime_login_reads_the_four_values_from_the_bundle(self):
+        for key in ("DB_URL", "DB_USERNAME", "DB_PASSWORD", "APP_DB_PASSWORD"):
+            self.assertIn("$(sh scripts/secret_bundle.sh get %s)" % key, self.body)
+
+    def test_the_migration_job_is_pointed_back_at_the_ddl_role_and_the_service_is_not(self):
+        # The job shares the file, which holds APP_DB_*; unmentioned, the datasource would serve as
+        # the role that cannot do DDL. They are REFERENCES, not empty values (SecretBundleConfigTest
+        # runs Prudent's application.properties through SmallRye for both).
+        self.assertIn("JOB_DDL_ROLE_USERNAME='APP_DB_USERNAME=${DB_USERNAME}'", self.body)
+        self.assertIn("JOB_DDL_ROLE_PASSWORD='APP_DB_PASSWORD=${DB_PASSWORD}'", self.body)
+        job, service = self.gcloud_call("jobs deploy"), self.gcloud_call("deploy")
+        self.assertIn('--set-env-vars="${JOB_DDL_ROLE_USERNAME}"', job)
+        self.assertIn('--set-env-vars="${JOB_DDL_ROLE_PASSWORD}"', job)
+        self.assertNotIn("JOB_DDL_ROLE", service)
+        self.assertNotRegex(self.body, r"APP_DB_(USERNAME|PASSWORD)=['\"]?\s")  # never set to nothing
+
+    def test_no_secret_is_named_on_either_command_line(self):
+        for call in (self.gcloud_call("jobs deploy"), self.gcloud_call("deploy")):
+            for name in SECRETS:
+                self.assertNotIn("%s=" % name, call)
 
     def test_the_job_and_the_service_both_get_all_the_public_values_as_literals(self):
         # The five of #166 and the three mail values of ADR-073: the packaged image fails config

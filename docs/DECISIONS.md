@@ -13,6 +13,86 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-154 — Prudent keeps its nine secrets as the keys of one Secret Manager secret, a properties file mounted into the container
+
+**Date:** 2026-12-04. **Status:** accepted. **Refines:** ADR-070, ADR-073, ADR-075, ADR-085 (which secrets there are; unchanged), ADR-065 and ADR-066 (the deploy and
+the runtime login). **Builds on:** jZen ADR-091 (jZenDev/jZen#93, PR #318, jZen `f1ecc9a`). Issue jlogicsoftware/prudent#343.
+
+### Context
+
+Secret Manager bills per active secret *version*, at about PLN 0.205 per version per month, and it was 88% of the shared billing account's
+November 2026 cost (PLN 9.02 of 10.22). `prudent-jlogicsoftware` held nine, each bound to Cloud Run as its own environment variable.
+
+### Decision
+
+- **One secret, `PRUDENT_SECRETS`**, holds a Java properties file with the nine keys `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `APP_DB_USERNAME`,
+  `APP_DB_PASSWORD`, `ZEN_JOBS_TRIGGER_TOKEN`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `SUPABASE_SECRET_KEY`. The deploy mounts it on the migration job
+  and the service, in one `--set-secrets` flag each, at `/work/config/application.properties` (the native image's `WORKDIR` is `/work/`).
+  Quarkus loads `$PWD/config/application.properties` at runtime by itself, at ordinal 260: above the jar's `application.properties` (250),
+  below environment variables (300). `application.properties` and the Java code are unchanged, and the public values passed as
+  `--set-env-vars` still win. No task reads an individual secret any more.
+- **The mechanism is jZen's, consumed and not reimplemented.** `zen:secrets:bundle|set|check|get` over `scripts/zen-secrets.py`. The `zen:` include
+  sets `ZEN_SECRETS_NAME: PRUDENT_SECRETS`, so `task zen:secrets:set` writes the secret `deploy:cloudrun` mounts. Two things in jZen's defaults are
+  not Prudent's: its required-key list holds `SUPABASE_KEY` (a plain variable here, ADR-085) and omits `SUPABASE_SECRET_KEY`, and it makes
+  `APP_DB_*` optional (Prudent's runtime login needs them on every deploy). So **`scripts/secret_bundle.sh`** is a wrapper of a few lines that calls the
+  script with Prudent's own `--require` list, and offers `check` and `get KEY`. It parses nothing. `zen:secrets:check` is deliberately not the preflight.
+- **The deploy reads the bundle before it does anything.** `deploy:cloudrun`'s first step after its variable check is `secret_bundle.sh check`, which fails
+  naming every missing or empty key and never printing a value. A per-key `--set-secrets` used to refuse a missing secret; a missing key in a file
+  would boot with the value empty where `application.properties` has a default (`${SUPABASE_SECRET_KEY:}`, `${ZEN_JOBS_TRIGGER_TOKEN:}`), so admin
+  calls would fail and the jobs endpoint would reject every tick with no warning.
+- **The migration job is given `APP_DB_USERNAME=${DB_USERNAME}` and `APP_DB_PASSWORD=${DB_PASSWORD}`, not empty values.** The job shares the file, which
+  holds the least-privilege role, and `%prod.quarkus.datasource.username` is `${APP_DB_USERNAME:${DB_USERNAME}}`. The issue proposed empty
+  overrides on the assumption that SmallRye treats an empty value as missing; it does when a property is read, **and does not when `${A:default}`
+  is expanded**: an empty `A` wins, the default is never used, and the datasource gets no role at all. `SecretBundleConfigTest` runs Prudent's own
+  `application.properties` through SmallRye and shows both, and takes the job's environment from the Taskfile's own text, so the test cannot drift from the
+  deploy. The references are names of keys in the file, resolved by Quarkus; no credential is written into the job's configuration. Flyway
+  connects as `DB_*` whatever `APP_DB_*` says (`quarkus.flyway.*`), which the test also holds.
+- **The switch is one call, never remove-then-add.** `--set-secrets` replaces the whole list, so one call drops the nine environment bindings and adds the
+  file; the revision between a removal and an addition has no credentials and does not start. The migration job runs first and is the canary for the
+  mount: if it cannot boot on the file, nothing is deployed and the previous revision keeps serving on the old secrets, which are still there.
+- **The runtime login and the scheduler header read from the bundle** with `secret_bundle.sh get`, in place of four `gcloud secrets versions access` calls
+  and one in the runbook.
+- **`verify:deploy` follows the secrets to where they are now.** It used to require `SMTP_USERNAME`, `SMTP_PASSWORD` and `SUPABASE_SECRET_KEY` to be
+  Secret Manager references among the service's variables. It now fails when the service holds any of the nine as a variable (a reference, which keeps
+  billing and, since an environment variable beats the file, decides the value; or a plain value, readable by anyone who can describe the service), and when
+  it does not mount `PRUDENT_SECRETS` and only that.
+- **Rotation destroys.** `zen:secrets:set` adds the new version and then destroys the older ones, because an enabled version keeps billing
+  (jZenDev/jZen#90). A value with a newline, or containing `${` (which Quarkus would expand), is refused by key name.
+- **`JZEN_REF` moves from `d13951e` to `f1ecc9a`** in `ci.yml` and `audit.yml`: the tasks and the script do not exist at the old pin, and the new tests run
+  them. The other three commits of that range are jZen's mobile navigation, a Windows host name and a Flutter test-row fix.
+- **Moving an existing deployment is one deploy, then a verification, then a deletion by hand.** `deploy:cloudrun`'s summary, step 2, has the commands:
+  build the bundle with `task zen:secrets:bundle FROM="…nine names…"` (its default list would ask for `SUPABASE_KEY`), `secret_bundle.sh check`, deploy,
+  `verify:deploy`, and only then `gcloud secrets delete` the nine. A source secret whose value ends in a newline is refused by `bundle` and recreated with `printf '%s'`.
+
+### What this supersedes, and why
+
+- **"`--set-secrets` below fails the deploy if any is missing, which is the point"** (`deploy:cloudrun` summary, step 2) → **replaced** by the preflight. *Why:*
+  a file cannot refuse a missing key; the check is stricter (it names every key, and an empty one counts as missing) and runs before the build and the push, not after.
+- **"Runs on the DDL credentials, so APP_DB_* is deliberately absent from its secret list"** (`deploy:cloudrun`, the migration job) → **changed.** *Why:* the job can
+  no longer lack the keys, since it shares the file; it is made to resolve them to `DB_*`.
+- **"`verify:deploy` ... SMTP_USERNAME, SMTP_PASSWORD and SUPABASE_SECRET_KEY are Secret Manager references"** → **reversed.** *Why:* there are no secret references now,
+  and one would be the regression.
+
+### Consequence
+
+- Proven by tests that touch no cloud: `SecretBundleConfigTest` (8 cases, SmallRye over Prudent's `application.properties`); `scripts/test_secret_bundle.py` (the helper
+  over jZen's real `zen-secrets.py` and a stub `gcloud`; and `task deploy:cloudrun` itself, which fails before any build, push or `gcloud run` call on a bundle with
+  any one of the nine removed, naming it, and prints no value); `scripts/test_public_config.py` (one mounted file and no binding, one `--set-secrets` call each, the job's
+  references, the name written the same everywhere, the check before everything else); `scripts/test_deploy_origin_tasks.py` (`verify:deploy`'s new checks).
+  The preflight test gives the deploy a complete public configuration and asserts that its next gcloud call (`gcloud auth`) never ran, so a swallowed check cannot
+  hide behind a later failure; it has a positive control, and a test holds the nine names the same in every place they are written. Each of these was broken once to
+  see its test fail: the preflight removed; the preflight made `check || true` (the behavioural tests fail on their own, without the text test that also names it); and the
+  job's references made empty.
+- **Not proven, and waiting for a real deploy:** that Cloud Run mounts a secret at a *file* path as `/work/config` with the item `application.properties` and Quarkus reads
+  it there in the native image; that `gcloud run jobs deploy` and `deploy` accept `--set-secrets` replacing nine env-var bindings with a volume in one call, and a
+  `${DB_USERNAME}` literal in `--set-env-vars`; that `verify:deploy`'s `--flatten='spec.template.spec.volumes[]'` read returns the secret name on a real service; that
+  the job really connects as the DDL role (the test proves the configuration resolves to it, not that a container did); the admin call, the jobs tick and `/q/health/ready`
+  after the switch; and the issue's acceptance criteria that name `gcloud secrets list` (exactly one secret with one enabled version) and the invoice (about eight fewer
+  version-months), which need the deletion and the month.
+- `task test:deploy-origin` and the server's `SecretBundleConfigTest` passed here, on macOS. The full `test:server` suite and `test:native` were not run.
+
+---
+
 ## ADR-152 — Planned transactions have screens in the shared package: a list, a detail with its occurrences, and one form for the schedule and its reminder
 
 **Date:** 2026-12-04. **Status:** accepted. **Answers:** jlogicsoftware/prudent#326. **Builds on:** ADR-037, ADR-039, ADR-054, ADR-057, ADR-061, ADR-147.

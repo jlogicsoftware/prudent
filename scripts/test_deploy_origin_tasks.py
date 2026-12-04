@@ -43,6 +43,9 @@ case "$1 $2" in
   "run services")
     [ -z "${STUB_FAIL_RUN:-}" ] || { echo "stub: run describe failed" >&2; exit 1; }
     case "$*" in
+      # The names of the secrets the service MOUNTS, one per line. Unset means the one right
+      # answer, so only the cases about the mount have to say anything; set but empty means none.
+      *--flatten=spec.template.spec.volumes*) printf '%s\n' "${STUB_SERVICE_VOLUMES-PRUDENT_SECRETS}" ;;
       *--flatten*) printf '%s\n' "${STUB_SERVICE_ENV:-}" ;;  # the NAME,VALUE lines of the env
       *) echo "${STUB_STATUS_URL:-}" ;;
     esac ;;
@@ -53,18 +56,21 @@ esac
 
 PUBLIC = ("SUPABASE_URL", "SUPABASE_KEY", "SITE_URL", "CORS_ORIGINS", "AUTH_REDIRECT_URI", "AUTH_REDIRECT_URIS",
           "SMTP_HOST", "SMTP_PORT", "SMTP_FROM")
-MAIL_SECRETS = ("SMTP_USERNAME", "SMTP_PASSWORD")
-ADMIN_KEY = "SUPABASE_SECRET_KEY"
+# The nine secrets, which live in ONE mounted file and so must be NO variable of the service at all
+# (ADR-154): not a reference to a Secret Manager secret, and not a literal.
+SECRET_KEYS = ("DB_URL", "DB_USERNAME", "DB_PASSWORD", "APP_DB_USERNAME", "APP_DB_PASSWORD",
+               "ZEN_JOBS_TRIGGER_TOKEN", "SMTP_USERNAME", "SMTP_PASSWORD", "SUPABASE_SECRET_KEY")
 
 
-def service_env(site_url, secret=(), absent=(), plain=(), missing_secret=()):
+def service_env(site_url, secret=(), absent=(), plain=(), bound=()):
     """What `gcloud run services describe --flatten=...env[] --format=csv` prints for the service.
 
     One `NAME,VALUE,SECRET` line each. A variable that is a Secret Manager reference has no value
     of its own and names its secret in the third field (`NAME,,SECRET`); a plain one has a value and
-    an empty third field. One in `absent` is not there at all; one in `plain` is a secret held
-    as a literal (the wrong way round), and one in `missing_secret` is not bound. The secrets checked
-    are the relay's login and the secret key (ADR-075)."""
+    an empty third field. One in `absent` is not there at all; one in `secret` is a PUBLIC value
+    bound as a reference (the wrong way round). One in `bound` is a SECRET key still bound as an
+    environment variable, as an older deploy left it, and one in `plain` is a secret key held as a
+    literal. A right service has neither: its secrets are the file it mounts."""
     values = {
         "SUPABASE_URL": "https://ref.supabase.co",
         "SUPABASE_KEY": "sb_publishable_testkey123",
@@ -81,10 +87,11 @@ def service_env(site_url, secret=(), absent=(), plain=(), missing_secret=()):
         if name in absent:
             continue
         lines.append(name + (",," + name if name in secret else "," + values[name] + ","))
-    for name in MAIL_SECRETS + (ADMIN_KEY,):
-        if name in missing_secret:
-            continue
-        lines.append(name + ("," + "literal-value," if name in plain else ",," + name))
+    for name in SECRET_KEYS:
+        if name in bound:
+            lines.append(name + ",," + name)
+        elif name in plain:
+            lines.append(name + ",literal-value,")
     return "\n".join(lines)
 
 
@@ -274,8 +281,8 @@ class VerifyDeployOrigin(TaskCase):
 
 
 class PublicConfigOnTheService(TaskCase):
-    """verify:deploy asserts the public values of the RUNNING service are plain values and the mail
-    relay's login is bound as secrets."""
+    """verify:deploy asserts the public values of the RUNNING service are plain values and that its
+    secrets are one mounted file and no variable (ADR-154)."""
 
     SERVICE = dict(GCP_PROJECT="p", GCP_REGION="r", SERVICE_NAME="svc")
 
@@ -304,42 +311,52 @@ class PublicConfigOnTheService(TaskCase):
                 self.assertNotEqual(rc, 0, out)
                 self.assertIn("FAIL  SUPABASE_KEY is not a publishable key", out)
 
-    def test_the_relay_login_is_checked_as_secret_references(self):
+    def test_a_service_whose_secrets_are_the_mounted_file_alone_passes(self):
         with Server(Prudent) as s:
             rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin))
         self.assertEqual(rc, 0, out)
-        for name in MAIL_SECRETS:
-            self.assertIn(f"ok    {name} is a Secret Manager reference", out)
+        self.assertIn("ok    no environment variable of the service is a Secret Manager reference", out)
+        self.assertIn("ok    the service mounts PRUDENT_SECRETS, and only that", out)
 
-    def test_a_relay_login_that_is_not_bound_fails_by_name(self):
-        # Without it the service cannot send a dormancy warning, and no dormant account is erased.
-        for name in MAIL_SECRETS:
+    def test_a_secret_still_bound_as_an_environment_variable_fails_by_name(self):
+        # What an older deploy left, or a hand edit: it keeps billing a version, and an environment
+        # variable beats the file, so it also decides the value the service runs on.
+        for name in SECRET_KEYS:
             with self.subTest(name=name), Server(Prudent) as s:
-                rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin, missing_secret=(name,)))
+                rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin, bound=(name,)))
                 self.assertNotEqual(rc, 0, out)
-                self.assertIn(f"FAIL  {name} is absent or a plain value", out)
+                self.assertRegex(out, rf"FAIL  still bound as Secret Manager environment variables: .*\b{name}\b")
 
-    def test_a_relay_login_held_as_a_plain_value_fails_by_name(self):
-        for name in MAIL_SECRETS:
+    def test_several_bound_secrets_are_all_named(self):
+        with Server(Prudent) as s:
+            rc, out = self.run_verify(
+                s.origin, STUB_SERVICE_ENV=service_env(s.origin, bound=("DB_PASSWORD", "SMTP_PASSWORD")))
+        self.assertNotEqual(rc, 0, out)
+        self.assertRegex(out, r"FAIL  still bound .*DB_PASSWORD .*SMTP_PASSWORD")
+
+    def test_a_secret_held_as_a_plain_variable_fails_by_name(self):
+        # Readable by anyone who can describe the service, and it overrides the file.
+        for name in SECRET_KEYS:
             with self.subTest(name=name), Server(Prudent) as s:
                 rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin, plain=(name,)))
                 self.assertNotEqual(rc, 0, out)
-                self.assertIn(f"FAIL  {name} is absent or a plain value", out)
+                self.assertIn(f"FAIL  {name} is a plain environment variable of the service", out)
 
-    def test_the_secret_key_is_checked_as_a_secret_reference(self):
+    def test_a_service_that_mounts_no_secret_fails(self):
+        # No credentials, so it cannot start; the last good revision keeps serving, which is why a
+        # deploy that did this would otherwise look fine.
         with Server(Prudent) as s:
-            rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin))
-        self.assertEqual(rc, 0, out)
-        self.assertIn(f"ok    {ADMIN_KEY} is a Secret Manager reference", out)
+            rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin), STUB_SERVICE_VOLUMES="")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("FAIL  the service mounts no secret", out)
 
-    def test_a_secret_key_that_is_unbound_or_plain_fails(self):
-        # Unbound, erasure cannot delete the sign-in record; plain, the key is readable by anyone
-        # who can describe the service.
-        for kw in (dict(missing_secret=(ADMIN_KEY,)), dict(plain=(ADMIN_KEY,))):
-            with self.subTest(**kw), Server(Prudent) as s:
-                rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin, **kw))
+    def test_a_service_that_mounts_another_secret_or_more_than_one_fails(self):
+        for volumes in ("ZEN_SECRETS", "PRUDENT_SECRETS\nZEN_SECRETS"):
+            with self.subTest(volumes=volumes), Server(Prudent) as s:
+                rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin),
+                                          STUB_SERVICE_VOLUMES=volumes)
                 self.assertNotEqual(rc, 0, out)
-                self.assertIn(f"FAIL  {ADMIN_KEY} is absent or a plain value", out)
+                self.assertIn("not exactly PRUDENT_SECRETS", out)
 
     def test_a_value_that_is_absent_fails(self):
         with Server(Prudent) as s:
