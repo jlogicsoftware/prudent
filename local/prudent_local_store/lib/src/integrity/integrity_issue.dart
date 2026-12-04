@@ -72,6 +72,17 @@ abstract final class IntegrityRefusals {
     internalData: {'code': issueGone},
   );
 
+  /// The account or category the person chose for a repair is no longer one a record or plan can be
+  /// moved to: another device deleted it, archived it or made it inactive, or its direction no
+  /// longer takes the amount. Nothing was changed.
+  static const String targetGone = 'integrity.target_gone';
+
+  /// The error that carries [targetGone].
+  static const ZenError targetGoneError = ZenConflictError(
+    'What you chose is gone or can no longer take this, so nothing was changed; look at it again.',
+    internalData: {'code': targetGone},
+  );
+
   /// A repair of a balance found a change to it that two devices disagree about, still waiting for
   /// the person.
   static const String unsettled = 'integrity.unsettled';

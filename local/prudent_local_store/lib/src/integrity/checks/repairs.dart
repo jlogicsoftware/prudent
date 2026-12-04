@@ -9,6 +9,7 @@ import '../../prudent_local_store.dart';
 import '../../write_expect.dart';
 import '../integrity_issue.dart';
 import '../store_snapshot.dart';
+import 'category_kind_check.dart';
 
 /// The actions the store-model checks offer, each one ordinary write through [PrudentLocalStore]'s
 /// rules — so a repair can be refused like any other write, and is then shown, never retried.
@@ -22,6 +23,11 @@ import '../store_snapshot.dart';
 /// edit from the record as it was read when the person acted, a re-creation from "still deleted" —
 /// so a sync arriving in between is never written over (a record another device restored is not
 /// reset to the defaults here).
+///
+/// A repair that points a record or plan at an account or category the person chose also rechecks
+/// the choice in the write's turn ([targetAccount], [targetCategory], ADR-153): the candidates were
+/// built when the prompt opened, and the one picked may have been deleted, archived or deactivated
+/// since — a record moved onto it would be broken again the moment it was written.
 abstract final class Repairs {
   static IntegrityAction deleteRecord(
     PrudentLocalStore store,
@@ -88,6 +94,33 @@ abstract final class Repairs {
     WriteExpect<T> second,
   ) =>
       (current) => first(current) ?? second(current);
+
+  /// The precondition's last part for a repair that moves a record or plan to the account
+  /// [accountId]: the account must still be there (the ledger's own rule, 5.17) and active (the
+  /// offer's: [activeAccounts] lists only those), so the write keeps the choice to what was offered.
+  /// It runs inside the write's turn, after [whileBroken] and the record's own `asRead`, so a
+  /// repair is first "settled elsewhere", then "changed", and only then "the choice is gone". A
+  /// target that cannot be read is refused with its own error rather than guessed at.
+  static ZenError? targetAccount(PrudentLocalStore store, String accountId) =>
+      switch (store.accounts.get(accountId)) {
+        ZenSuccess(:final data) => data.active ? null : IntegrityRefusals.targetGoneError,
+        ZenFailure(error: ZenNotFoundError()) => IntegrityRefusals.targetGoneError,
+        ZenFailure(:final error) => error,
+      };
+
+  /// The same for a repair that files a record or plan under the category [categoryId], whose
+  /// posting is [amountMinor]: the category must still be there, not archived and still accept the
+  /// amount's direction (`CategoryKindCheck.canFile`) — what `Ledger` requires of a record or plan
+  /// filed under a new category (rules 5.19, 5.20, 6.29).
+  static ZenError? targetCategory(PrudentLocalStore store, String categoryId, int amountMinor) =>
+      switch (store.categories.get(categoryId)) {
+        ZenSuccess(:final data) =>
+          !data.archived && CategoryKindCheck.canFile(data.kind, amountMinor)
+              ? null
+              : IntegrityRefusals.targetGoneError,
+        ZenFailure(error: ZenNotFoundError()) => IntegrityRefusals.targetGoneError,
+        ZenFailure(:final error) => error,
+      };
 
   /// Whether the record [id] of [collection] is not there: never written or deleted. A record that
   /// cannot be read is not absent, so a repair that needs it gone is refused rather than guessing.
@@ -207,7 +240,10 @@ abstract final class Repairs {
         store.records.get(record.id),
         (current) => store.putRecord(
           current.deepCopy()..posting = (current.posting.deepCopy()..accountId = accountId),
-          expect: both(whileBroken(stillBroken), WriteExpects.asRead(current)),
+          expect: both(
+            both(whileBroken(stillBroken), WriteExpects.asRead(current)),
+            (_) => targetAccount(store, accountId),
+          ),
         ),
       ),
     );
@@ -229,7 +265,10 @@ abstract final class Repairs {
         store.records.get(record.id),
         (current) => store.putRecord(
           current.deepCopy()..categoryId = categoryId,
-          expect: both(whileBroken(stillBroken), WriteExpects.asRead(current)),
+          expect: both(
+            both(whileBroken(stillBroken), WriteExpects.asRead(current)),
+            (_) => targetCategory(store, categoryId, current.posting.amountMinor.toInt()),
+          ),
         ),
       ),
     );
@@ -250,7 +289,10 @@ abstract final class Repairs {
         store.plans.get(plan.id),
         (current) => store.putPlan(
           current.deepCopy()..posting = (current.posting.deepCopy()..accountId = accountId),
-          expect: both(whileBroken(stillBroken), WriteExpects.asRead(current)),
+          expect: both(
+            both(whileBroken(stillBroken), WriteExpects.asRead(current)),
+            (_) => targetAccount(store, accountId),
+          ),
         ),
       ),
     );
@@ -271,7 +313,10 @@ abstract final class Repairs {
         store.plans.get(plan.id),
         (current) => store.putPlan(
           current.deepCopy()..categoryId = categoryId,
-          expect: both(whileBroken(stillBroken), WriteExpects.asRead(current)),
+          expect: both(
+            both(whileBroken(stillBroken), WriteExpects.asRead(current)),
+            (_) => targetCategory(store, categoryId, current.posting.amountMinor.toInt()),
+          ),
         ),
       ),
     );
