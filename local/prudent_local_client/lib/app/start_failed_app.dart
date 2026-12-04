@@ -31,8 +31,8 @@ class StartFailedApp extends StatelessWidget {
   /// Opens the store again, after the person fixed what was wrong.
   final VoidCallback onRetry;
 
-  /// Erases this device's copy (never automatic), then opens again.
-  final Future<void> Function() onErase;
+  /// Erases this device's copy (never automatic), then opens again. A failure is shown, not hidden.
+  final Future<ZenResult<void>> Function() onErase;
 
   /// Whether this is Linux, where no erase is offered. Defaults to the running platform.
   final bool? isLinux;

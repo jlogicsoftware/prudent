@@ -6,9 +6,9 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:prudent_ui/locale/persisted_locale.dart';
 import 'package:zen_core/zen_core.dart';
-import 'package:zen_store/zen_store.dart';
 import 'package:zen_ui_lock/zen_ui_lock.dart';
 
+import 'app/erase_and_start.dart';
 import 'app/local_composition.dart';
 import 'app/prudent_local_app.dart';
 import 'app/start_failed_app.dart';
@@ -52,20 +52,17 @@ Future<void> _start() async {
           child: StartFailedApp(
             error: error,
             onRetry: _start,
-            onErase: _eraseAndStart,
+            onErase: () => eraseAndStart(
+              directory: _storeDirectory,
+              start: _start,
+            ),
           ),
         ),
       );
   }
 }
 
-/// The person's own step after a store that cannot be opened (ADR-100 T9, T10): this device's copy
-/// is erased, never automatically, and the app opens again, empty, to sync back what the other
-/// devices hold. The key goes with the files, so a new one is made beside an empty directory only.
-Future<void> _eraseAndStart() async {
+Future<Directory> _storeDirectory() async {
   final support = await getApplicationSupportDirectory();
-  await ZenStore.erase(
-    Directory('${support.path}${Platform.pathSeparator}prudent_local'),
-  );
-  await _start();
+  return Directory('${support.path}${Platform.pathSeparator}prudent_local');
 }
