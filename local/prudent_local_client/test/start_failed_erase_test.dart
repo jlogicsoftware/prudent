@@ -10,6 +10,7 @@ import 'package:prudent_local_client/app/erase_and_start.dart';
 import 'package:prudent_local_client/app/start_failed_app.dart';
 import 'package:prudent_local_client/app/start_failed_page.dart';
 import 'package:prudent_local_client/l10n/generated/local_localizations.dart';
+import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 import 'package:zen_core/zen_core.dart';
 
 void main() {
@@ -34,20 +35,23 @@ void main() {
       expect(started, 0);
     });
 
-    test('an Error from the directory is a failed erase too, not an escape', () async {
-      var started = 0;
-      final result = await eraseAndStart(
-        directory: () async => throw StateError('no support directory'),
-        start: () async => started++,
-      );
-      expect(result, isA<ZenFailure<void>>());
-      expect(
-        (result as ZenFailure<void>).error.internalData?['code'],
-        isNot(startAfterEraseFailedCode),
-        reason: 'nothing was erased, and that is what is said',
-      );
-      expect(started, 0);
-    });
+    test(
+      'an Error from the directory is a failed erase too, not an escape',
+      () async {
+        var started = 0;
+        final result = await eraseAndStart(
+          directory: () async => throw StateError('no support directory'),
+          start: () async => started++,
+        );
+        expect(result, isA<ZenFailure<void>>());
+        expect(
+          (result as ZenFailure<void>).error.internalData?['code'],
+          isNot(startAfterEraseFailedCode),
+          reason: 'nothing was erased, and that is what is said',
+        );
+        expect(started, 0);
+      },
+    );
 
     test('a start that throws after the erase is its own failure', () async {
       final root = await Directory.systemTemp.createTemp('start_failed_erase');
@@ -207,16 +211,24 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // No frame between the taps: the button has not been rebuilt, so only the guard can refuse
-    // the second one.
-    await tester.tap(find.text(l.startFailedErase));
-    await tester.tap(find.text(l.startFailedErase), warnIfMissed: false);
+    // Both calls are the callback the button held when it was tapped, with no frame between them:
+    // a tap in the test rebuilds the button first, which would let the disabled button do the
+    // refusing, and a quick real tap lands before that rebuild.
+    final onPressed = tester
+        .widget<ZenButton>(find.widgetWithText(ZenButton, l.startFailedErase))
+        .onPressed!;
+    onPressed();
+    onPressed();
     await tester.pumpAndSettle();
     expect(find.text(l.erase), findsOneWidget);
 
     await tester.tap(find.text(l.cancel));
     await tester.pumpAndSettle();
-    expect(find.text(l.erase), findsNothing, reason: 'one question, one answer');
+    expect(
+      find.text(l.erase),
+      findsNothing,
+      reason: 'one question, one answer',
+    );
   });
 
   testWidgets('a start that replaces the page leaves nothing behind', (
@@ -238,7 +250,8 @@ void main() {
                   directory: () async => _AbsentDirectory(),
                   start: () async {
                     started.value = true;
-                    await Future<void>.delayed(const Duration(milliseconds: 100));
+                    // Answers only after the frame that removed the page, as a real start does.
+                    await WidgetsBinding.instance.endOfFrame;
                   },
                 ),
                 isLinux: false,

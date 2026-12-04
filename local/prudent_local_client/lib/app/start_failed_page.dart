@@ -70,7 +70,7 @@ class _StartFailedPageState extends State<StartFailedPage> {
         );
       }
     } finally {
-      if (true) {
+      if (mounted) {
         setState(() {
           _busy = false;
           _erasing = false;
