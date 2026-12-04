@@ -19,6 +19,7 @@ import signal
 import socket
 import subprocess
 import tempfile
+import textwrap
 import time
 import unittest
 from pathlib import Path
@@ -28,14 +29,19 @@ SCRIPT = ROOT / "scripts" / "native_smoke.sh"
 
 # Behaviour is chosen by environment variables, so one stand-in serves every case:
 #   DOCKER_REFUSE   removals whose argument contains this are refused ("is already in progress")
+#   DOCKER_SAY      what a refused removal says instead of "is already in progress"
+#   DOCKER_HANG     removals whose argument contains this never answer
 #   DOCKER_ABSENT   removals whose argument contains this answer as an old Docker does for a name
 #                   that is not there: a non-zero status and "No such ..."
 DOCKER = r"""#!/bin/sh
 echo "$*" >> "$DOCKER_LOG"
 case "$*" in
   *rm*|*rmi*)
+    if [ -n "${DOCKER_HANG:-}" ] && printf '%s' "$*" | grep -q -- "$DOCKER_HANG"; then
+      exec sleep 30
+    fi
     if [ -n "${DOCKER_REFUSE:-}" ] && printf '%s' "$*" | grep -q -- "$DOCKER_REFUSE"; then
-      echo "Error response from daemon: removal of $* is already in progress" >&2
+      echo "${DOCKER_SAY:-Error response from daemon: removal of $* is already in progress}" >&2
       exit 1
     fi
     if [ -n "${DOCKER_ABSENT:-}" ] && printf '%s' "$*" | grep -q -- "$DOCKER_ABSENT"; then
@@ -133,8 +139,7 @@ class Isolation(Case):
         port = free_port()
         for _ in range(2):
             rc, out = self.run_script("run", str(port), "--", *self.dump_env())
-            self.assertEqual(rc, 0, out)
-            time.sleep(1.1)  # the run id carries the second as well as the process id
+            self.assertEqual(rc, 0, out)  # the run id carries the process id, which differs
         first, second = self.names()
         for key in ("SMOKE_RUN", "SMOKE_NET", "SMOKE_DB", "SMOKE_MIGRATE", "SMOKE_APP", "SMOKE_IMG"):
             self.assertNotEqual(first[key], second[key], key)
@@ -234,15 +239,50 @@ class Cleanup(Case):
         self.assertNotIn("could not remove", out)
         self.assertEqual(len(self.calls()), 5)
 
+    def test_a_removal_is_recognised_as_nothing_to_remove_only_by_dockers_wording_and_the_runs_name(self):
+        # `context "x" not found` is a failure that merely contains the words; so is a "No such"
+        # about another run's container.
+        for said in ('context "default" not found', "Error: No such container: prudent-smoke-other-db"):
+            with self.subTest(said=said):
+                rc, out = self.run_with(self.dump_env(), DOCKER_REFUSE="rm -f", DOCKER_SAY=said)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("could not remove container", out)
+                self.assertIn(said, out)
+
+    def test_a_removal_docker_never_answers_is_killed_reported_and_fails_the_run(self):
+        started = time.time()
+        rc, out = self.run_with(self.dump_env(), DOCKER_HANG="rm -f", SMOKE_CLEANUP_SECONDS="1")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no answer from docker within 1s", out)
+        self.assertIn("CLEANUP INCOMPLETE", out)
+        self.assertEqual(len(self.calls()), 5, out)  # the steps after the hung ones were still tried
+        self.assertLess(time.time() - started, 25, out)  # three hung removals of 1s, not 3 x 30s
+
+    def test_the_cleanup_limit_must_be_a_number(self):
+        rc, out = self.run_with(["true"], SMOKE_CLEANUP_SECONDS="soon")
+        self.assertEqual(rc, 64, out)
+
     def test_an_interrupted_run_is_cleaned_up(self):
-        proc = subprocess.Popen(["bash", str(SCRIPT), "run", str(free_port()), "--", "sleep", "30"],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                env=self.environment(), start_new_session=True)
-        time.sleep(2)  # long enough for the script to have set its traps and started COMMAND
-        os.killpg(proc.pid, signal.SIGINT)
-        out, _ = proc.communicate(timeout=30)
-        self.assertEqual(proc.returncode, 130, out)
-        self.assertEqual(len(self.calls()), 5, out)
+        # Signals go to the whole process group, as a terminal's Ctrl-C does: bash runs its trap only
+        # once the command it is waiting for has ended.
+        for sig, status in ((signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 129)):
+            with self.subTest(signal=sig.name):
+                self.log.write_text("")
+                ready = self.dir / f"ready-{sig.name}"
+                # COMMAND is only started once the script's traps are set, so its marker is the cue.
+                proc = subprocess.Popen(
+                    ["bash", str(SCRIPT), "run", str(free_port()), "--",
+                     "sh", "-c", f"touch {ready}; exec sleep 30"],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                    env=self.environment(), start_new_session=True)
+                deadline = time.time() + 30
+                while not ready.exists() and time.time() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(ready.exists(), "COMMAND never started")
+                os.killpg(proc.pid, sig)
+                out, _ = proc.communicate(timeout=30)
+                self.assertEqual(proc.returncode, status, out)
+                self.assertEqual(len(self.calls()), 5, out)
 
 
 class Tasks(Case):
@@ -256,6 +296,7 @@ class Tasks(Case):
         taskfile = (ROOT / "Taskfile.yml").read_text().replace("../jZen/", f"{jzen_dir()}/")
         (self.tree / "Taskfile.yml").write_text(taskfile)
         shutil.copy(SCRIPT, self.tree / "scripts")
+        shutil.copy(ROOT / "scripts" / "ensure_runtime_login.sh", self.tree / "scripts")  # the body runs it
 
     def task(self, name, **env):
         done = subprocess.run(["task", "-t", str(self.tree / "Taskfile.yml"), "-d", str(self.tree), name],
@@ -284,6 +325,85 @@ class Tasks(Case):
         self.assertNotEqual(rc, 0, out)
         self.assertEqual(len(self.calls()), 1, out)
         self.assertRegex(self.calls()[0], r"^build .* -t img:r1 ")
+
+
+    def test_everything_the_smoke_body_creates_is_removed_by_the_cleanup(self):
+        # The whole body runs, through the script, against stand-ins that answer as a healthy run
+        # would. What matters is the set of names it created against the set the cleanup removed: a
+        # new `docker run --name x`, or a renamed container, that the script does not know of would
+        # be left behind by every run.
+        state = self.dir / "docker-state"
+        state.mkdir()
+        executable(self.bin / "docker", textwrap.dedent(f"""\
+            #!/bin/sh
+            echo "$*" >> "$DOCKER_LOG"
+            state='{state}'
+            touch "$state/created"
+            case "$1" in
+              build) ;;
+              network) case "$2" in create) echo "$3" >> "$state/created" ;; esac ;;
+              rmi) ;;
+              rm) grep -vx -- "$3" "$state/created" > "$state/created.new"; mv "$state/created.new" "$state/created" ;;
+              container) grep -qx -- "$3" "$state/created" || exit 1 ;;
+              logs) case "$2" in *-migrate) echo "Successfully applied 1 migration" ;; esac ;;
+              exec) case "$*" in *"select language"*) echo pl ;; esac ;;
+              run)
+                name=$(printf '%s\\n' "$@" | grep -A1 -x -- --name | tail -1)
+                [ -n "$name" ] && echo "$name" >> "$state/created"
+                case "$name" in
+                  *-migrate)  # exit 0, then 2 (the schema gate refuses), then 0 (the override)
+                    n=$(cat "$state/migrations" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$state/migrations"
+                    [ "$n" -eq 2 ] && exit 2 ;;
+                esac ;;
+            esac
+            exit 0
+            """))
+        executable(self.bin / "supabase", textwrap.dedent("""\
+            #!/bin/sh
+            if [ "$*" = "status -o env" ]; then
+              printf 'API_URL="http://127.0.0.1:1"\\nPUBLISHABLE_KEY="p"\\nSECRET_KEY="s"\\n'
+            fi
+            """))
+        executable(self.bin / "curl", textwrap.dedent("""\
+            #!/bin/sh
+            case "$*" in *-w*) printf 200 ;; esac
+            exit 0
+            """))
+        # The endpoint checks need a live server; everything else is the real go-task.
+        real_task = shutil.which("task")
+        executable(self.bin / "task", textwrap.dedent(f"""\
+            #!/bin/sh
+            [ "$1" = verify:endpoints ] && exit 0
+            exec '{real_task}' "$@"
+            """))
+        port = free_port()
+        rc, out = self.run_script(
+            "run", str(port), "--", "task", "-t", str(self.tree / "Taskfile.yml"), "-d", str(self.tree),
+            "test:native:smoke", env=self.environment(), timeout=120)
+        self.assertEqual(rc, 0, out)
+        run = re.search(r"native_smoke: run (\S+) on port", out).group(1)
+        calls = self.calls()
+
+        created = set()
+        for call in calls:
+            for pattern in (r"^run .*?--name (\S+)", r"^network create (\S+)", r"^build .* -t (\S+)"):
+                found = re.search(pattern, call)
+                if found:
+                    created.add(found.group(1))
+        removed = set()
+        for call in calls:
+            found = re.match(r"^(?:rm -f|network rm|rmi) (\S+)$", call)
+            if found:
+                removed.add(found.group(1))
+
+        self.assertEqual(len(created), 5, f"the body is expected to create 3 containers, a network and an image: {created}")
+        for name in created:
+            self.assertIn(run, name, "every name the body creates carries this run's id")
+        self.assertEqual(created - removed, set(), "created and not removed by the cleanup")
+        self.assertEqual(removed - created, set(), "a removal of something this run did not create")
+        self.assertTrue(any(re.search(rf"-p {port}:8085\b", c) for c in calls), calls)
+        # The cleanup comes last.
+        self.assertTrue(all(re.match(r"^(rm -f|network rm|rmi) ", c) for c in calls[-5:]), calls[-5:])
 
 
 class Taskfile(unittest.TestCase):

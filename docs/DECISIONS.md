@@ -42,6 +42,11 @@ own — ADR-001 is the first instance.
   local Supabase stack, which `test:native` starts if needed and never stops.
 - The run's image is removed with it, so a run no longer leaves `prudent-native-smoke:local` behind; Docker's layer cache keeps the
   next build fast.
+- Two runs from one checkout are still not isolated from each other, even on different ports: they share the staged web
+  bundle and `server/target`, which the second run's build can rewrite under the first. Two checkouts or worktrees are.
+- Each removal gets `SMOKE_CLEANUP_SECONDS` (60) and is then killed and reported, so a hung Docker daemon fails the task instead
+  of holding it. "Nothing to remove" is recognised by Docker's own wording together with this run's name in the message, not by
+  the words "not found" alone.
 - A run killed with SIGKILL cannot clean up; what it left carries `prudent-smoke-` and the run id, so `docker ps -a --filter name=prudent-smoke-` finds it.
 - Not run: the real `task test:native` (a native build); the shell body was only syntax-checked and its docker calls exercised
   through the stand-in.

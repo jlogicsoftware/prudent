@@ -24,6 +24,8 @@
 # said, and the task fails. "There was nothing to remove" is the one answer that is not a failure.
 #
 # Exit status: COMMAND's. When COMMAND succeeded and the cleanup did not, the status is 1.
+#
+#   SMOKE_CLEANUP_SECONDS  how long each removal gets before it is killed and reported (default 60)
 
 set -euo pipefail
 
@@ -39,6 +41,9 @@ mode=$1
 port=$2
 shift 2
 case "$port" in '' | *[!0-9]*) say "PORT must be a number, got '$port'"; exit 64 ;; esac
+
+cleanup_seconds=${SMOKE_CLEANUP_SECONDS:-60}
+case "$cleanup_seconds" in '' | *[!0-9]*) say "SMOKE_CLEANUP_SECONDS must be a number, got '$cleanup_seconds'"; exit 64 ;; esac
 
 for tool in lsof docker; do
   command -v "$tool" >/dev/null || { say "'$tool' is required and not on PATH"; exit 1; }
@@ -79,15 +84,49 @@ fi
 [ "$mode" = run ] && [ "$#" -ge 2 ] && [ "$1" = "--" ] || usage
 shift
 
-# Removes one thing. A name that is already gone is the state cleanup wants, and older Docker says
-# so with a non-zero status; any other refusal is a failure.
+# Runs a command, giving it $1 seconds, and writes its output to the file $2. A hung Docker daemon
+# would otherwise hold the cleanup for ever, and the cleanup ignores interrupts so that it cannot be
+# abandoned half-done. Whether the command still runs is asked of bash's job table and not of the
+# PID, which is free for another process once the command has exited. Status 124: it was killed.
+run_bounded() {
+  local limit=$1 into=$2 deadline status=0
+  shift 2
+  deadline=$((SECONDS + limit))
+  "$@" >"$into" 2>&1 &
+  while [ -n "$(jobs -pr)" ]; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      kill -9 "$!" 2>/dev/null || true
+      wait "$!" 2>/dev/null || true
+      return 124
+    fi
+    sleep 0.1
+  done
+  wait "$!" || status=$?
+  return "$status"
+}
+
+# Removes one thing, $2 being its name. A thing that is already gone is the state cleanup wants, and
+# older Docker says so with a non-zero status. That is recognised by Docker's own wording AND this
+# run's name in the message: one that merely contains "not found" (`context "x" not found`), or that
+# names something else, is a failure.
 remove() {
-  local what=$1 out status=0
-  shift
-  out=$("$@" 2>&1) || status=$?
+  local what=$1 name=$2 out status=0 into
+  shift 2
+  into=$(mktemp)
+  run_bounded "$cleanup_seconds" "$into" "$@" || status=$?
+  out=$(cat "$into")
+  rm -f "$into"
   [ "$status" -ne 0 ] || return 0
+  if [ "$status" -eq 124 ]; then
+    say "could not remove $what: no answer from docker within ${cleanup_seconds}s"
+    return 1
+  fi
   case "$out" in
-    *"No such "* | *"not found"*) return 0 ;;
+    *"$name"*)
+      case "$out" in
+        *"No such container"* | *"No such network"* | *"No such image"* | *"No such object"* | *"network $name not found"*)
+          return 0 ;;
+      esac ;;
   esac
   say "could not remove $what (status $status): $out"
   return 1
@@ -97,11 +136,11 @@ cleanup() {
   local failed=0
   # Containers first: a network or an image in use cannot be removed. Every step is attempted
   # whatever the one before it did, so one stuck container does not leave the rest behind.
-  remove "container $SMOKE_APP" docker rm -f "$SMOKE_APP" || failed=1
-  remove "container $SMOKE_MIGRATE" docker rm -f "$SMOKE_MIGRATE" || failed=1
-  remove "container $SMOKE_DB" docker rm -f "$SMOKE_DB" || failed=1
-  remove "network $SMOKE_NET" docker network rm "$SMOKE_NET" || failed=1
-  remove "image $SMOKE_IMG" docker rmi "$SMOKE_IMG" || failed=1
+  remove "container $SMOKE_APP" "$SMOKE_APP" docker rm -f "$SMOKE_APP" || failed=1
+  remove "container $SMOKE_MIGRATE" "$SMOKE_MIGRATE" docker rm -f "$SMOKE_MIGRATE" || failed=1
+  remove "container $SMOKE_DB" "$SMOKE_DB" docker rm -f "$SMOKE_DB" || failed=1
+  remove "network $SMOKE_NET" "$SMOKE_NET" docker network rm "$SMOKE_NET" || failed=1
+  remove "image $SMOKE_IMG" "$SMOKE_IMG" docker rmi "$SMOKE_IMG" || failed=1
   [ "$failed" -eq 0 ] || say "CLEANUP INCOMPLETE: remove what is named above by hand (all carry the run id $SMOKE_RUN)."
   return "$failed"
 }
