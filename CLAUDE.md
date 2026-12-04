@@ -113,7 +113,7 @@ refused for as long as any record, plan, budget or reset points at the category.
 overview (ADR-048, jlogicsoftware/prudent#63) is the "Budgets" tab: navigate months, one currency at a
 time, and see plan, carry-over, spent, remaining and percentage per category and in total, with distinct
 overspent and empty states. Nothing yet audits budget edits. The Budgets tab sets, changes and removes a budget and resets
-and restores a carry-over (ADR-150, jlogicsoftware/prudent#325): an add action in the page bar and a menu on each category's card, forms in
+and restores a carry-over (ADR-151, jlogicsoftware/prudent#325): an add action in the page bar and a menu on each category's card, forms in
 `packages/prudent_ui/lib/budget/`, refusals said by `budget…ErrorText` (ADR-147); seen on no device. The record form no longer offers an archived category.
 
 M4 (virtual goal envelopes) has begun: `GoalResource` over `GoalEntity` (ADR-049,
