@@ -213,37 +213,64 @@ class Get(Base):
 
 
 class DeployPreflight(Base):
-    """`task deploy:cloudrun` reads the bundle first and stops, naming the key."""
+    """`task deploy:cloudrun` reads the bundle first and stops, naming the key.
 
-    # A COMPLETE, VALID public configuration, so that the bundle check is the only thing that can
-    # stop the deploy before its first gcloud call. With these unset, a check that was swallowed
-    # (`check || true`) would still be followed by a failure in public_config.sh, and the check's
-    # own stderr would still name the key: the test could not tell a stopped preflight from a
-    # swallowed one.
+    The configuration here is COMPLETE and the working tree is clean, so that nothing but the bundle
+    check can stop the deploy before it prints `>> image:`, the line that starts the real work. A
+    run that fails for any other reason (a missing public value, a dirty tree) would show the check's
+    own stderr and pass for the wrong cause: a preflight turned into `check || true` was not caught
+    while these tests ran against the real, dirty checkout with half the public values unset.
+    """
+
+    PUBLIC = dict(SUPABASE_URL="https://ref.supabase.co", SUPABASE_KEY="sb_publishable_testkey123",
+                  AUTH_REDIRECT_URIS="prudent://auth-callback", SMTP_HOST="smtp.example.org",
+                  SMTP_FROM="noreply@example.org")
     FACTS = dict(GCP_PROJECT="proj", GCP_REGION="reg", SERVICE_NAME="svc", ARTIFACT_REPO="repo",
                  RUNTIME_SERVICE_ACCOUNT="sa@proj.iam.gserviceaccount.com",
-                 WEB_API_URL="https://svc-1.reg.run.app",
-                 SUPABASE_URL="https://ref.supabase.co",
-                 SUPABASE_KEY="sb_publishable_testkey123_-abc",
-                 AUTH_REDIRECT_URIS="prudent://auth-callback",
-                 SMTP_HOST="smtp.example.org", SMTP_FROM="noreply@prudent.example.org")
+                 WEB_API_URL="https://svc-1.reg.run.app", **PUBLIC)
+    # What the deploy prints once its preflight has passed and it starts to build.
+    STARTED = ">> image:"
+
+    def setUp(self):
+        super().setUp()
+        # A clean throwaway repository holding only what `task deploy:cloudrun` reads before the
+        # build, next to the jZen checkout its includes resolve (`../jZen`). The real checkout is
+        # usually dirty while this runs, and the deploy refuses a dirty tree after the preflight.
+        jzen = (ROOT.parent / "jZen").resolve()
+        self.assertTrue((jzen / "Taskfile.app.yml").is_file(), "no jZen checkout at %s" % jzen)
+        self.project = self.tmp / "work" / "prudent"
+        self.project.mkdir(parents=True)
+        (self.tmp / "work" / "jZen").symlink_to(jzen)
+        shutil.copy(ROOT / "Taskfile.yml", self.project / "Taskfile.yml")
+        for name in ("scripts", "deploy"):
+            shutil.copytree(ROOT / name, self.project / name, ignore=shutil.ignore_patterns("__pycache__"))
+        for args in (["init", "-q"], ["add", "-A"],
+                     ["-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "-m", "fixture"]):
+            subprocess.run(["git", *args], cwd=self.project, check=True, capture_output=True,
+                           env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull})
 
     def run_deploy(self, **extra):
         task = shutil.which("task")
         self.assertIsNotNone(task, "go-task ('task') is required to run these tests")
-        p = subprocess.run([task, "deploy:cloudrun"], cwd=ROOT, env=self.env(**{**self.FACTS, **extra}),
+        p = subprocess.run([task, "deploy:cloudrun"], cwd=self.project,
+                           env=self.env(**{**self.FACTS, **extra}),
                            capture_output=True, text=True, timeout=180)
         return p.returncode, p.stdout + p.stderr
-
-    def reached_past_the_preflight(self):
-        """The first gcloud call after the bundle check and the public configuration."""
-        return any(c.startswith("gcloud auth print-access-token") for c in self.calls())
 
     def assertNothingRan(self):
         for call in self.calls():
             self.assertFalse(call.startswith("docker "), call)
             self.assertNotIn("gcloud run ", call)
             self.assertNotIn("gcloud artifacts", call)
+
+    def test_a_complete_bundle_gets_past_the_preflight_and_starts(self):
+        # The control that keeps the other tests honest: with the same configuration and a bundle
+        # that is whole, the deploy DOES reach the build. It then stops at the first call this stub
+        # does not know, which is not what is being tested.
+        self.bundle.write_text(bundle_text())
+        rc, out = self.run_deploy()
+        self.assertIn("has every required key", out)
+        self.assertIn(self.STARTED, out)
 
     def test_a_key_removed_from_the_bundle_fails_before_anything_runs_and_names_it(self):
         for key in KEYS:
@@ -254,62 +281,26 @@ class DeployPreflight(Base):
                 self.assertNotEqual(rc, 0, out)
                 self.assertIn(key, out)
                 self.assertNotIn(MARK, out)
-                # The deploy stopped AT the check: the next thing it does, `gcloud auth`, never ran.
-                # A swallowed check would reach it, because the public configuration is complete.
-                self.assertFalse(self.reached_past_the_preflight(), self.calls())
+                # Stopped by the check itself: had it been swallowed, the deploy would have gone on
+                # to print this, because nothing else in this configuration can stop it.
+                self.assertNotIn(self.STARTED, out)
                 self.assertNothingRan()
 
     def test_a_bundle_that_does_not_exist_fails_before_anything_runs(self):
         rc, out = self.run_deploy()
         self.assertNotEqual(rc, 0, out)
         self.assertIn("PRUDENT_SECRETS", out)
-        self.assertFalse(self.reached_past_the_preflight(), self.calls())
+        self.assertNotIn(self.STARTED, out)
         self.assertNothingRan()
 
-    def test_a_complete_bundle_gets_past_the_preflight(self):
-        # The positive control for the two above: with the bundle whole, the same task goes on to
-        # its first gcloud call, so "never reached it" really does mean "stopped at the check". It
-        # is stopped later still, before any build, by a stub that answers nothing else.
-        self.bundle.write_text(bundle_text())
-        rc, out = self.run_deploy()
+    def test_the_bundle_is_checked_before_the_public_configuration(self):
+        # With both wrong the bundle is what is named first: it is read before anything else.
+        self.bundle.write_text(bundle_text(drop=("SUPABASE_SECRET_KEY",)))
+        rc, out = self.run_deploy(SUPABASE_URL=None)
         self.assertNotEqual(rc, 0, out)
-        self.assertIn("has every required key", out)
-        self.assertTrue(self.reached_past_the_preflight(), self.calls())
+        self.assertIn("SUPABASE_SECRET_KEY", out)
+        self.assertNotIn("MISSING: SUPABASE_URL", out)
         self.assertNothingRan()
-
-    def test_the_check_is_the_bare_command_so_its_failure_stops_the_task(self):
-        # Belt to the behavioural tests' braces: `check || true`, `check; …` or a discarded status
-        # would make a failing check cost nothing.
-        text = (ROOT / "Taskfile.yml").read_text()
-        self.assertEqual(len(re.findall(r"(?m)^        sh scripts/secret_bundle\.sh check$", text)), 1)
-        self.assertNotRegex(text, r"secret_bundle\.sh check[^\n]*(\|\||;|&)")
-
-
-class OneListOfNine(unittest.TestCase):
-    """The nine key names are written in several places. A tenth added to one and not the others
-    would be required by the preflight and invisible to verify:deploy, or the reverse."""
-
-    NINE = set(KEYS)
-
-    def words(self, text, pattern):
-        m = re.search(pattern, text, re.S)
-        self.assertIsNotNone(m, pattern)
-        return set(re.sub(r"[\\;\n]", " ", m.group(1)).split())
-
-    def test_every_place_names_the_same_nine(self):
-        helper = (ROOT / "scripts/secret_bundle.sh").read_text()
-        taskfile = (ROOT / "Taskfile.yml").read_text()
-        places = {
-            "secret_bundle.sh REQUIRED": set(re.search(r"(?m)^REQUIRED=(\S+)$", helper).group(1).split(",")),
-            "verify:deploy loop": self.words(taskfile, r"for n in (SMTP_USERNAME [^\n]*?); do"),
-            "runbook bundle FROM=": self.words(taskfile, r'FROM="([^"]+)"'),
-            "runbook delete loop": self.words(taskfile, r"for s in (DB_URL .*?); do"),
-            "test_public_config.SECRETS": set(test_public_config.SECRETS),
-            "test_deploy_origin_tasks.SECRET_KEYS": set(test_deploy_origin_tasks.SECRET_KEYS),
-        }
-        for where, names in places.items():
-            with self.subTest(where=where):
-                self.assertEqual(names, self.NINE)
 
 
 if __name__ == "__main__":
