@@ -831,14 +831,17 @@ final class _View {
     }
   }
 
-  /// The plans an occurrence id is looked for in: the plan list, and a plan that is only the side of
-  /// a conflict, so that its occurrence is refused as unsettled and not reported as missing.
+  /// The plans an occurrence id is looked for in: the plan list, and every value side of a plan in
+  /// conflict, so that its occurrence is refused as unsettled and not reported as missing. The list
+  /// holds a plan in conflict once, with the latest value of each field, so a schedule that lost
+  /// that choice is found only on its side; and a plan that is only the sides of a delete conflict is
+  /// not in the list at all. Every value side is searched, not the first: since jZen ADR-089 one
+  /// device can hold several, each with its own schedule, and an occurrence id of one side's
+  /// schedule is on no other.
   Iterable<Plan> plansToSearch() sync* {
     yield* ledger.plans.values;
     for (final conflict in ledger.planConflicts.values) {
-      if (ledger.plans.containsKey(conflict.id)) continue;
-      final side = conflict.sides.map((s) => s.value).whereType<Plan>().firstOrNull;
-      if (side != null) yield side;
+      yield* conflict.sides.map((s) => s.value).whereType<Plan>();
     }
   }
 
