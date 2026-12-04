@@ -78,6 +78,7 @@
   "startFailedErase": "Wymaż kopię na tym urządzeniu",
   "startFailedEraseConfirm": "Wymazać kopię na tym urządzeniu? Wróci tylko to, co mają Twoje inne urządzenia.",
   "startFailedEraseFailed": "Nie udało się wymazać kopii na tym urządzeniu, więc Prudent Local nie uruchomił się ponownie. Spróbuj jeszcze raz albo zamknij go i otwórz ponownie.",
+  "startFailedStartAfterEraseFailed": "Kopia na tym urządzeniu została wymazana, ale Prudent Local nie mógł uruchomić się ponownie. Zamknij go i otwórz ponownie.",
   "startFailedDetail": "Szczegóły: {detail}",
   "startFailedRetry": "Spróbuj ponownie",
   "issueUnknown": "Coś w Twoich danych wymaga uwagi ({code})",

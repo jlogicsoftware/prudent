@@ -85,6 +85,7 @@
   "startFailedErase": "Erase this device's copy",
   "startFailedEraseConfirm": "Erase this device's copy? Only what your other devices hold comes back.",
   "startFailedEraseFailed": "This device's copy could not be erased, so Prudent Local did not start again. Try again, or close it and open it once more.",
+  "startFailedStartAfterEraseFailed": "This device's copy was erased, but Prudent Local could not start again. Close it and open it once more.",
   "startFailedDetail": "Details: {detail}",
   "@startFailedDetail": {
     "placeholders": {
