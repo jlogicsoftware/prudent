@@ -3,6 +3,7 @@
 #
 #   secret_bundle.sh check       fail, naming every key the bundle lacks, never a value
 #   secret_bundle.sh get KEY     print one value, no trailing newline, and nothing else
+#   secret_bundle.sh keys        print the nine key names, one per line; needs no project and no jZen
 #
 # Needs GCP_PROJECT. JZEN_DIR names the jZen checkout (default: the sibling ../jZen, the one the
 # Taskfile's includes resolve).
@@ -23,10 +24,20 @@
 # to something else (the runtime login, the scheduler header). Do not run it where output is logged.
 set -eu
 
+# THE ONE LIST of the nine keys. `keys` prints it, and `verify:deploy` reads it from there, so no
+# task spells it out again; test_secret_bundle.py compares the tests' own copies, the runbook's
+# `bundle FROM=` and its delete loop against it, and fails when one differs.
+#
 # The one name. The Taskfile passes the same one to jZen's `zen:secrets:*` (the include's
 # ZEN_SECRETS_NAME) and mounts it, and test_secret_bundle.py fails if the three disagree.
 BUNDLE_NAME=PRUDENT_SECRETS
 REQUIRED=DB_URL,DB_USERNAME,DB_PASSWORD,APP_DB_USERNAME,APP_DB_PASSWORD,ZEN_JOBS_TRIGGER_TOKEN,SMTP_USERNAME,SMTP_PASSWORD,SUPABASE_SECRET_KEY
+
+if [ "${1:-}" = keys ]; then
+  # Before the project and jZen checks below: the list is a fact about Prudent, not about a bundle.
+  echo "$REQUIRED" | tr ',' '\n'
+  exit 0
+fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 jzen="${JZEN_DIR:-$root/../jZen}"
@@ -60,6 +71,6 @@ case "${1:-}" in
     exec python3 "$script" get "$2" --project="$GCP_PROJECT" --secret="$BUNDLE_NAME"
     ;;
   *)
-    echo "usage: secret_bundle.sh check | get KEY" >&2
+    echo "usage: secret_bundle.sh check | get KEY | keys" >&2
     exit 1 ;;
 esac

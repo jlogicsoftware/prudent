@@ -615,7 +615,9 @@ tasks:
                                       and that verify:deploy fails when the running service holds
                                       a public value as a secret or for another origin (#166), holds
                                       any of the nine secrets as a variable, or does not mount
-                                      PRUDENT_SECRETS and only that (ADR-154).
+                                      PRUDENT_SECRETS and only that, as /work/config/application.properties,
+                                      and the same for the migration job, whose APP_DB_* must point
+                                      back at DB_* (ADR-154).
         test_public_config.py         scripts/public_config.sh (what it accepts, refuses by name and
                                       derives) and the shape of deploy:cloudrun's gcloud calls: the
                                       nine secrets as ONE mounted file and no binding, in one
@@ -1486,7 +1488,9 @@ tasks:
                 `task deploy:persistent`).
 
              c. Verify before deleting anything: `task verify:deploy` (it fails when the service
-                holds any secret as an env var, or does not mount PRUDENT_SECRETS), the readiness
+                holds any secret as an env var, or does not mount PRUDENT_SECRETS as the file
+                application.properties in /work/config; the same checks run on the migration job,
+                whose APP_DB_* must point back at DB_*), the readiness
                 probe, an admin call that uses SUPABASE_SECRET_KEY (a person's erasure), and that the
                 jobs tick returns 2xx:
 
@@ -1636,6 +1640,10 @@ tasks:
           echo "See 'task deploy:cloudrun --summary' for what each one is and how to create it."
           exit 1
         fi
+        # gcloud is checked first, so that the secrets read below fails for its own reason and not
+        # for a missing or signed-out gcloud.
+        command -v gcloud >/dev/null || { echo "gcloud not found."; exit 1; }
+        gcloud auth print-access-token >/dev/null 2>&1 || { echo "Not authenticated: gcloud auth login"; exit 1; }
         # The nine secrets, read NOW and named if any is missing (ADR-154), before the build, the
         # push or the migration. They are the keys of one file, so a missing one no longer makes
         # --set-secrets refuse: it would boot with the value empty where application.properties
@@ -1647,8 +1655,6 @@ tasks:
         # and not after ten minutes of native build. Sourced, so it also exports the three values
         # derived from WEB_API_URL; the deploy step below sources it again in its own shell.
         . scripts/public_config.sh
-        command -v gcloud >/dev/null || { echo "gcloud not found."; exit 1; }
-        gcloud auth print-access-token >/dev/null 2>&1 || { echo "Not authenticated: gcloud auth login"; exit 1; }
 
         if [ -n "$(git status --porcelain)" ]; then
           echo "WORKING TREE IS DIRTY. The image would be tagged {{.IMAGE_TAG}}, which names a"
@@ -2051,38 +2057,61 @@ tasks:
         # its secret in the third field (`NAME,,SECRET`); a plain one has a value and an empty third
         # field (`NAME,VALUE,`). An empty literal prints as `NAME,,` — neither, and so "not a plain
         # value" and "not a secret reference" both.
+        # What a Cloud Run resource wires, in four reads (ADR-154): its variables as above, the names
+        # of the secrets it MOUNTS as volumes, the file name each volume's secret is given, and where
+        # the container mounts it. $1 is services or jobs, $2 the name and $3 where its pod spec
+        # starts: a service's is spec.template.spec, a job's one level deeper, spec.template.spec.
+        # template.spec. Each answer is returned in WIRE_VARS, WIRE_VOLS, WIRE_VPATH and WIRE_MPATH;
+        # an empty one is a resource with none, and is read as one. Not a subshell, so a failed read
+        # returns non-zero to its caller instead of leaving four empty answers that look like a
+        # resource wired to nothing.
+        read_wiring() {
+          w_spec="$3"
+          WIRE_VARS= WIRE_VOLS= WIRE_VPATH= WIRE_MPATH=
+          WIRE_VARS=$(gcloud run "$1" describe "$2" --region="${GCP_REGION}" --project="${GCP_PROJECT}" \
+                        --flatten="${w_spec}.containers[0].env[]" \
+                        --format="csv[no-heading](${w_spec}.containers[0].env.name,${w_spec}.containers[0].env.value,${w_spec}.containers[0].env.valueFrom.secretKeyRef.name)") || return 1
+          WIRE_VOLS=$(gcloud run "$1" describe "$2" --region="${GCP_REGION}" --project="${GCP_PROJECT}" \
+                        --flatten="${w_spec}.volumes[]" \
+                        --format="csv[no-heading](${w_spec}.volumes.secret.secretName)") || return 1
+          WIRE_VPATH=$(gcloud run "$1" describe "$2" --region="${GCP_REGION}" --project="${GCP_PROJECT}" \
+                        --flatten="${w_spec}.volumes[]" \
+                        --format="csv[no-heading](${w_spec}.volumes.secret.items[0].path)") || return 1
+          WIRE_MPATH=$(gcloud run "$1" describe "$2" --region="${GCP_REGION}" --project="${GCP_PROJECT}" \
+                        --flatten="${w_spec}.containers[0].volumeMounts[]" \
+                        --format="csv[no-heading](${w_spec}.containers[0].volumeMounts.mountPath)") || return 1
+        }
         SVC=unnamed
+        JOBSTATE=unnamed
         if [ -n "${GCP_PROJECT:-}" ] && [ -n "${GCP_REGION:-}" ] && [ -n "${SERVICE_NAME:-}" ]; then
-          if VARS=$(gcloud run services describe "${SERVICE_NAME}" --region="${GCP_REGION}" \
-                      --project="${GCP_PROJECT}" \
-                      --flatten='spec.template.spec.containers[0].env[]' \
-                      --format='csv[no-heading](spec.template.spec.containers[0].env.name,spec.template.spec.containers[0].env.value,spec.template.spec.containers[0].env.valueFrom.secretKeyRef.name)'); then
+          if read_wiring services "${SERVICE_NAME}" spec.template.spec; then
             SVC=read
+            VARS="${WIRE_VARS}" VOLS="${WIRE_VOLS}" VPATH="${WIRE_VPATH}" MPATH="${WIRE_MPATH}"
           else
             SVC=unreadable
           fi
-          # The Secret Manager secrets the running service MOUNTS, one name per line (ADR-154).
-          # Its secrets are one file, not env vars, so what proves they are there is a volume, not
-          # a variable. An empty answer is a service with no volume at all, and is read as one.
-          VOLS=
+          # The migration job the deploy runs first holds the same file and the same promise, so
+          # it is read too (ADR-154). Only when the service was read: a deploy that left the job
+          # wrong is found by the same run that finds the service wrong.
           if [ "${SVC}" = read ]; then
-            if ! VOLS=$(gcloud run services describe "${SERVICE_NAME}" --region="${GCP_REGION}" \
-                          --project="${GCP_PROJECT}" \
-                          --flatten='spec.template.spec.volumes[]' \
-                          --format='csv[no-heading](spec.template.spec.volumes.secret.secretName)'); then
-              SVC=unreadable
+            if read_wiring jobs "${SERVICE_NAME}-migrate" spec.template.spec.template.spec; then
+              JOBSTATE=read
+              JVARS="${WIRE_VARS}" JVOLS="${WIRE_VOLS}" JVPATH="${WIRE_VPATH}" JMPATH="${WIRE_MPATH}"
+            else
+              JOBSTATE=unreadable
             fi
           fi
         fi
         # The plain value of one variable of the running service; empty when it is absent or a
         # secret reference. csv quotes a value that has a comma in it.
-        svc_value() {
-          v=$(printf '%s\n' "${VARS}" | grep "^$1," | head -n 1) || return 0
-          v="${v#"$1",}"
+        env_value() { # variables-text name
+          v=$(printf '%s\n' "$1" | grep "^$2," | head -n 1) || return 0
+          v="${v#"$2",}"
           case "${v}" in ,*) return 0 ;; esac
           v="${v%,}"; v="${v%\"}"; v="${v#\"}"
           printf '%s' "${v}"
         }
+        svc_value() { env_value "${VARS}" "$1"; }
         # The Secret Manager secret one variable of the running service is bound to; empty when it
         # is absent or a plain value.
         svc_secret() {
@@ -2128,6 +2157,43 @@ tasks:
           else printf '  FAIL  %s (expected %s, got %s)\n' "$1" "$2" "$3"; fail=1; fi
         }
         code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+        # What one resource (the service or the migration job) says about its secrets, ADR-154. The
+        # nine are the keys of ONE file it mounts, and none of them is an environment variable of
+        # it. Two ways to get that wrong, and both are silent: a secret still bound as an env var
+        # (an older deploy, or a hand edit) keeps billing a version and takes the place of the
+        # file's value, since an environment variable beats the file; and one held as a plain value
+        # sits in configuration anyone with run.services.get can read. A resource that does not
+        # mount the file, or mounts it somewhere Quarkus does not look, has no credentials: a
+        # service then does not start, but the last good revision keeps serving, which is why the
+        # deploy would otherwise look fine. $6 lists names allowed as plain variables (the job's).
+        report_secrets() { # label vars vols item-path mount-path allowed
+          r_bound=$(printf '%s\n' "$2" | awk -F, 'NF >= 3 && $2 == "" && $3 != "" { print $1 }' | tr '\n' ' ')
+          if [ -z "${r_bound}" ]; then printf '  ok    no environment variable of the %s is a Secret Manager reference\n' "$1"
+          else printf '  FAIL  still bound as Secret Manager environment variables on the %s: %s(they belong in PRUDENT_SECRETS, see docs/persistent-environment.md)\n' "$1" "${r_bound}"; fail=1; fi
+          # The nine names come from the one list (scripts/secret_bundle.sh keys). A standalone
+          # assignment, so a list that cannot be read stops the task instead of an empty loop passing.
+          r_keys=$(sh scripts/secret_bundle.sh keys)
+          for n in ${r_keys}; do
+            case " $6 " in *" ${n} "*) continue ;; esac
+            if [ -n "$(env_value "$2" "$n")" ]; then
+              printf '  FAIL  %s is a plain environment variable of the %s: the credential is readable in its configuration and overrides the file\n' "$n" "$1"; fail=1
+            fi
+          done
+          if [ "$3" = PRUDENT_SECRETS ]; then
+            printf '  ok    the %s mounts PRUDENT_SECRETS, and only that\n' "$1"
+          elif [ -z "$3" ]; then
+            printf '  FAIL  the %s mounts no secret: PRUDENT_SECRETS is missing, so it has no credentials\n' "$1"; fail=1
+          else
+            printf '  FAIL  the %s mounts %s, not exactly PRUDENT_SECRETS\n' "$1" "$(printf '%s' "$3" | tr '\n' ' ')"; fail=1
+          fi
+          # Where Quarkus reads it: $PWD/config/application.properties, and the image's WORKDIR is
+          # /work/. The volume's file name and the container's mount directory together are that path.
+          if [ "$4" = application.properties ] && [ "$5" = /work/config ]; then
+            printf '  ok    the %s mounts it at /work/config/application.properties\n' "$1"
+          else
+            printf '  FAIL  the %s mounts it as file "%s" in directory "%s", not application.properties in /work/config, where Quarkus reads it\n' "$1" "$4" "$5"; fail=1
+          fi
+        }
 
         # The origin the bundle calls, always checked when it is known. When it is not the URL under
         # test (SERVICE_URL names another host) it gets the retrying probe on its own, which is what
@@ -2218,28 +2284,21 @@ tasks:
             sb_publishable_?*) printf '  ok    SUPABASE_KEY is a publishable key\n' ;;
             *) printf '  FAIL  SUPABASE_KEY is not a publishable key (sb_publishable_…)\n'; fail=1 ;;
           esac
-          # The nine secrets are the keys of ONE file the service mounts (ADR-154), and none of them
-          # is an environment variable of the service. Two ways to get that wrong, and both are
-          # silent: a secret still bound as an env var (an older deploy, or a hand edit) keeps
-          # billing a version and takes the place of the file's value, since an environment
-          # variable beats the file; and one held as a plain value sits in configuration anyone with
-          # run.services.get can read. A service that does not mount the file at all has no
-          # credentials and does not start, but the last good revision keeps serving, which is why
-          # the deploy would otherwise look fine.
-          bound=$(printf '%s\n' "${VARS}" | awk -F, 'NF >= 3 && $2 == "" && $3 != "" { print $1 }' | tr '\n' ' ')
-          if [ -z "${bound}" ]; then printf '  ok    no environment variable of the service is a Secret Manager reference\n'
-          else printf '  FAIL  still bound as Secret Manager environment variables: %s(they belong in PRUDENT_SECRETS, see docs/persistent-environment.md)\n' "${bound}"; fail=1; fi
-          for n in SMTP_USERNAME SMTP_PASSWORD SUPABASE_SECRET_KEY DB_URL DB_USERNAME DB_PASSWORD APP_DB_USERNAME APP_DB_PASSWORD ZEN_JOBS_TRIGGER_TOKEN; do
-            if [ -n "$(svc_value "$n")" ]; then
-              printf '  FAIL  %s is a plain environment variable of the service: the credential is readable in its configuration and overrides the file\n' "$n"; fail=1
-            fi
-          done
-          if [ "${VOLS}" = PRUDENT_SECRETS ]; then
-            printf '  ok    the service mounts PRUDENT_SECRETS, and only that\n'
-          elif [ -z "${VOLS}" ]; then
-            printf '  FAIL  the service mounts no secret: PRUDENT_SECRETS is missing, so it has no credentials\n'; fail=1
+          # The service's secrets, and then the job's: see report_secrets above (ADR-154).
+          report_secrets service "${VARS}" "${VOLS}" "${VPATH}" "${MPATH}" ""
+          # The migration job, which must also serve as the DDL role although the file holds the
+          # least-privilege one: its APP_DB_* are the REFERENCES that put it back on DB_*, and
+          # that is the only way two of the nine may be variables of anything. An empty value here
+          # would silently leave its datasource with no role (SecretBundleConfigTest).
+          if [ "${JOBSTATE}" = read ]; then
+            report_secrets "migration job" "${JVARS}" "${JVOLS}" "${JVPATH}" "${JMPATH}" "APP_DB_USERNAME APP_DB_PASSWORD"
+            for pair in 'APP_DB_USERNAME=${DB_USERNAME}' 'APP_DB_PASSWORD=${DB_PASSWORD}'; do
+              n="${pair%%=*}"; want="${pair#*=}"
+              got=$(env_value "${JVARS}" "$n")
+              check "the migration job's ${n} points at the DDL role" "${want}" "${got}"
+            done
           else
-            printf '  FAIL  the service mounts %s, not exactly PRUDENT_SECRETS\n' "$(printf '%s' "${VOLS}" | tr '\n' ' ')"; fail=1
+            printf '  FAIL  could not read the migration job %s-migrate to check its secrets\n' "${SERVICE_NAME}"; fail=1
           fi
         elif [ "${SVC}" = unreadable ]; then
           printf '  FAIL  could not read the configuration of %s to check its public values\n' "${SERVICE_NAME}"

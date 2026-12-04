@@ -446,7 +446,7 @@ at ordinal 260 with no change to `application.properties`; `deploy:cloudrun` rea
 `scripts/zen-secrets.py`) and fails naming any missing key, the runtime login and the scheduler header read their value with `secret_bundle.sh get`, a value is
 changed with `task zen:secrets:set KEY=…` (which destroys the older versions), and the job is given `APP_DB_USERNAME=${DB_USERNAME}` and
 `APP_DB_PASSWORD=${DB_PASSWORD}` so it keeps the DDL role (an EMPTY value would not: SmallRye does not fall back on an empty expansion). `verify:deploy` fails when the
-service holds any of the nine as a variable or does not mount that one secret. **Built and tested against stubs and SmallRye only; the persistent
+service or the migration job holds any of the nine as a variable, or does not mount that one secret as `/work/config/application.properties` (the job's `APP_DB_*` must point back at `DB_*`). **Built and tested against stubs and SmallRye only; the persistent
 environment still holds nine separate secrets and has not been moved** (`docs/persistent-environment.md`, section 3), and no real Cloud Run has mounted the file;
 the six public configuration values (`SUPABASE_URL`, `SUPABASE_KEY`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the
 three mail values (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) are plain environment variables on the service and the migration job

@@ -188,6 +188,90 @@ class Check(Base):
         self.assertIn("f1ecc9a", p.stderr)
 
 
+class KeyList(Base):
+    """The nine keys are written once, by `secret_bundle.sh`, and everything else agrees with it."""
+
+    def keys(self):
+        # No GCP_PROJECT and no jZen: the list is a fact about Prudent, not about a bundle.
+        p = subprocess.run(["sh", str(HELPER), "keys"], cwd=ROOT, env={"PATH": os.environ.get("PATH", "")},
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout.split()
+
+    def taskfile(self):
+        return (ROOT / "Taskfile.yml").read_text()
+
+    def test_the_helper_lists_exactly_the_nine(self):
+        self.assertEqual(sorted(self.keys()), sorted(KEYS))
+
+    def test_the_other_suites_copies_name_the_same_keys(self):
+        self.assertEqual(sorted(test_public_config.SECRETS), sorted(self.keys()))
+        self.assertEqual(sorted(test_deploy_origin_tasks.SECRET_KEYS), sorted(self.keys()))
+
+    def test_the_runbooks_bundle_command_names_the_same_keys(self):
+        m = re.search(r'task zen:secrets:bundle \\\s*\n\s*FROM="([^"]*)"', self.taskfile())
+        self.assertIsNotNone(m, "the runbook's `zen:secrets:bundle FROM=...` is gone or changed shape")
+        self.assertEqual(sorted(m.group(1).split()), sorted(self.keys()))
+
+    def test_the_runbooks_delete_loop_names_the_same_keys(self):
+        m = re.search(r"for s in ((?:[A-Z_]+ *\\?\s*)+); do\s*\n\s*gcloud secrets delete", self.taskfile())
+        self.assertIsNotNone(m, "the runbook's `for s in ...; do gcloud secrets delete` is gone or changed shape")
+        self.assertEqual(sorted(m.group(1).replace("\\", " ").split()), sorted(self.keys()))
+
+    def test_verify_deploy_reads_the_list_and_does_not_spell_it_out(self):
+        text = self.taskfile()
+        body = text[text.index("\n  verify:deploy:"):]
+        self.assertIn("r_keys=$(sh scripts/secret_bundle.sh keys)", body)
+        self.assertNotIn("for n in SMTP_USERNAME", text)
+        self.assertNotRegex(text, r"for n in [A-Z_]*(DB_URL|DB_PASSWORD|SUPABASE_SECRET_KEY)")
+
+    def test_the_check_requires_every_one_of_them(self):
+        for key in self.keys():
+            with self.subTest(key=key):
+                self.bundle.write_text(bundle_text(drop=(key,)))
+                p = self.run_helper("check")
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn(key, p.stderr)
+
+
+class JavaFixture(unittest.TestCase):
+    """SecretBundleConfigTest reads a bundle, and that bundle must be what jZen's script writes.
+
+    A hand-written fixture would prove how Quarkus reads the text its author imagined; this one is
+    `render()`'s own output for the values below, and Java expects exactly these values back.
+    """
+
+    FIXTURE = ROOT / "server" / "src" / "test" / "resources" / "secret-bundle.properties"
+    VALUES = {
+        "DB_URL": "jdbc:postgresql://pooler:5432/postgres",
+        "DB_USERNAME": "postgres.ref",
+        "DB_PASSWORD": "ddl\\pass=word # not a comment",
+        "APP_DB_USERNAME": "zen_runtime.ref",
+        "APP_DB_PASSWORD": " runtime$pass",
+        "ZEN_JOBS_TRIGGER_TOKEN": "tok+en/==",
+        "SMTP_USERNAME": "smtp-user",
+        "SMTP_PASSWORD": "smtp-pass",
+        "SUPABASE_SECRET_KEY": "sb_secret_abc",
+    }
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        script = (ROOT.parent / "jZen" / "scripts" / "zen-secrets.py").resolve()
+        spec = importlib.util.spec_from_file_location("zen_secrets_under_test", script)
+        cls.zen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.zen)
+
+    def test_the_fixture_is_exactly_what_the_script_renders(self):
+        self.assertEqual(self.FIXTURE.read_text(encoding="utf-8"), self.zen.render(self.VALUES))
+
+    def test_the_fixture_reads_back_as_the_values_java_expects(self):
+        self.assertEqual(self.zen.parse(self.FIXTURE.read_text(encoding="utf-8")), self.VALUES)
+
+    def test_it_holds_the_nine_keys(self):
+        self.assertEqual(sorted(self.VALUES), sorted(KEYS))
+
+
 class Get(Base):
     def test_it_prints_the_value_and_nothing_else_with_no_newline(self):
         self.bundle.write_text(bundle_text(values={"DB_URL": "jdbc:postgresql://h:5432/postgres"}))

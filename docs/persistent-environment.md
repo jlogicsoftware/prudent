@@ -103,8 +103,9 @@ say.
    disable the legacy JWT keys in the dashboard, which retires both of them.
 
 `SUPABASE_SECRET_KEY` is a key of the same file the migration job mounts, though the job never uses it (it deletes no sign-in record), and
-`verify:deploy` fails when the service holds it, or any other of the nine, as a variable, whether a plain value or a Secret Manager
-reference, or when it does not mount `PRUDENT_SECRETS` and only that.
+`verify:deploy` fails when the service or the migration job holds it, or any other of the nine, as a variable (the job's `APP_DB_USERNAME` and
+`APP_DB_PASSWORD` excepted, which must be the references `${DB_USERNAME}` and `${DB_PASSWORD}`), whether a plain value or a Secret Manager
+reference, or when it does not mount `PRUDENT_SECRETS` and only that, as `/work/config/application.properties`.
 
 Every rotation below is `printf '%s' "$VALUE" | GCP_PROJECT=PROJECT task zen:secrets:set KEY=NAME` (jZen's task, with `ZEN_SECRETS_NAME` set
 to `PRUDENT_SECRETS` by the `zen:` include), then a deploy: the file is read when an instance starts, so a new value reaches the running

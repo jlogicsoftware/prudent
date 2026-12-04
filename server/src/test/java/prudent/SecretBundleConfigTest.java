@@ -48,22 +48,33 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class SecretBundleConfigTest {
 
-  /** What the bundle holds, written the way jZen's {@code zen-secrets.py} writes it. */
-  private static final String BUNDLE =
-      """
-      DB_URL=jdbc:postgresql://pooler:5432/postgres
-      DB_USERNAME=postgres.ref
-      DB_PASSWORD=ddl\\\\pass=word # not a comment
-      APP_DB_USERNAME=zen_runtime.ref
-      APP_DB_PASSWORD=\\ runtime$pass
-      ZEN_JOBS_TRIGGER_TOKEN=tok+en/==
-      SMTP_USERNAME=smtp-user
-      SMTP_PASSWORD=smtp-pass
-      SUPABASE_SECRET_KEY=sb_secret_abc
-      """;
+  /**
+   * What the bundle holds, as jZen's {@code zen-secrets.py} writes it: {@code
+   * src/test/resources/secret-bundle.properties} is that script's own {@code render} output, and
+   * {@code scripts/test_secret_bundle.py} fails when it stops being so. The awkward values are on
+   * purpose: a backslash, a {@code #} and {@code =} inside a value, a leading space, a {@code $}.
+   */
+  private static final String BUNDLE = read(resolve("src/test/resources/secret-bundle.properties"));
 
-  private static final Path APPLICATION_PROPERTIES = Path.of("src/main/resources/application.properties");
-  private static final Path TASKFILE = Path.of("..", "Taskfile.yml");
+  private static final Path APPLICATION_PROPERTIES = resolve("src/main/resources/application.properties");
+  private static final Path TASKFILE = resolve("../Taskfile.yml");
+
+  /**
+   * A path under this module, from Maven's {@code basedir} rather than the working directory, so the
+   * test does not depend on where the JVM was started. The Taskfile is the module's sibling in the
+   * repository, which is a fact of the layout and not of the invocation.
+   */
+  private static Path resolve(String relative) {
+    return Path.of(System.getProperty("basedir", ".")).resolve(relative).normalize();
+  }
+
+  private static String read(Path file) {
+    try {
+      return Files.readString(file, StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new IllegalStateException(file.toAbsolutePath() + " cannot be read", e);
+    }
+  }
 
   @TempDir Path dir;
 

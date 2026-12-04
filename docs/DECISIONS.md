@@ -55,7 +55,10 @@ November 2026 cost (PLN 9.02 of 10.22). `prudent-jlogicsoftware` held nine, each
 - **`verify:deploy` follows the secrets to where they are now.** It used to require `SMTP_USERNAME`, `SMTP_PASSWORD` and `SUPABASE_SECRET_KEY` to be
   Secret Manager references among the service's variables. It now fails when the service holds any of the nine as a variable (a reference, which keeps
   billing and, since an environment variable beats the file, decides the value; or a plain value, readable by anyone who can describe the service), and when
-  it does not mount `PRUDENT_SECRETS` and only that.
+  it does not mount `PRUDENT_SECRETS` and only that, as the file `application.properties` in `/work/config`, which is where Quarkus reads it (a secret of the right
+  name mounted anywhere else gives the application no credentials, and the last good revision keeps serving). **The migration job is read the same way**, since the
+  acceptance criterion names it: no secret as a variable, the same mount, and its `APP_DB_USERNAME` and `APP_DB_PASSWORD` equal to `${DB_USERNAME}` and
+  `${DB_PASSWORD}` (the only two of the nine that may be variables of anything), so a job left on an empty or literal role fails the run that deployed it.
 - **Rotation destroys.** `zen:secrets:set` adds the new version and then destroys the older ones, because an enabled version keeps billing
   (jZenDev/jZen#90). A value with a newline, or containing `${` (which Quarkus would expand), is refused by key name.
 - **`JZEN_REF` moves from `d13951e` to `f1ecc9a`** in `ci.yml` and `audit.yml`: the tasks and the script do not exist at the old pin, and the new tests run
@@ -85,7 +88,7 @@ November 2026 cost (PLN 9.02 of 10.22). `prudent-jlogicsoftware` held nine, each
   job's references made empty.
 - **Not proven, and waiting for a real deploy:** that Cloud Run mounts a secret at a *file* path as `/work/config` with the item `application.properties` and Quarkus reads
   it there in the native image; that `gcloud run jobs deploy` and `deploy` accept `--set-secrets` replacing nine env-var bindings with a volume in one call, and a
-  `${DB_USERNAME}` literal in `--set-env-vars`; that `verify:deploy`'s `--flatten='spec.template.spec.volumes[]'` read returns the secret name on a real service; that
+  `${DB_USERNAME}` literal in `--set-env-vars`; that `verify:deploy`'s reads (`--flatten` over `spec.template.spec.volumes[]`, its `secret.items[0].path`, the container's `volumeMounts[].mountPath`, and the same one level deeper, `spec.template.spec.template.spec`, for the job) return what its stub says on a real service and job; that
   the job really connects as the DDL role (the test proves the configuration resolves to it, not that a container did); the admin call, the jobs tick and `/q/health/ready`
   after the switch; and the issue's acceptance criteria that name `gcloud secrets list` (exactly one secret with one enabled version) and the invoice (about eight fewer
   version-months), which need the deletion and the month.
