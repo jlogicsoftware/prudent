@@ -12,7 +12,6 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'support/ledger_setup.dart';
 import 'support/local_app_harness.dart';
-import 'support/two_local_devices.dart';
 
 void main() {
   final t = lookupPrudentLocalizations(const Locale('en'));
