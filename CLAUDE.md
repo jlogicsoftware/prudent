@@ -88,9 +88,9 @@ Confirmation (`POST /api/v1/occurrences/{id}/confirm`, ADR-040) is the only thin
 an occurrence, and it does so by creating exactly one actual record that carries `plan_id` and
 `plan_occurrence_id`; deleting that record reopens the occurrence, deleting the plan detaches its
 records. The overview shows planned cash flow (ADR-042) — expected income and spending per currency,
-kept apart from the balances and hideable with a switch — but no client screen lists or edits plans
-or occurrences; the client otherwise has only the repository methods. That completes M2's backlog;
-a plans screen is new scope, not missing work.
+kept apart from the balances and hideable with a switch. Since ADR-150 (jlogicsoftware/prudent#326) `packages/prudent_ui/lib/plan/` holds the plans screens, in both
+apps: a list, a detail with the plan's overdue and upcoming occurrences, and one form for the schedule and the reminder (lead 0, 1, 2, 3 or 7 days),
+reached from Settings and from the overview's planned section; every change goes through `PlanActions`. It has been seen on no device or browser.
 
 M3 (budgets) has begun: `BudgetResource` over `BudgetEntity` (ADR-043) stores at most one positive
 amount per category, month and currency, addressed by that slot at
@@ -181,7 +181,7 @@ M5 (local reminders) has begun: a plan carries a reminder setting (ADR-054, jlog
 schedules or sends a reminder yet. It is off by default (existing plans too), the lead time is one of 0, 1, 2, 3
 or 7 days and anything else is refused (400) rather than rounded, `lead_days` is kept while the reminder is off,
 and `PUT` is a full replacement, so an absent `reminder` resets it. Changing it never touches a plan's
-occurrences. No client screen sets it — the repository methods carry it, as they do the rest of a plan.
+occurrences. The plan form sets it (ADR-150).
 The in-app reminder centre (ADR-055, jlogicsoftware/prudent#68) reads it: `ReminderResource` at `/api/v1/reminders`
 finds, on every read, the still-planned occurrences of a plan whose reminder is on that are within its lead time or
 past their date (in the plan's own calendar day) — nothing about a reminder is stored except that the user has read
@@ -198,8 +198,7 @@ sign-in or launch (so after an app update too) and after a skip, restore or conf
 deleted through `PlanActions`, or a confirming record deleted. An unsupported platform or a refusal (ADR-058,
 jlogicsoftware/prudent#71) is explained by a notice above the reminder centre's list, which still lists everything; a refusal
 is remembered across launches (`shared_preferences`) so the prompt is not repeated. That completes M5's backlog. No notification
-has been seen to fire on a device. With no plan screen
-yet nothing in the UI switches a reminder on.
+has been seen to fire on a device. A plan's form (ADR-150) is what switches a reminder on.
 
 M0's health and error reporting (ADR-072, jlogicsoftware/prudent#49): `GET /api/v1/health/ready` is a readiness probe that runs
 `SELECT 1` and answers 503 (`ZenError`, `unavailable`) when the database is away, beside the liveness `/api/v1/health`, which touches

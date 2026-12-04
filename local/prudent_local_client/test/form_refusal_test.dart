@@ -18,6 +18,8 @@ import 'package:prudent_ui/goal/goal_allocation_error.dart';
 import 'package:prudent_ui/goal/goal_change_error.dart';
 import 'package:prudent_ui/goal/goal_save_error.dart';
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
+import 'package:prudent_ui/plan/plan_delete_error.dart';
+import 'package:prudent_ui/plan/plan_save_error.dart';
 import 'package:prudent_ui/reminder/occurrence_change_error.dart';
 import 'package:prudent_ui/reminder/reminder_change_error.dart';
 import 'package:zen_core/zen_core.dart';
@@ -298,6 +300,52 @@ void main() {
           refusal(await plans.markRead(id, asOf: asOf)),
         ),
         t.reminderEnded,
+      );
+    });
+
+    test('saving or deleting a planned transaction', () async {
+      final books = await openBooks(laptop);
+      final plans = PlanLedger(devices.laptop.prudent);
+      final id = ok(await plans.createPlan(rent(books))).id;
+
+      wire.UpdatePlanRequest replacement({String? account}) {
+        final base = rent(books);
+        return wire.UpdatePlanRequest(
+          title: base.title,
+          amountMinor: base.amountMinor,
+          currency: base.currency,
+          accountId: account ?? base.accountId,
+          categoryId: base.categoryId,
+          recurrence: base.recurrence,
+          reminder: base.reminder,
+        );
+      }
+
+      expect(
+        planSaveErrorText(
+          t,
+          refusal(await plans.replacePlan(id, replacement(account: 'nope'))),
+        ),
+        t.planSaveInvalid,
+      );
+
+      ok(await laptop.archiveCategory(books.category));
+      expect(
+        planSaveErrorText(t, refusal(await plans.createPlan(rent(books)))),
+        t.planSaveCategoryArchived,
+      );
+
+      ok(await plans.deletePlan(id));
+      expect(
+        planSaveErrorText(
+          t,
+          refusal(await plans.replacePlan(id, replacement())),
+        ),
+        t.planGone,
+      );
+      expect(
+        planDeleteErrorText(t, refusal(await plans.deletePlan(id))),
+        t.planGone,
       );
     });
 

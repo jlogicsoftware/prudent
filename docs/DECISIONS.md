@@ -13,6 +13,63 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-150 — Planned transactions have screens in the shared package: a list, a detail with its occurrences, and one form for the schedule and its reminder
+
+**Date:** 2026-12-04. **Status:** accepted. **Answers:** jlogicsoftware/prudent#326. **Builds on:** ADR-037, ADR-039, ADR-054, ADR-057, ADR-061, ADR-147.
+
+### Context
+
+The server, the Local ledger (`PlanLedger`) and `PrudentRepository` could create, edit and delete a plan, and `PlanActions` kept the
+device's notifications in step with each change, but no screen reached any of it. A person could not make a plan in either app, so a
+reminder could never be switched on and no notification could be seen (M5 was unreachable).
+
+### Decision
+
+- **The screens are `packages/prudent_ui/lib/plan/`**, so both apps have them with no code of their own: `PlansScreen` (the list),
+  `PlanDetailScreen` (the plan, its schedule and reminder in words, its overdue and upcoming occurrences, edit and delete) and
+  `PlanForm` (one form for create and edit). An occurrence opens `OccurrenceDetailScreen`, which already confirms, skips and restores.
+- **They are reached from Settings ("Planned transactions", after Categories) and from the overview's planned-cash-flow section.**
+  Settings is always there; the overview link is hidden with the section when the person switches planned cash flow off. A seventh
+  tab was not added: a plan is something set up now and then, not a place visited daily.
+- **Every change goes through `PlanActions`**, which now also reads `plansProvider` and `planOccurrencesProvider` again, and, for a
+  delete, `recordsProvider` (a plan's records stay but lose the link). No screen calls the repository's plan methods.
+- **The form** follows the record form: an expense / income toggle supplies the sign of an amount field that holds a magnitude; the
+  currency is one the chosen account holds; the category list is `selectableCategories`. A repeating plan has an interval (1 to
+  1000) and one end condition chosen from *never*, *on a date* and *after a number of times*, because the wire's `end` is a `oneof`.
+  A one-off plan shows neither and sends neither. The reminder is a switch and a lead time of 0, 1, 2, 3 or 7 days; the lead time is
+  sent while the reminder is off, so switching it off and on keeps the person's choice. An edit sends every field it shows, as the
+  update is a full replacement.
+- **The time zone is explicit and never guessed.** `Recurrence.time_zone` decides which day is today for the plan, so a new plan starts
+  in the device's own IANA zone (`FlutterTimezone`, already a dependency of the notification code; `deviceTimeZoneProvider`) and
+  offers a short list of region ids, the plan's own and the device's first. When the device cannot say, nothing is preselected and
+  saving asks for a choice. The list is a floor: an id the server or Prudent Local refuses is answered as an invalid save.
+- **Failures are sentences, never the error's words (ADR-147).** `planSaveErrorText` and `planDeleteErrorText` pick an `{en, uk, pl}`
+  sentence by `failureCode` and `failureRule`: a 409 with no rule or rule 6.29 is an archived category, any other rule a change made on
+  another device, a record in conflict has its own sentence, and "nothing was done" is said only where that is known. A failed load is
+  `LoadErrorView`.
+
+### What this supersedes, and why
+
+- **"no client screen lists or edits plans or occurrences; the client otherwise has only the repository methods … a plans screen is new
+  scope, not missing work"** (`CLAUDE.md`, current state) → **changed.** *Why:* it is now built; the sentence would send a session
+  looking for work that is done. Occurrences still have no screen of their own beyond a plan's detail and the reminder centre.
+
+### Consequence
+
+Verified: `client/test/plan_views_test.dart` (21 tests, over the real `ServerPrudentRepository` and a mock server, on `macos`, `ios` and
+`android` defines) covers the list, empty and failed states, create, edit, delete, validation, refusals, the occurrence list and
+the three languages; `local/prudent_local_client/test/plans_screen_test.dart` creates and edits a plan through the Local app over the
+real ledger and store; `form_refusal_test.dart` holds the two error functions to the real Local ledger's refusals. `task verify:controls`,
+`verify:boundaries` and `verify:analyze` pass.
+
+**Not verified:** any of it on a device or in a browser; the uk and pl wording by a native speaker (the plural forms are tested, the
+sentences are not reviewed); the notification a plan's reminder schedules (no notification has been seen to fire); the device zone read
+on any real platform (tests override it). Deleting a plan through the Local app's widget harness left that test's teardown waiting on the
+store and is not in the Local suite; the same delete over the ledger alone finishes, and the shared screen's delete is tested over the
+server. A plan's occurrences are listed from a 366-day window of the two existing views (there is no per-plan route), thirty at a time.
+
+---
+
 ## ADR-149 — A repair is refused inside its write once the issue it was offered for has been settled or changed on another device
 
 **Date:** 2026-12-02. **Status:** accepted. **Answers:** jlogicsoftware/prudent#337. **Builds on:** ADR-115, ADR-146, ADR-148.
