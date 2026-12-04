@@ -155,6 +155,7 @@ class RecordsNotifier extends AsyncNotifier<List<Record>> {
     // again, can be due in the reminder centre, and can be a notification to deliver again.
     if (removed != null && removed.planOccurrenceId.isNotEmpty) {
       ref.invalidate(plannedOccurrencesProvider);
+      ref.invalidate(planOccurrencesProvider);
       ref.invalidate(remindersProvider);
       ref.read(reminderScheduleRevisionProvider.notifier).bump();
     }
@@ -274,6 +275,7 @@ class AccountsNotifier extends AsyncNotifier<List<Account>> {
       ref.invalidate(spendByCategoryProvider);
       ref.invalidate(spendByPeriodProvider);
       ref.invalidate(plannedOccurrencesProvider);
+      ref.invalidate(planOccurrencesProvider);
       ref.invalidate(remindersProvider);
       ref.read(reminderScheduleRevisionProvider.notifier).bump();
     }
@@ -474,6 +476,34 @@ final plannedOccurrencesProvider = FutureProvider.autoDispose<List<PlanOccurrenc
   ];
 });
 
+/// Every plan the user has, as the server (or the device's ledger) lists them: the plans screen's
+/// list. Auto-disposed so a return to the screen reads fresh data; [PlanActions] invalidates it.
+final plansProvider = FutureProvider.autoDispose<List<Plan>>((ref) async {
+  final result = await ref.watch(prudentRepositoryProvider).listPlans();
+  return result.fold((response) => response.plans, (error) => throw error);
+});
+
+/// How far ahead a plan's own occurrence list looks. The longest the server accepts is 366 days
+/// (`GET /api/v1/occurrences/upcoming`), and a yearly plan's next occurrence is always inside it.
+const planOccurrencesDays = 366;
+
+/// The occurrences of one plan that are still open or recently resolved: its overdue ones, then
+/// those within [planOccurrencesDays], in the order the server gave them (date, then id). The server
+/// has no per-plan route, so this reads both views and keeps the plan's own; both generate what they
+/// read (ADR-039), so nothing here works out a date.
+final planOccurrencesProvider = FutureProvider.autoDispose.family<List<PlanOccurrence>, String>((
+  ref,
+  planId,
+) async {
+  final repository = ref.watch(prudentRepositoryProvider);
+  final overdue = await repository.listOverdueOccurrences();
+  final upcoming = await repository.listUpcomingOccurrences(days: planOccurrencesDays);
+  return [
+    ...overdue.fold((response) => response.occurrences, (error) => throw error),
+    ...upcoming.fold((response) => response.occurrences, (error) => throw error),
+  ].where((o) => o.planId == planId).toList(growable: false);
+});
+
 // ---------------------------------------------------------------------------------------------
 // Reminders — due and overdue planned occurrences, and whether each has been read (M5,
 // reminders.proto, ADR-055)
@@ -572,6 +602,7 @@ class OccurrenceActions {
   void _refreshPlanned() {
     _ref.invalidate(remindersProvider);
     _ref.invalidate(plannedOccurrencesProvider);
+    _ref.invalidate(planOccurrencesProvider);
     _ref.read(reminderScheduleRevisionProvider.notifier).bump();
   }
 }
@@ -598,12 +629,18 @@ class PlanActions {
     return _changed(result.fold((plan) => plan, (error) => throw error));
   }
 
+  /// Deleting a plan detaches the records its confirmed occurrences wrote (they stay, with no plan
+  /// link), so what lists records is read again too.
   Future<Plan> delete(String id) async {
     final result = await _repository.deletePlan(id);
-    return _changed(result.fold((plan) => plan, (error) => throw error));
+    final deleted = _changed(result.fold((plan) => plan, (error) => throw error));
+    _ref.invalidate(recordsProvider);
+    return deleted;
   }
 
   Plan _changed(Plan plan) {
+    _ref.invalidate(plansProvider);
+    _ref.invalidate(planOccurrencesProvider);
     _ref.invalidate(remindersProvider);
     _ref.invalidate(plannedOccurrencesProvider);
     _ref.read(reminderScheduleRevisionProvider.notifier).bump();
@@ -842,6 +879,8 @@ void invalidateRepositoryReads(void Function(ProviderOrFamily provider) invalida
     spendByCategoryProvider,
     spendByPeriodProvider,
     plannedOccurrencesProvider,
+    plansProvider,
+    planOccurrencesProvider,
     remindersProvider,
     budgetSummaryProvider,
     budgetResetsProvider,
