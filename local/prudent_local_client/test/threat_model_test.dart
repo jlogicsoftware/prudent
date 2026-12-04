@@ -184,7 +184,10 @@ void main() {
         StartFailedApp(
           error: const ZenUnknownError('the files do not decrypt'),
           onRetry: () {},
-          onErase: () async => erased++,
+          onErase: () async {
+            erased++;
+            return const ZenResult.ok(null);
+          },
           isLinux: false,
         ),
       );

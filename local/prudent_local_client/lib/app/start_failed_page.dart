@@ -19,10 +19,11 @@ class StartFailedPage extends StatelessWidget {
   final ZenError error;
   final VoidCallback onRetry;
 
-  /// Erases this device's copy after a question; null when erasing would not help (the store opened,
-  /// only the device's secret storage did not answer), and then nothing that erases is offered.
-  /// Nor is it offered when iOS Data Protection could not be set: the data is not what is wrong.
-  final Future<void> Function()? onErase;
+  /// Erases this device's copy after a question, then opens again; null when erasing would not help
+  /// (the store opened, only the device's secret storage did not answer), and then nothing that
+  /// erases is offered. Nor is it offered when iOS Data Protection could not be set: the data is not
+  /// what is wrong. A failure is said here, in a sentence, and is not treated as done.
+  final Future<ZenResult<void>> Function()? onErase;
   final bool isLinux;
 
   @override
@@ -69,7 +70,12 @@ class StartFailedPage extends StatelessWidget {
                   action: t.erase,
                   cancel: t.cancel,
                 );
-                if (go) await erase();
+                if (!go) return;
+                final erased = await erase();
+                // After a success the app has been started again and this page is gone.
+                if (erased is ZenFailure && context.mounted) {
+                  showZenMessage(context, t.startFailedEraseFailed);
+                }
               },
             ),
           ],
