@@ -13,7 +13,7 @@ own — ADR-001 is the first instance.
 
 ---
 
-## ADR-150 — Planned transactions have screens in the shared package: a list, a detail with its occurrences, and one form for the schedule and its reminder
+## ADR-152 — Planned transactions have screens in the shared package: a list, a detail with its occurrences, and one form for the schedule and its reminder
 
 **Date:** 2026-12-04. **Status:** accepted. **Answers:** jlogicsoftware/prudent#326. **Builds on:** ADR-037, ADR-039, ADR-054, ADR-057, ADR-061, ADR-147.
 
@@ -67,6 +67,97 @@ sentences are not reviewed); the notification a plan's reminder schedules (no no
 on any real platform (tests override it). Deleting a plan through the Local app's widget harness left that test's teardown waiting on the
 store and is not in the Local suite; the same delete over the ledger alone finishes, and the shared screen's delete is tested over the
 server. A plan's occurrences are listed from a 366-day window of the two existing views (there is no per-plan route), thirty at a time, overdue first. On Prudent Local a plan that two devices disagree about has no occurrences in those views, and its detail then says nothing is due without saying why (the repository drops the `Settled` wrapper that names what is left out). The Overview's link to the screen has no test of its own.
+
+---
+
+## ADR-151 — The Budgets tab sets, changes and removes a budget and resets and restores a carry-over, from the card
+
+**Date:** 2026-12-04. **Status:** accepted. **Answers:** jlogicsoftware/prudent#325. **Builds on:** ADR-043, ADR-045, ADR-046, ADR-047, ADR-048, ADR-113, ADR-116, ADR-147.
+
+### Decision
+
+- **A budget is set from the tab, a change from its card.** An add action in the page bar (and in a month's empty state) opens
+  `BudgetForm` for the month and currency the overview is showing, so the slot is never chosen twice. Each category's card has a menu
+  (`BudgetCardMenu`, a `PopupMenuButton`, the carve-out `verify:controls` allows): change the amount, remove the budget, reset the
+  carry-over, take the reset back. Everything is an `showAdaptivePresentation` form or an `AlertDialog`, built from `zen_ui_widgets`
+  (`ZenAmountField` with `minorUnitDigits`, `ZenSelect`, `ZenTextField`, `ZenButton`).
+- **A new budget is offered only categories that can take one.** Active expense categories (`selectableCategories(expense: true)`)
+  without a budget in the slot. A category that already has one is left out because `PUT` replaces the slot, so offering it would
+  overwrite an amount the person never saw; an archived one takes no new budget (ADR-047). The add action waits for the month's
+  summary so that list is known. An archived category's existing budget can still be changed, removed and reset.
+- **A reset is made from the month shown and offered where it can be made.** Carry-over into that month becomes zero (ADR-046). The
+  form says what is discarded (the figure on the card) and that no budget or record changes; the note is optional, at most 500
+  characters. A card whose live reset is of this very month offers taking it back instead of a second reset, which the server and
+  the ledger refuse.
+- **Taking a reset back reads the history.** The summary names only the month of the reset that bounds a figure, so
+  `BudgetRevokeResetForm` reads `budgetResetsProvider` (the category's history in that currency), picks the entry in effect for that
+  month, shows what it discarded and its note, and revokes it by id. If none is in effect any more it says so and offers nothing.
+- **Removing asks first**, and says that no spending changes but later carry-over does.
+- **All four writes go through `BudgetActions`** (`budgetActionsProvider`), which drops what is read from budgets after a success and
+  after a failure: a write moves the carry-over of every later month (ADR-045), and a refusal can mean the figures on screen are older
+  than the store (ADR-147).
+- **A refusal is a sentence chosen by code and rule, never the error's text** (ADR-147): `budgetSaveErrorText`,
+  `budgetRemoveErrorText`, `budgetResetErrorText`, `budgetRevokeErrorText`. The server's 409 on a set is an archived category and on a
+  reset an already-live reset; both carry no rule. Prudent Local's are rule 6.4 (archived), 6.1 (slot changed or gone), 6.9 (already
+  reset), 6.10 (already revoked) and 6.12 (the carry-over leaves out a dispute between devices, or changed while the reset was written),
+  and a record in conflict has no code. The forms stay open on a refusal; a removal says it in a dialog.
+
+### What this supersedes, and why
+
+- **"no client screen sets, edits or deletes a budget or a reset — the repository methods exist, the screens do not
+  (jlogicsoftware/prudent#35)"** (CLAUDE.md, Current state, M3; ADR-046 "Percent / overspent / empty states and any screen") →
+  **reversed.** *Why:* without it a person could not create a budget in either app, which blocked onboarding and dogfooding a budget
+  cycle (jlogicsoftware/prudent#78, #81).
+
+### Consequence
+
+- Held by `client/test/budget_actions_test.dart` (the flows over an in-memory repository, the category choices, the empty and zero
+  amount, the menu's offers, taking back the entry in effect and not a revoked one), `client/test/form_refusals_test.dart` (every
+  server refusal of the four actions, in `en`, `uk` and `pl`, with the error's text planted and never shown),
+  `local/prudent_local_client/test/form_refusal_test.dart` (the real ledger's rules 6.1, 6.4, 6.9, 6.10 and 6.12) and
+  `local/prudent_local_client/test/budget_screens_test.dart` (set, reset and take back through the Local app over a real store).
+- **Not verified:** removing a budget through the Local app (a widget test of it left the test's teardown waiting; the ledger's delete
+  and the client's removal pass on their own), any device, and any Ukrainian or Polish sentence by a native speaker. There is still no
+  screen for the reset history as a list, nor for who changed a budget (ADR-046, "Audit of budget edits").
+---
+
+## ADR-150 — `task test:native` gives each run names of its own, refuses a held port, and fails when its cleanup does
+
+**Date:** 2026-12-04. **Status:** accepted. **Builds on:** ADR-143.
+
+### Decision
+
+- **`scripts/native_smoke.sh`, run by bash, owns what one `test:native` run creates.** Its containers, network and image carry a
+  run id (`prudent-smoke-<epoch>-<pid>-db`, `-migrate`, `-app`, `-net`; `prudent-native-smoke:<epoch>-<pid>`). They reach the
+  smoke steps (`task test:native:smoke`) as `SMOKE_*` variables, and the script removes exactly those when the steps end, however
+  they end. A name that is somehow taken is refused by `docker run --name` / `docker network create`, never shared.
+- **The port is not made unique, because the web bundle has it baked in.** `test:native` reads `ZEN_SMOKE_PORT` (default 18085),
+  puts it in the bundle, and refuses a held port before the native build starts, naming the holder and leaving it running.
+- **A cleanup that fails is said and fails the task.** Every removal is attempted whatever the one before it did; one that is
+  refused is named with Docker's own answer; a failed cleanup never hides the steps' own failing status. A name that is already
+  gone ("No such ...", "not found") is the state a cleanup wants, not a failure. Nothing in the task ends a removal in `|| true`.
+- **`task test:native-smoke`** (CI, `gates`) holds this against a stand-in `docker`, the tasks included; it builds nothing.
+
+### What this supersedes, and why
+
+- **Fixed container, network and image names, and a cleanup that discarded its own errors** → **reversed.**
+  *Why:* two runs from two checkouts or worktrees shared the names, so the second run's first cleanup removed the first run's
+  containers, and a leftover container or network was never reported (jlogicsoftware/prudent#327; the same class as ADR-143).
+
+### Consequence
+
+- Two runs need different ports; the second is refused instead of removing the first one's containers. They still share the
+  local Supabase stack, which `test:native` starts if needed and never stops.
+- The run's image is removed with it, so a run no longer leaves `prudent-native-smoke:local` behind; Docker's layer cache keeps the
+  next build fast.
+- Two runs from one checkout are still not isolated from each other, even on different ports: they share the staged web
+  bundle and `server/target`, which the second run's build can rewrite under the first. Two checkouts or worktrees are.
+- Each removal gets `SMOKE_CLEANUP_SECONDS` (60) and is then killed and reported, so a hung Docker daemon fails the task instead
+  of holding it. "Nothing to remove" is recognised by Docker's own wording together with this run's name in the message, not by
+  the words "not found" alone.
+- A run killed with SIGKILL cannot clean up; what it left carries `prudent-smoke-` and the run id, so `docker ps -a --filter name=prudent-smoke-` finds it.
+- Not run: the real `task test:native` (a native build); the shell body was only syntax-checked and its docker calls exercised
+  through the stand-in.
 
 ---
 

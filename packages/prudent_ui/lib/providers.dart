@@ -705,6 +705,34 @@ final budgetSummaryProvider =
       return result.fold((response) => response, (error) => throw error);
     });
 
+@immutable
+class BudgetResetsParams {
+  const BudgetResetsParams({required this.categoryId, required this.currency});
+
+  final String categoryId;
+  final String currency;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BudgetResetsParams && other.categoryId == categoryId && other.currency == currency;
+
+  @override
+  int get hashCode => Object.hash(categoryId, currency);
+}
+
+/// One category's carry-over resets in one currency, newest first, revoked entries included
+/// (ADR-046). Read only to find the entry a person is about to take back: the summary names the
+/// month of the reset that bounds a figure, never its id.
+final budgetResetsProvider = FutureProvider.autoDispose
+    .family<List<BudgetCarryOverReset>, BudgetResetsParams>((ref, params) async {
+      final repository = ref.watch(prudentRepositoryProvider);
+      final result = await repository.listBudgetCarryOverResets(
+        categoryId: params.categoryId,
+        currency: params.currency,
+      );
+      return result.fold((response) => response.resets, (error) => throw error);
+    });
+
 // ---------------------------------------------------------------------------------------------
 // Goals and their envelopes — money set aside, never a transaction (goals.proto,
 // goal_allocations.proto, ADR-049..ADR-052)
@@ -855,6 +883,7 @@ void invalidateRepositoryReads(void Function(ProviderOrFamily provider) invalida
     planOccurrencesProvider,
     remindersProvider,
     budgetSummaryProvider,
+    budgetResetsProvider,
     goalsProvider,
     goalProgressProvider,
     goalFreeMoneyProvider,

@@ -215,6 +215,12 @@ jobs:
         working-directory: prudent
         run: task test:with-server
 
+      # The long native smoke run used fixed container names and a fixed port, so a second run
+      # removed the first one's containers, and its cleanup hid its own failures (#327).
+      - name: native smoke isolation
+        working-directory: prudent
+        run: task test:native-smoke
+
       - uses: ./prudent/.github/actions/maven-cache
         id: maven-cache
       # THE STEP THE SEAM DIAGRAM ABOVE IS ABOUT. server/pom.xml's parent has an empty

@@ -651,6 +651,22 @@ tasks:
     cmds:
       - python3 -m unittest discover -s scripts -p 'test_with_server.py'
 
+  test:native-smoke:
+    desc: Prove test:native keeps to its own containers, network, image and port, and reports a cleanup that fails
+    summary: |
+      scripts/native_smoke.sh owns what one test:native run creates. This runs it against a stand-in
+      `docker`: each run gets names of its own; the cleanup removes exactly those and tries every
+      step even when one fails; a removal that fails is said and fails the run, without hiding the
+      command's own status; "nothing to remove" is not a failure; a held port is refused, naming
+      its holder, before any build or container, and the holder is left running. It also runs
+      test:native and test:native:smoke through `task`, and fails if the Taskfile names a fixed
+      container, network, image or port again, or hides a removal's failure.
+
+      It needs python3, bash, lsof, go-task and a jZen checkout (JZEN_DIR, else ../jZen); it builds
+      nothing and starts no container.
+    cmds:
+      - python3 -m unittest discover -s scripts -p 'test_native_smoke.py'
+
   test:admin:
     desc: Typecheck the admin panel (also typechecks the @jzen/admin-core scaffold it imports)
     dir: "{{.ADMIN_DIR}}"
@@ -977,31 +993,45 @@ tasks:
       assertions in a way that looks like a bug in the app. This runs the SAME sequence a deploy
       would: the same image with zen.migrate-only=true, to completion, and only then the serving
       container — asserting what each half must be true of.
+    vars:
+      # The host port the serving container publishes, which the web bundle has baked in. One run
+      # per port: a held port is refused (scripts/native_smoke.sh), not shared.
+      SMOKE_PORT:
+        sh: echo "${ZEN_SMOKE_PORT:-18085}"
     cmds:
+      # First, so that a held port is found now and not after the native build.
+      - bash scripts/native_smoke.sh check "{{.SMOKE_PORT}}"
       - task: build:web
-        vars: {WEB_API_URL: "http://localhost:18085"}
+        vars: {WEB_API_URL: "http://localhost:{{.SMOKE_PORT}}"}
       - task: build:web:admin
       - task: build:server:native
+      - bash scripts/native_smoke.sh run "{{.SMOKE_PORT}}" -- task test:native:smoke
+
+  test:native:smoke:
+    desc: "The smoke half of test:native; needs the SMOKE_* names scripts/native_smoke.sh exports, so run test:native"
+    summary: |
+      Not a task to run by hand. test:native runs it through scripts/native_smoke.sh, which picks
+      the container, network and image names and the port for one run, exports them as SMOKE_*, and
+      removes exactly those when this ends, however it ends. Nothing here removes anything of its
+      own except the migration container between its three runs.
+    requires:
+      vars: [SMOKE_RUN, SMOKE_PORT, SMOKE_NET, SMOKE_DB, SMOKE_MIGRATE, SMOKE_APP, SMOKE_IMG]
+    cmds:
       - |
         set -eu
-        IMG=prudent-native-smoke:local
-        NET=prudent-smoke-net
-        cleanup() {
-          docker rm -f prudent-smoke-app prudent-smoke-migrate prudent-smoke-db >/dev/null 2>&1 || true
-          docker network rm "$NET" >/dev/null 2>&1 || true
-        }
-        trap cleanup EXIT
-        cleanup
+        IMG="$SMOKE_IMG"
+        NET="$SMOKE_NET"
+        PORT="$SMOKE_PORT"
 
         docker build --platform=linux/amd64 -q \
           -f {{.SERVER_DIR}}/src/main/docker/Dockerfile.native-micro \
           -t "$IMG" {{.SERVER_DIR}} >/dev/null
         docker network create "$NET" >/dev/null
 
-        docker run -d --name prudent-smoke-db --network "$NET" \
+        docker run -d --name "$SMOKE_DB" --network "$NET" \
           -e POSTGRES_PASSWORD=smoke -e POSTGRES_DB=postgres postgres:18-alpine >/dev/null
         for _ in $(seq 1 30); do
-          docker exec prudent-smoke-db pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1
+          docker exec "$SMOKE_DB" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1
         done
 
         # THE APP'S OWN DATABASE is a disposable container — the migrations and RLS policies
@@ -1020,12 +1050,12 @@ tasks:
         fi
         smoke_env() {
           printf '%s ' \
-            -e DB_URL=jdbc:postgresql://prudent-smoke-db:5432/postgres \
+            -e DB_URL=jdbc:postgresql://${SMOKE_DB}:5432/postgres \
             -e DB_USERNAME=postgres -e DB_PASSWORD=smoke \
             -e SUPABASE_URL="http://host.docker.internal:54331" -e SUPABASE_KEY="${SB_PUBLISHABLE_KEY}" \
-            -e SITE_URL=http://localhost:18085 \
-            -e AUTH_REDIRECT_URI=http://localhost:18085/auth/callback \
-            -e CORS_ORIGINS=http://localhost:18085 \
+            -e SITE_URL=http://localhost:$PORT \
+            -e AUTH_REDIRECT_URI=http://localhost:$PORT/auth/callback \
+            -e CORS_ORIGINS=http://localhost:$PORT \
             -e ZEN_I18N_SUPPORTED=en,uk,pl \
             -e SMTP_HOST=smtp.invalid -e SMTP_FROM=noreply@prudent.invalid \
             -e SMTP_USERNAME=smoke -e SMTP_PASSWORD=smoke
@@ -1035,12 +1065,15 @@ tasks:
         # not given it, as on Cloud Run.
         serving_env() { printf '%s ' -e SUPABASE_SECRET_KEY="${SB_SECRET_KEY}"; }
         migrate_only() {
-          docker rm -f prudent-smoke-migrate >/dev/null 2>&1 || true
-          docker run --name prudent-smoke-migrate --network "$NET" --platform=linux/amd64 \
+          # The container of the run before, if there was one. Its removal is checked, not hidden.
+          if docker container inspect "$SMOKE_MIGRATE" >/dev/null 2>&1; then
+            docker rm -f "$SMOKE_MIGRATE" >/dev/null
+          fi
+          docker run --name "$SMOKE_MIGRATE" --network "$NET" --platform=linux/amd64 \
             $(smoke_env) -e ZEN_MIGRATE_ONLY=true -e QUARKUS_HTTP_HOST_ENABLED=false \
             "$@" "$IMG" >/dev/null 2>&1
         }
-        psql_smoke() { docker exec -i prudent-smoke-db psql -qtAX -U postgres -d postgres -c "$1"; }
+        psql_smoke() { docker exec -i "$SMOKE_DB" psql -qtAX -U postgres -d postgres -c "$1"; }
 
         # ── The deploy's first half: migrate, with the same image, before anything serves. ──
         set +e
@@ -1049,18 +1082,18 @@ tasks:
         set -e
         if [ "$rc" -ne 0 ]; then
           echo "Migrate-only exited $rc against an empty database. Log:"
-          docker logs prudent-smoke-migrate 2>&1 | tail -30
+          docker logs "$SMOKE_MIGRATE" 2>&1 | tail -30
           exit 1
         fi
-        applied=$(docker logs prudent-smoke-migrate 2>&1 | grep -c 'Successfully applied' || true)
+        applied=$(docker logs "$SMOKE_MIGRATE" 2>&1 | grep -c 'Successfully applied' || true)
         if [ "$applied" -lt 1 ]; then
           echo "Migrate-only exited 0 without applying anything to an EMPTY database — the shape"
           echo "of an undiscovered bean (a Jandex index gap), and it would let a deploy ship over"
           echo "a schema that was never created."
-          docker logs prudent-smoke-migrate 2>&1 | tail -30
+          docker logs "$SMOKE_MIGRATE" 2>&1 | tail -30
           exit 1
         fi
-        if docker logs prudent-smoke-migrate 2>&1 | grep -q 'Listening on: http'; then
+        if docker logs "$SMOKE_MIGRATE" 2>&1 | grep -q 'Listening on: http'; then
           echo "The migration job bound an HTTP port. It must not: a job that serves is a job"
           echo "that can be reached, and QUARKUS_HTTP_HOST_ENABLED=false is what stops it."
           exit 1
@@ -1080,7 +1113,7 @@ tasks:
         set -e
         if [ "$rc" -ne 2 ]; then
           echo "The schema gate did NOT refuse a database ahead of the image (exit $rc, want 2)."
-          docker logs prudent-smoke-migrate 2>&1 | tail -30
+          docker logs "$SMOKE_MIGRATE" 2>&1 | tail -30
           exit 1
         fi
         printf '  \033[32mok\033[0m   %-24s %-9s %s\n' migrate-only schema-gate "refused a newer schema with exit 2"
@@ -1090,35 +1123,34 @@ tasks:
         set -e
         if [ "$rc" -ne 0 ]; then
           echo "The deliberate override did not let the rollback through (exit $rc, want 0)."
-          docker logs prudent-smoke-migrate 2>&1 | tail -30
+          docker logs "$SMOKE_MIGRATE" 2>&1 | tail -30
           exit 1
         fi
         printf '  \033[32mok\033[0m   %-24s %-9s %s\n' migrate-only override "ZEN_ALLOW_SCHEMA_ROLLBACK=true proceeds"
         psql_smoke "delete from flyway_schema_history where installed_rank = 9001" >/dev/null
-        docker rm -f prudent-smoke-migrate >/dev/null 2>&1 || true
 
         # ── Between the halves, exactly as deploy:cloudrun does it: the runtime role gets its login,
         # by the same script. The serving container below then connects AS zen_runtime, the way
         # %prod does when APP_DB_USERNAME is set. Without this the smoke served as the DDL role (the
         # fallback when APP_DB_* is absent), so a role that could not log in — the first real
         # deploy's failure, #45 — was invisible to every local gate. ──
-        DB_URL=jdbc:postgresql://prudent-smoke-db:5432/postgres DB_USERNAME=postgres DB_PASSWORD=smoke \
+        DB_URL=jdbc:postgresql://${SMOKE_DB}:5432/postgres DB_USERNAME=postgres DB_PASSWORD=smoke \
           APP_DB_PASSWORD=smoke-runtime PSQL_DOCKER_ARGS="--network $NET" \
           sh scripts/ensure_runtime_login.sh
         printf '  \033[32mok\033[0m   %-24s %-9s %s\n' runtime-login zen_runtime "has a login, set by the deploy's own script"
 
         # ── The deploy's second half: the same image, serving, against the migrated schema. ──
-        docker run -d --name prudent-smoke-app --network "$NET" -p 18085:8085 --platform=linux/amd64 \
+        docker run -d --name "$SMOKE_APP" --network "$NET" -p "$PORT":8085 --platform=linux/amd64 \
           $(smoke_env) $(serving_env) -e APP_DB_USERNAME=zen_runtime -e APP_DB_PASSWORD=smoke-runtime "$IMG" >/dev/null
 
         up=0
         for _ in $(seq 1 60); do
-          curl -sf http://localhost:18085/api/v1/health >/dev/null 2>&1 && { up=1; break; }
+          curl -sf http://localhost:$PORT/api/v1/health >/dev/null 2>&1 && { up=1; break; }
           sleep 1
         done
         if [ "$up" -ne 1 ]; then
           echo "The serving container never answered /api/v1/health. Log:"
-          docker logs prudent-smoke-app 2>&1 | tail -40
+          docker logs "$SMOKE_APP" 2>&1 | tail -40
           exit 1
         fi
         # Scoped to ACTUAL MIGRATION VERBS, not to the word "flyway" — Quarkus's own "Installed
@@ -1126,27 +1158,27 @@ tasks:
         # classpath, regardless of whether migrate-at-start ever ran. Grepping the bare word
         # found that banner line and failed a serving container that never migrated at all —
         # caught running this gate for real, not by inspection.
-        if docker logs prudent-smoke-app 2>&1 | grep -qiE 'Migrating schema|Successfully applied|schema history'; then
+        if docker logs "$SMOKE_APP" 2>&1 | grep -qiE 'Migrating schema|Successfully applied|schema history'; then
           echo "The SERVING container logged Flyway MIGRATION activity. %prod must neither"
           echo "migrate nor validate at boot (ADR-038) — migration is an act of the deploy, not"
           echo "of a boot."
-          docker logs prudent-smoke-app 2>&1 | grep -i flyway
+          docker logs "$SMOKE_APP" 2>&1 | grep -i flyway
           exit 1
         fi
         printf '  \033[32mok\033[0m   %-24s %-9s %s\n' serving boot "healthy, no Flyway migration activity"
 
-        SERVICE_URL=http://localhost:18085 task verify:endpoints
+        SERVICE_URL=http://localhost:$PORT task verify:endpoints
 
         # ── The native locale check (Phase 5 §6) — the one thing a JVM run cannot see. ──
         # Registers a user with Accept-Language: pl-PL against the ACTUAL NATIVE BINARY and reads
         # users.language back from Postgres, bypassing the API (no session to authenticate with
         # here — this asserts what registration WROTE, not what a later read renders).
-        reg=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:18085/api/v1/auth/register \
+        reg=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:$PORT/api/v1/auth/register \
           -H 'Content-Type: application/json' -H 'X-Zen-Transport: json' -H 'Accept-Language: pl-PL' \
           -d '{"email":"native-smoke@example.com","password":"secret123"}')
         if [ "$reg" != "200" ] && [ "$reg" != "201" ]; then
           echo "Registration against the native image answered $reg, not 200/201."
-          docker logs prudent-smoke-app 2>&1 | tail -30
+          docker logs "$SMOKE_APP" 2>&1 | tail -30
           exit 1
         fi
         lang=$(psql_smoke "select language from users where email = 'native-smoke@example.com'")

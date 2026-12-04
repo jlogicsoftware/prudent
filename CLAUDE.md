@@ -88,7 +88,7 @@ Confirmation (`POST /api/v1/occurrences/{id}/confirm`, ADR-040) is the only thin
 an occurrence, and it does so by creating exactly one actual record that carries `plan_id` and
 `plan_occurrence_id`; deleting that record reopens the occurrence, deleting the plan detaches its
 records. The overview shows planned cash flow (ADR-042) — expected income and spending per currency,
-kept apart from the balances and hideable with a switch. Since ADR-150 (jlogicsoftware/prudent#326) `packages/prudent_ui/lib/plan/` holds the plans screens, in both
+kept apart from the balances and hideable with a switch. Since ADR-152 (jlogicsoftware/prudent#326) `packages/prudent_ui/lib/plan/` holds the plans screens, in both
 apps: a list, a detail with the plan's overdue and upcoming occurrences, and one form for the schedule and the reminder (lead 0, 1, 2, 3 or 7 days),
 reached from Settings and from the overview's planned section; every change goes through `PlanActions`. It has been seen on no device or browser.
 
@@ -112,9 +112,9 @@ only *new* references (a record, plan or budget slot, or a confirmation, filed u
 refused for as long as any record, plan, budget or reset points at the category. The client's monthly budget
 overview (ADR-048, jlogicsoftware/prudent#63) is the "Budgets" tab: navigate months, one currency at a
 time, and see plan, carry-over, spent, remaining and percentage per category and in total, with distinct
-overspent and empty states. Nothing yet audits budget edits, and no client screen sets, edits or deletes
-a budget or a reset — the repository methods exist, the screens do not (jlogicsoftware/prudent#35) — and
-the record form no longer offers an archived category.
+overspent and empty states. Nothing yet audits budget edits. The Budgets tab sets, changes and removes a budget and resets
+and restores a carry-over (ADR-151, jlogicsoftware/prudent#325): an add action in the page bar and a menu on each category's card, forms in
+`packages/prudent_ui/lib/budget/`, refusals said by `budget…ErrorText` (ADR-147); seen on no device. The record form no longer offers an archived category.
 
 M4 (virtual goal envelopes) has begun: `GoalResource` over `GoalEntity` (ADR-049,
 jlogicsoftware/prudent#38) stores a goal — name, currency, positive target amount, optional target date —
@@ -181,7 +181,7 @@ M5 (local reminders) has begun: a plan carries a reminder setting (ADR-054, jlog
 schedules or sends a reminder yet. It is off by default (existing plans too), the lead time is one of 0, 1, 2, 3
 or 7 days and anything else is refused (400) rather than rounded, `lead_days` is kept while the reminder is off,
 and `PUT` is a full replacement, so an absent `reminder` resets it. Changing it never touches a plan's
-occurrences. The plan form sets it (ADR-150).
+occurrences. The plan form sets it (ADR-152).
 The in-app reminder centre (ADR-055, jlogicsoftware/prudent#68) reads it: `ReminderResource` at `/api/v1/reminders`
 finds, on every read, the still-planned occurrences of a plan whose reminder is on that are within its lead time or
 past their date (in the plan's own calendar day) — nothing about a reminder is stored except that the user has read
@@ -198,7 +198,7 @@ sign-in or launch (so after an app update too) and after a skip, restore or conf
 deleted through `PlanActions`, or a confirming record deleted. An unsupported platform or a refusal (ADR-058,
 jlogicsoftware/prudent#71) is explained by a notice above the reminder centre's list, which still lists everything; a refusal
 is remembered across launches (`shared_preferences`) so the prompt is not repeated. That completes M5's backlog. No notification
-has been seen to fire on a device. A plan's form (ADR-150) is what switches a reminder on.
+has been seen to fire on a device. A plan's form (ADR-152) is what switches a reminder on.
 
 M0's health and error reporting (ADR-072, jlogicsoftware/prudent#49): `GET /api/v1/health/ready` is a readiness probe that runs
 `SELECT 1` and answers 503 (`ZenError`, `unavailable`) when the database is away, beside the liveness `/api/v1/health`, which touches

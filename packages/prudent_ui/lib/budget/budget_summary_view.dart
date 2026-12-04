@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/budgets.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import 'budget_card.dart';
+import 'budget_card_menu.dart';
 import 'budget_figures.dart';
 import 'budget_month.dart';
 
@@ -19,11 +21,15 @@ class BudgetSummaryView extends StatelessWidget {
     required this.summary,
     required this.month,
     required this.categories,
+    required this.onAdd,
   });
 
   final BudgetSummaryResponse summary;
   final BudgetMonth month;
   final Map<String, Category> categories;
+
+  /// Opens the form for a new budget in this month and currency.
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +55,8 @@ class BudgetSummaryView extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyLarge,
               ),
+              const SizedBox(height: 16),
+              ZenButton(label: t.budgetAdd, icon: Icons.add, onPressed: onAdd),
             ],
           ),
         ),
@@ -69,6 +77,16 @@ class BudgetSummaryView extends StatelessWidget {
           BudgetCard(
             title: categories[item.categoryId]?.title ?? t.chartUnknownCategory,
             archived: categories[item.categoryId]?.archived ?? false,
+            menu: BudgetCardMenu(
+              // A category the list does not hold (not loaded, or deleted meanwhile) is still a
+              // budget the person can remove, so the menu is built on a stand-in carrying its id.
+              category:
+                  categories[item.categoryId] ??
+                  Category(id: item.categoryId, title: t.chartUnknownCategory),
+              item: item,
+              month: month,
+              currency: summary.currency,
+            ),
             figures: BudgetFigures.ofItem(item),
             currency: summary.currency,
             carryOverResetMonth:

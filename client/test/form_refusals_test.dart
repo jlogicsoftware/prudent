@@ -16,11 +16,17 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:prudent/server_prudent_repository.dart';
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
+import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/goal_allocations.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/goals.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart';
 import 'package:prudent_ui/account/account_tile.dart';
 import 'package:prudent_ui/account/correction_error.dart';
+import 'package:prudent_ui/budget/budget_form.dart';
+import 'package:prudent_ui/budget/budget_month.dart';
+import 'package:prudent_ui/budget/budget_overview_screen.dart';
+import 'package:prudent_ui/budget/budget_reset_form.dart';
+import 'package:prudent_ui/budget/budget_revoke_reset_form.dart';
 import 'package:prudent_ui/goal/goal_allocation_form.dart';
 import 'package:prudent_ui/goal/goal_detail_screen.dart';
 import 'package:prudent_ui/goal/goal_form.dart';
@@ -93,6 +99,23 @@ Map<String, Object> _reads() => {
           {'currency': 'PLN'},
         ],
       },
+    ],
+  },
+  '/api/v1/settings': {'mainCurrency': 'PLN'},
+  '/api/v1/categories': {
+    'categories': [
+      {'id': 'food', 'title': 'Food'},
+    ],
+  },
+  '/api/v1/budgets/summary': {
+    'currency': 'PLN',
+    'items': [
+      {'categoryId': 'food', 'planMinor': '30000', 'remainingMinor': '30000'},
+    ],
+  },
+  '/api/v1/budget-carry-over-resets': {
+    'resets': [
+      {'id': 'live-reset', 'categoryId': 'food', 'month': '2026-11', 'currency': 'PLN'},
     ],
   },
   '/api/v1/goals': {
@@ -416,6 +439,98 @@ void main() {
       _Failure('a reminder not found', 404, 'not_found', (t) => t.reminderEnded),
       _Failure('a server failure', 500, 'internal_error', (t) => t.reminderActionFailed),
       _Failure.unanswered((t) => t.reminderUnanswered),
+    ],
+  );
+
+  final food = Category(id: 'food', title: 'Food');
+  final november = BudgetMonth(2026, 11);
+
+  screen(
+    'setting a budget',
+    home:
+        () => Scaffold(
+          body: BudgetForm(
+            month: november,
+            currency: 'PLN',
+            category: food,
+            amountMinor: Int64(30000),
+          ),
+        ),
+    act: (tester, t) async {
+      await press(tester, button(t.budgetSave));
+      expect(find.byType(BudgetForm), findsOneWidget, reason: 'the form closed');
+    },
+    request: 'PUT /api/v1/budgets/food/2026-11/PLN',
+    failures: [
+      _Failure('an archived category', 409, 'conflict', (t) => t.budgetSaveArchived),
+      _Failure('invalid input', 400, 'invalid', (t) => t.budgetSaveInvalid),
+      _Failure('a category not found', 404, 'not_found', (t) => t.budgetCategoryGone),
+      _Failure('a server failure', 500, 'internal_error', (t) => t.budgetSaveFailed),
+      _Failure.unanswered((t) => t.budgetSaveUnanswered),
+    ],
+  );
+
+  screen(
+    'removing a budget',
+    home: () => const BudgetOverviewScreen(),
+    act: (tester, t) async {
+      await tester.tap(find.byTooltip(t.budgetActions));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(t.budgetActionRemove));
+      await tester.pumpAndSettle();
+      await tester.tap(button(t.budgetRemoveAction));
+      await tester.pumpAndSettle();
+    },
+    request: 'DELETE /api/v1/budgets/food/${BudgetMonth.of(DateTime.now()).wire}/PLN',
+    failures: [
+      _Failure('no budget to remove', 404, 'not_found', (t) => t.budgetRemoveGone),
+      _Failure('a conflict', 409, 'conflict', (t) => t.budgetChanged),
+      _Failure('a server failure', 500, 'internal_error', (t) => t.budgetRemoveFailed),
+      _Failure.unanswered((t) => t.budgetRemoveUnanswered),
+    ],
+  );
+
+  screen(
+    'resetting a carry-over',
+    home:
+        () => Scaffold(
+          body: BudgetResetForm(
+            category: food,
+            month: november,
+            currency: 'PLN',
+            carryOverMinor: Int64(12500),
+          ),
+        ),
+    act: (tester, t) async {
+      await press(tester, button(t.budgetResetConfirm));
+      expect(find.byType(BudgetResetForm), findsOneWidget, reason: 'the form closed');
+    },
+    request: 'POST /api/v1/budget-carry-over-resets',
+    failures: [
+      _Failure('a reset already in effect', 409, 'conflict', (t) => t.budgetResetAlready),
+      _Failure('an invalid note', 400, 'invalid', (t) => t.budgetResetInvalid),
+      _Failure('a category not found', 404, 'not_found', (t) => t.budgetCategoryGone),
+      _Failure('a server failure', 500, 'internal_error', (t) => t.budgetResetFailed),
+      _Failure.unanswered((t) => t.budgetResetUnanswered),
+    ],
+  );
+
+  screen(
+    'taking a carry-over reset back',
+    home:
+        () => Scaffold(
+          body: BudgetRevokeResetForm(category: food, resetMonth: '2026-11', currency: 'PLN'),
+        ),
+    act: (tester, t) async {
+      await press(tester, button(t.budgetRevokeConfirm));
+      expect(find.byType(BudgetRevokeResetForm), findsOneWidget, reason: 'the form closed');
+    },
+    request: 'POST /api/v1/budget-carry-over-resets/live-reset/revoke',
+    failures: [
+      _Failure('a reset already taken back', 409, 'conflict', (t) => t.budgetRevokeAlready),
+      _Failure('a reset not found', 404, 'not_found', (t) => t.budgetRevokeGone),
+      _Failure('a server failure', 500, 'internal_error', (t) => t.budgetRevokeFailed),
+      _Failure.unanswered((t) => t.budgetRevokeUnanswered),
     ],
   );
 
