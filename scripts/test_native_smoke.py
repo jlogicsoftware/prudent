@@ -33,8 +33,15 @@ SCRIPT = ROOT / "scripts" / "native_smoke.sh"
 #   DOCKER_HANG     removals whose argument contains this never answer
 #   DOCKER_ABSENT   removals whose argument contains this answer as an old Docker does for a name
 #                   that is not there: a non-zero status and "No such ..."
+#   DOCKER_PS       what `docker ps --format '{{.Names}}<TAB>{{.Ports}}'` prints
+#   DOCKER_PS_FAIL  `docker ps` fails
 DOCKER = r"""#!/bin/sh
 echo "$*" >> "$DOCKER_LOG"
+if [ "$1" = ps ]; then
+  [ -z "${DOCKER_PS_FAIL:-}" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+  [ -z "${DOCKER_PS:-}" ] || printf '%s\n' "$DOCKER_PS"
+  exit 0
+fi
 case "$*" in
   *rm*|*rmi*)
     if [ -n "${DOCKER_HANG:-}" ] && printf '%s' "$*" | grep -q -- "$DOCKER_HANG"; then
@@ -131,7 +138,8 @@ class Case(unittest.TestCase):
         return runs + [current]
 
     def calls(self):
-        return self.log.read_text().splitlines()
+        """Every docker call that changes something; the port check's `docker ps` only reads."""
+        return [c for c in self.log.read_text().splitlines() if not c.startswith("ps ")]
 
 
 class Isolation(Case):
@@ -185,6 +193,37 @@ class Port(Case):
         # The holder was not touched.
         with socket.create_connection(("127.0.0.1", port), timeout=5):
             pass
+
+    def test_a_container_publishing_the_port_is_refused_by_name_when_nothing_listens(self):
+        # Another run still serving, as lsof sees it from an account that cannot read docker-proxy's
+        # sockets: no listener it can show, but docker knows the container.
+        port = free_port()
+        ps = f"prudent-smoke-1-2-app\t0.0.0.0:{port}->8085/tcp, [::]:{port}->8085/tcp"
+        other = f"bystander\t0.0.0.0:{port + 1}->80/tcp"
+        for argv in (["check", str(port)], ["run", str(port), "--", "true"]):
+            rc, out = self.run_script(*argv, env=self.environment(DOCKER_PS=f"{other}\n{ps}"))
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f"port {port} is already in use by container(s) prudent-smoke-1-2-app", out)
+            self.assertNotIn("bystander", out)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_container_publishing_a_longer_port_is_not_taken_for_it(self):
+        port = free_port()
+        ps = f"x\t0.0.0.0:{port}0->80/tcp"
+        rc, out = self.run_script("check", str(port), env=self.environment(DOCKER_PS=ps))
+        self.assertEqual(rc, 0, out)
+
+    def test_a_holder_lsof_cannot_see_is_still_refused(self):
+        port = self.hold()
+        executable(self.bin / "lsof", "#!/bin/sh\nexit 1\n")  # a user who cannot read the socket
+        rc, out = self.run_script("check", str(port))
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"port {port} is already in use by a process that neither lsof nor docker can name", out)
+
+    def test_a_port_that_docker_cannot_be_asked_about_is_not_called_free(self):
+        rc, out = self.run_script("check", str(free_port()), env=self.environment(DOCKER_PS_FAIL="1"))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("cannot tell whether port", out)
 
     def test_a_free_port_passes_the_check(self):
         rc, out = self.run_script("check", str(free_port()))
@@ -262,27 +301,80 @@ class Cleanup(Case):
         rc, out = self.run_with(["true"], SMOKE_CLEANUP_SECONDS="soon")
         self.assertEqual(rc, 64, out)
 
-    def test_an_interrupted_run_is_cleaned_up(self):
-        # Signals go to the whole process group, as a terminal's Ctrl-C does: bash runs its trap only
-        # once the command it is waiting for has ended.
-        for sig, status in ((signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 129)):
-            with self.subTest(signal=sig.name):
-                self.log.write_text("")
-                ready = self.dir / f"ready-{sig.name}"
-                # COMMAND is only started once the script's traps are set, so its marker is the cue.
-                proc = subprocess.Popen(
-                    ["bash", str(SCRIPT), "run", str(free_port()), "--",
-                     "sh", "-c", f"touch {ready}; exec sleep 30"],
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                    env=self.environment(), start_new_session=True)
-                deadline = time.time() + 30
-                while not ready.exists() and time.time() < deadline:
-                    time.sleep(0.05)
-                self.assertTrue(ready.exists(), "COMMAND never started")
-                os.killpg(proc.pid, sig)
-                out, _ = proc.communicate(timeout=30)
-                self.assertEqual(proc.returncode, status, out)
-                self.assertEqual(len(self.calls()), 5, out)
+    def interrupt(self, sig, *, to_group, command, **env):
+        """Run `native_smoke.sh run` over COMMAND, signal it once COMMAND has started, and return
+        (status, output, seconds from the signal to the exit, pid COMMAND wrote)."""
+        self.log.write_text("")
+        ready, pidfile = self.dir / "ready", self.dir / "command-pid"
+        ready.unlink(missing_ok=True)  # a subTest before this one left them
+        pidfile.unlink(missing_ok=True)
+        # COMMAND is only started once the script's traps are set, so its marker is the cue.
+        proc = subprocess.Popen(
+            ["bash", str(SCRIPT), "run", str(free_port()), "--", "sh", "-c",
+             f"echo $$ > {pidfile}; touch {ready}; {command}"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            env=self.environment(**env), start_new_session=True)
+        deadline = time.time() + 30
+        while not ready.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(ready.exists(), "COMMAND never started")
+        sent = time.time()
+        # The group is what a terminal's Ctrl-C reaches; the pid alone is what `kill` from a CI
+        # timeout or a cancelled task reaches.
+        (os.killpg if to_group else os.kill)(proc.pid, sig)
+        out, _ = proc.communicate(timeout=60)
+        return proc.returncode, out, time.time() - sent, int(pidfile.read_text())
+
+    def assertGone(self, pid, out):
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        self.fail(f"COMMAND (pid {pid}) is still running\n{out}")
+
+    def test_an_interrupted_run_stops_its_command_and_is_cleaned_up(self):
+        # Bash runs no trap while it waits for a foreground command, so a signal sent to the script
+        # alone used to be held until COMMAND ended by itself; COMMAND is now a job it waits on.
+        for to_group in (True, False):
+            for sig, status in ((signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 129)):
+                with self.subTest(signal=sig.name, to_group=to_group):
+                    rc, out, took, pid = self.interrupt(sig, to_group=to_group, command="exec sleep 60")
+                    self.assertEqual(rc, status, out)
+                    self.assertLess(took, 10, out)  # not the 60 s COMMAND would have run
+                    self.assertGone(pid, out)
+                    self.assertEqual(len(self.calls()), 5, out)
+
+    def test_everything_the_command_started_is_stopped_with_it(self):
+        child = self.dir / "grandchild-pid"
+        rc, out, took, pid = self.interrupt(
+            signal.SIGTERM, to_group=False,
+            command=f"sh -c 'echo $$ > {child}; exec sleep 60' & wait")
+        self.assertEqual(rc, 143, out)
+        self.assertGone(pid, out)
+        self.assertGone(int(child.read_text()), out)
+
+    def test_a_command_that_ignores_the_signal_is_killed_after_the_limit_and_cleaned_up(self):
+        rc, out, took, pid = self.interrupt(
+            signal.SIGTERM, to_group=False,
+            command='trap "" INT TERM HUP; while :; do sleep 1; done', SMOKE_STOP_SECONDS="1")
+        self.assertEqual(rc, 143, out)
+        self.assertIn("ignored TERM for 1s; sending KILL", out)
+        self.assertLess(took, 20, out)
+        self.assertGone(pid, out)
+        self.assertEqual(len(self.calls()), 5, out)
+
+    def test_the_stop_limit_must_be_a_number(self):
+        rc, out = self.run_with(["true"], SMOKE_STOP_SECONDS="soon")
+        self.assertEqual(rc, 64, out)
+
+    def test_a_command_that_ends_by_itself_keeps_its_status(self):
+        rc, out = self.run_with(["sh", "-c", "exit 9"])
+        self.assertEqual(rc, 9, out)
+        rc, out = self.run_with(["true"])
+        self.assertEqual(rc, 0, out)
 
 
 class Tasks(Case):
