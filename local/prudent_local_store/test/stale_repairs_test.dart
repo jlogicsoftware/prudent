@@ -374,6 +374,189 @@ void main() {
     });
   });
 
+  // The chosen target is checked inside the write too (ADR-153, jlogicsoftware/prudent#318): the
+  // person picks an account or a category from candidates built when the prompt opened, and another
+  // device (or this one) may have deleted it, archived it or narrowed its direction since.
+  group('a repair whose chosen target went away while the prompt was open', () {
+    late Account account;
+    late Category category;
+    late Record record;
+    late Plan plan;
+    late Account bank;
+    late Account cash;
+    late Category bakery;
+    late Category dairy;
+
+    setUp(() async {
+      account = Device.ok(await laptop.putAccount(Fixtures.account(laptop)));
+      Device.ok(await laptop.putAccountCurrency(Fixtures.currency(account.id, 'PLN')));
+      bank = Device.ok(await laptop.putAccount(Fixtures.account(laptop, name: 'Bank')));
+      Device.ok(await laptop.putAccountCurrency(Fixtures.currency(bank.id, 'PLN')));
+      cash = Device.ok(await laptop.putAccount(Fixtures.account(laptop, name: 'Cash')));
+      Device.ok(await laptop.putAccountCurrency(Fixtures.currency(cash.id, 'PLN')));
+      category = Device.ok(await laptop.putCategory(Fixtures.category(laptop)));
+      bakery = Device.ok(await laptop.putCategory(Fixtures.category(laptop, title: 'Bakery')));
+      dairy = Device.ok(await laptop.putCategory(Fixtures.category(laptop, title: 'Dairy')));
+      record = Device.ok(
+        await laptop.putRecord(
+          Fixtures.record(laptop, accountId: account.id, categoryId: category.id),
+        ),
+      );
+      plan = Device.ok(
+        await laptop.putPlan(
+          Plan(
+            id: laptop.newId(),
+            title: 'Rent',
+            posting: Posting(accountId: account.id, currency: 'PLN', amountMinor: Int64(-90000)),
+            categoryId: category.id,
+          ),
+        ),
+      );
+      await devices.sync();
+    });
+
+    /// What can happen to a chosen target between the prompt opening and the pick.
+    final accountDamage = <String, Future<void> Function(PrudentLocalStore, Account)>{
+      'deleted': (store, a) async => Device.ok(await store.deleteAccount(a.id)),
+      'deactivated': (store, a) async =>
+          Device.ok(await store.putAccount(a.deepCopy()..active = false)),
+    };
+    final categoryDamage = <String, Future<void> Function(PrudentLocalStore, Category)>{
+      'deleted': (store, c) async => Device.ok(await store.deleteCategory(c.id)),
+      'archived': (store, c) async =>
+          Device.ok(await store.putCategory(c.deepCopy()..archived = true)),
+      'made income-only (the amount is spending)': (store, c) async => Device.ok(
+        await store.putCategory(c.deepCopy()..kind = CategoryDirection.CATEGORY_DIRECTION_INCOME),
+      ),
+    };
+
+    for (final MapEntry(key: what, value: damage) in accountDamage.entries) {
+      test('a record moved to an account $what meanwhile is refused', () async {
+        Device.ok(await laptop.deleteAccount(account.id));
+        await devices.sync();
+        final stale = issuesOn(devices.phone);
+        await damage(laptop, bank);
+        await devices.sync();
+
+        await expectRefused(
+          stale,
+          'reference.record_account_missing',
+          'move_to_account',
+          input: bank.id,
+          reason: IntegrityRefusals.targetGone,
+        );
+        expect(Device.ok(phone.records.get(record.id)).posting.accountId, account.id);
+      });
+
+      test('a plan moved to an account $what meanwhile is refused', () async {
+        Device.ok(await laptop.deleteAccount(account.id));
+        await devices.sync();
+        final stale = issuesOn(devices.phone);
+        await damage(laptop, bank);
+        await devices.sync();
+
+        await expectRefused(
+          stale,
+          'reference.plan_account_missing',
+          'move_to_account',
+          input: bank.id,
+          reason: IntegrityRefusals.targetGone,
+        );
+        expect(Device.ok(phone.plans.get(plan.id)).posting.accountId, account.id);
+      });
+    }
+
+    for (final MapEntry(key: what, value: damage) in categoryDamage.entries) {
+      test('a record filed under a category $what meanwhile is refused', () async {
+        Device.ok(await laptop.deleteCategory(category.id));
+        await devices.sync();
+        final stale = issuesOn(devices.phone);
+        await damage(laptop, bakery);
+        await devices.sync();
+
+        await expectRefused(
+          stale,
+          'reference.record_category_missing',
+          'move_to_category',
+          input: bakery.id,
+          reason: IntegrityRefusals.targetGone,
+        );
+        expect(Device.ok(phone.records.get(record.id)).categoryId, category.id);
+      });
+
+      test('a plan filed under a category $what meanwhile is refused', () async {
+        Device.ok(await laptop.deleteCategory(category.id));
+        await devices.sync();
+        final stale = issuesOn(devices.phone);
+        await damage(laptop, bakery);
+        await devices.sync();
+
+        await expectRefused(
+          stale,
+          'reference.plan_category_missing',
+          'move_to_category',
+          input: bakery.id,
+          reason: IntegrityRefusals.targetGone,
+        );
+        expect(Device.ok(phone.plans.get(plan.id)).categoryId, category.id);
+      });
+    }
+
+    test(
+      'the sign repair of a record is refused the same way when its candidate is deleted',
+      () async {
+        Device.ok(
+          await laptop.putCategory(
+            category.deepCopy()..kind = CategoryDirection.CATEGORY_DIRECTION_INCOME,
+          ),
+        );
+        await devices.sync();
+        final stale = issuesOn(devices.phone);
+        Device.ok(await laptop.deleteCategory(bakery.id));
+        await devices.sync();
+
+        await expectRefused(
+          stale,
+          'category.kind_refuses_sign',
+          'move_to_category',
+          input: bakery.id,
+          reason: IntegrityRefusals.targetGone,
+        );
+        expect(Device.ok(phone.records.get(record.id)).categoryId, category.id);
+      },
+    );
+
+    test(
+      'a candidate that is still there is still taken, so the check does not over-refuse',
+      () async {
+        Device.ok(await laptop.deleteAccount(account.id));
+        Device.ok(await laptop.deleteCategory(category.id));
+        await devices.sync();
+        final stale = issuesOn(devices.phone);
+        Device.ok(await laptop.deleteAccount(bank.id));
+        Device.ok(await laptop.deleteCategory(bakery.id));
+        await devices.sync();
+
+        await settle(
+          devices.phone,
+          stale,
+          'reference.record_account_missing',
+          'move_to_account',
+          cash.id,
+        );
+        await settle(
+          devices.phone,
+          stale,
+          'reference.plan_category_missing',
+          'move_to_category',
+          dairy.id,
+        );
+        expect(Device.ok(phone.records.get(record.id)).posting.accountId, cash.id);
+        expect(Device.ok(phone.plans.get(plan.id)).categoryId, dairy.id);
+      },
+    );
+  });
+
   group('money in a currency its account does not hold', () {
     test(
       'once another device gave the account the currency, deleting the record is refused',

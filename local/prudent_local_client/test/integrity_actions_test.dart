@@ -311,6 +311,25 @@ void main() {
       expect(c.writes, 0);
     });
 
+    testWidgets('a chosen account deleted while the choice is open: said in the app\'s words, '
+        'nothing written', (tester) async {
+      final (c, made) = await _open(
+        tester,
+        _l.issueRecordAccountMissing,
+        _recordWithoutAccount,
+      );
+      await c.ask(_l.actionMoveToAnotherAccount);
+      await c.app.run(
+        () async => ok(await c.store.deleteAccount(made.others.last.$1)),
+      );
+      c.watch();
+      await c.choose(made.others.last.$2);
+      expect(find.text(_s.issueFailed(_l.repairTargetGone)), findsOneWidget);
+      final record = c.store.records.list().dataOrNull!.single;
+      expect(record.posting.accountId, made.books.account);
+      expect(c.writes, 0);
+    });
+
     testWidgets(
       'choose_default_account: the picked account becomes the default',
       (tester) async {

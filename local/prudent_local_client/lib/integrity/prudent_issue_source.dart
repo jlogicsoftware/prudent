@@ -87,6 +87,7 @@ ZenResult<Object?> _worded(ZenResult<Object?> result, LocalLocalizations t) {
     final words = switch (error.internalData?['code']) {
       IntegrityRefusals.groupGone => t.repairGroupGone,
       IntegrityRefusals.issueGone => t.repairIssueGone,
+      IntegrityRefusals.targetGone => t.repairTargetGone,
       IntegrityRefusals.unsettled => t.repairUnsettled,
       _ => null,
     };

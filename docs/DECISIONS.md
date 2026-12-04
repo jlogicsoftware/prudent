@@ -13,6 +13,44 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-153 — A repair that points a record or plan at a chosen account or category rechecks the choice inside its write
+
+**Date:** 2026-12-04. **Status:** accepted. **Answers:** jlogicsoftware/prudent#318. **Builds on:** ADR-113, ADR-115, ADR-149.
+
+### Context
+
+`move_to_account` and `move_to_category` (`Repairs.moveRecordToAccount`, `moveRecordToCategory`, `movePlanToAccount`,
+`movePlanToCategory`) ask the person to pick from candidates built when the issue was found. ADR-149 made each refuse once the
+break it answers is gone, and `asRead(current)` pins the record or plan being moved, but nothing looked at the **chosen** account
+or category again. Picked after another device (or this one) deleted, archived or deactivated it, the write landed the record on
+a target that cannot hold it, reported success and the issue came back. The account case was reproduced during the review of
+#277; all eleven cases listed below fail on the previous code (two devices, `stale_repairs_test.dart`).
+
+### Decision
+
+- **Each of the four carries a third part in its `expect`, run in the write's turn:** `Repairs.targetAccount` (the account is still
+  there and active) or `Repairs.targetCategory` (still there, not archived, and `CategoryKindCheck.canFile(kind, amount)` for
+  the posting being moved). For a category these are the conditions `Ledger` enforces on a record or plan filed under a new one
+  (rules 5.19, 5.20, 6.29). For an account the ledger (5.17) requires only that it exists; "active" is the offer's own condition
+  (`Repairs.activeAccounts`), and the write-time check keeps the choice to what was offered. `moveRecordToCategory` is also what
+  `category.kind_refuses_sign` offers, and is covered the same way.
+- **Order: `whileBroken`, then the record's `asRead`, then the target.** "Settled elsewhere" and "changed" describe the thing the
+  person was looking at and still win; the target is judged last, against the record as it stands in the turn.
+- **The refusal has a code**, `IntegrityRefusals.targetGone` (`integrity.target_gone`, a `ZenConflictError`), worded in en, uk and
+  pl as `repairTargetGone` in the Local client's `_worded`. One sentence covers every reason (gone, archived, inactive, wrong
+  direction) because the person's remedy is the same: go back, look at the issue again, choose another.
+- **A target that cannot be read is refused with its own error**, not with `targetGone`, and not allowed through.
+- **Not checked, on purpose:** that the chosen account still holds the posting's currency. The offer does not filter on it today
+  (an account's currencies are not looked at when `activeAccounts` is built), so a move to an account without the currency is
+  possible before and after this change, and `HeldCurrencyCheck` then raises its own issue. Whether the offer should filter is a
+  separate question.
+
+### Consequence
+
+The record or plan is left as it was and the person is told. `stale_repairs_test.dart` has one test per repair and per way the
+target can go (deleted; deactivated for accounts; deleted, archived, made income-only for categories), a test for the kind
+repair, and one that a surviving candidate is still taken. `integrity_actions_test.dart` shows the sentence in the app.
+
 ## ADR-152 — Planned transactions have screens in the shared package: a list, a detail with its occurrences, and one form for the schedule and its reminder
 
 **Date:** 2026-12-04. **Status:** accepted. **Answers:** jlogicsoftware/prudent#326. **Builds on:** ADR-037, ADR-039, ADR-054, ADR-057, ADR-061, ADR-147.
