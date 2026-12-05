@@ -351,7 +351,7 @@ checked; the other figures are proven by that test, not by the app.
 
 **Status (ADR-123):** built. `MoveIn` in `local/prudent_local_store` (one `writeAll`, ids from the export, the balance check over
 `LedgerView.planned`), the round trip against the live server in `tools/prudent_parity_server/test/move_in_test.dart`
-(`parity/move_in/move_in.json`), and "Move my data in" in the Local app (en/uk/pl). **Open:** a real export, the picker on a device (unit 12).
+(`parity/move_in/move_in.json`), and "Move my data in" in the Local app (en/uk/pl). **Open:** a real export, the picker on a device (unit 12). Occurrence states (skips, read marks, confirmed dates) travel in the copy and are read back since ADR-157 (#288).
 
 ### Unit 11 — Taskfile and CI
 `task` runs the Local app with no server, refuses web, and builds on iOS, macOS, Android, Windows
@@ -503,7 +503,10 @@ Known work left by the plan, each with its issue:
 - Nits from the reviews of #269 and #272 (unreadable-store 'Retry', raw English `syncProblem`, the comment
   stripping and line-based transport gates, 'Dalej' vs 'Kontynuuj', the probe's untested branch, no old-format fixture for ADR-125) —
   jlogicsoftware/prudent#278.
-- The Local data copy leaves out skipped dates and reminder-read marks — jlogicsoftware/prudent#288 (found by the review of #287).
+- The Local data copy left out skipped dates and reminder-read marks — jlogicsoftware/prudent#288 (found by the review of #287), fixed by ADR-157:
+  the copy carries one `PlanOccurrence` row per stored state, read times in `occurrence_reads`, and `MoveIn` reads them back. Its open follow-ups:
+  the server's export writes no `occurrence_reads`, so a server-to-Local move still loses read marks (jlogicsoftware/prudent#357); a disputed
+  confirmation may leave a completed row with no record, so move-in refuses with `occurrence.unpaired` (jlogicsoftware/prudent#358, suspected, not reproduced).
 - iOS Data Protection was not set on the Local store, which ADR-100 T1 assumed — jlogicsoftware/prudent#285 (found by unit 13, ADR-128),
   fixed by ADR-137; seeing the protection class on a real iPhone is unit 12's, item 14.
 - The file dialogs left plaintext copies of a picked statement or export, and of a saved copy, in the app's storage — jlogicsoftware/prudent#309

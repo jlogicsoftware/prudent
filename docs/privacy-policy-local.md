@@ -208,6 +208,7 @@ It holds:
 - **the dates of your plans that you decided something about**: each date you skipped, each date
   whose reminder you marked as read (with the moment you read it), and each date a record confirmed,
   one row per date, with the plan's title, amount, account and category beside it.[^occurrences]
+  A date you skipped and later restored stays in the copy as an ordinary planned or overdue row; a ledger rebuilt from the copy treats it as undecided.
 
 It leaves out:
 
