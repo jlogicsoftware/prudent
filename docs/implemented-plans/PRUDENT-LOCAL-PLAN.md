@@ -365,7 +365,7 @@ deliberate violation of each rule fails the gate.
 (`zenlocal`, no server module, so jZen's own Local behaviour and web refusal); CI builds Local on all five platforms (`macos-runner` is new);
 `verify:local-release` gates T10 (source and merged Android manifests), the single `ZEN_SYNC` reader, no workflow setting it and no web runner;
 the T18 refusal is jZen's and is proven on a real release build by `test:local-release-refusal`. Each rule has a planted-violation test.
-**Still open:** Android release uses the debug key; iOS, macOS and Windows have no real signing (unit 12 owes the real signing), no platform has been seen on a device (unit 12), and Windows has no
+**Still open:** Android release is no longer signed with the debug key (ADR-158, jlogicsoftware/prudent#275: an external keystore or an unsigned probe), but no real release key exists and no APK has been installed; iOS, macOS and Windows have no real signing (unit 12 owes the real signing), no platform has been seen on a device (unit 12), and Windows has no
 biometric or device-owner check by jZen's design (jZen ADR-086).
 
 ---
@@ -390,7 +390,7 @@ PIN, a lost device.
    mode (ADR-137).
 3. **A signed macOS build.** An unsigned one cannot reach the Keychain (`-34018`) and refuses to open, a non-release `ZEN_ENV=dev` build excepted (ADR-127); the integration test (run with `ZEN_ENV=local`) asserts that refusal, so
    the suite proves the refusal and **not** the signed path (ADR-121). **The signed device run must be a non-dev build (`ZEN_ENV=prd`, or `local`)**: a dev build keeps its key in the login keychain and would not test the data-protection path.
-4. **Real release signing.** Android release uses the debug key; iOS, macOS and Windows have no real signing (ADR-124; jlogicsoftware/prudent#275).
+4. **Real release signing.** Android release no longer uses the debug key: it needs a keystore from outside the repository or is an unsigned probe (ADR-158, jlogicsoftware/prudent#275), but CI with the probe, a release signed with a real key and a device install are not verified; iOS, macOS and Windows have no real signing (ADR-124).
 5. **The Android analytics benchmark**: run `runAnalyticsBenchmark` (`local/prudent_local_store/tool/analytics_benchmark.dart`) in a Flutter harness on a
    real mid-range Android phone at 50 000 records and write the figures into a successor ADR (ADR-118 is append-only). Unit 7's "Done when" bound is not met until then.
 6. **The save-file sheet on devices** (`zenSaveFile`): never run by the real apps on a real device or platform, on any of macOS, Windows, Linux, iOS, Android (a throwaway probe of the server-connected app's screen saved once on a Mac, ADR-132, and does not stand in for this step); and on
@@ -494,7 +494,7 @@ None blocks starting a unit; each is a stated limitation of that unit until it l
 Known work left by the plan, each with its issue:
 
 - ~~The Local occurrence and reminder lists do not answer `Settled`~~ — done, jlogicsoftware/prudent#274 (nit of the review of #269), ADR-163: the four reads answer `SettledPlanned` and the screens name the plans they leave out in en/uk/pl.
-- Android release uses the debug key; iOS, macOS and Windows have no real signing — jlogicsoftware/prudent#275 (the real signing configuration also serves unit 12).
+- Android release signing is in place but unproven (ADR-158, jlogicsoftware/prudent#275): no real release key, CI's probe not yet seen, no device install (unit 12). iOS, macOS and Windows have no real signing (the real signing configuration also serves unit 12).
 - Done: the low findings from the review of #265 — jlogicsoftware/prudent#276. A conflict about a record's account alone no longer leaves it out of
   the analytics figures (ADR-160, on jZenDev/jZen#286, consumed in ADR-142); the other four were done by #308, and ADR-160 adds the one-cent
   mutation check on the large generated run.
