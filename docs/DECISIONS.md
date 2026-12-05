@@ -239,6 +239,73 @@ mistaken for a shippable one. Nothing failed when a real signing setup was missi
 
 ---
 
+## ADR-157 — Two repairs picked offline on different devices are asked about, or listed, instead of losing a payment or an account number
+
+**Date:** 2026-12-05. **Status:** accepted. **Answers:** jlogicsoftware/prudent#339. **Builds on:** ADR-148, ADR-149.
+
+### Context
+
+ADR-149 refuses a repair whose issue another device settled, as far as its own device knows. Two devices that each pick before
+either hears of the other both pass it. Two pairs were reproduced with two stores and left open in ADR-149 ("Not taken"):
+
+- **Skipped and paid.** The laptop takes the skip back (keeping the payment) and the phone deletes the payment (keeping the
+  skip). After the sync the payment is gone and the skip is cleared: the occurrence is planned again and nothing says so.
+- **Duplicate account number.** Each device clears the number on a different account. After the sync no account has it, and
+  statement import, which matches a destination account by it, refuses until the person notices.
+
+### Decision
+
+The two pairs are different harm, so each gets the answer that fits it. Neither reads a device clock.
+
+- **The payment is marked, so the merge is a question (as ADR-148).** `clear_skip` is now one `writeAll`: the state with the skip
+  cleared, and the confirming record with `Record.kept_by_repairs` one higher, each as read. A device that deletes the payment
+  without having seen the mark meets jZen's delete-against-edit conflict, so both devices ask about the payment and the person
+  keeps it or drops it. A payment that is deleted cannot be read back, which is why it is protected before the fact. The same
+  pick on both devices writes the same count and merges; `delete_record` on both devices is unchanged and is not asked.
+- **The account number is traced, and a check lists what the merge produced.** Clearing a number writes on that account the
+  number it took and the accounts that still held it (`Account.cleared_account_number`, `cleared_while_held_by`, fields 9 and
+  10, local-only, not on the wire). `AccountNumberLostCheck` (`account.number_lost`) lists a number that no account holds while
+  an account cleared of it has only cleared accounts for keepers. One device that cleared one account leaves a keeper that
+  holds the number; a keeper changed on purpose afterwards is not cleared, so neither raises anything. Its two actions
+  restore the number on one of the accounts waiting for it, or let it go (drop the traces). Both run inside their write's turn
+  and are refused (`issueGone`) once someone holds the number. The number never enters an issue's id or facts, and the
+  accounts are named by name (ADR-100 T22). The issue is worded in en, uk and pl.
+- **Why not a conflict for the number too.** Two accounts of one group are cleared on different records, so there is no edit and
+  delete of one record to meet; making one means writing the same field on both with different values, which puts both accounts
+  in conflict and out of every balance for a loss the person can put right in one tap from the trace.
+- **Why not a check for the payment too.** The merged state (planned, no record, no skip) is the same as an occurrence nobody
+  touched, and a deleted payment cannot be restored; the issue would arrive after the loss.
+- **An edit that gives the account a number drops the trace; any other edit keeps it.** `Ledger.updateAccount` writes the account
+  afresh, so it carries the trace over unless the request names a number: a rename must not make `account.number_lost` disappear
+  while no account holds the number (found in review). Editing a payment still drops its count, as before; the edit is itself
+  the write a delete is set against.
+
+### Not taken
+
+- **A keep-mark on the state for `delete_record` too.** The payment's mark already makes the pair a conflict; a second mark on
+  the state would be an edit that merges beside `clear_skip`'s and asks nothing more.
+- **Storing the cleared number on a new synced collection.** One trace on the account it left is enough to restore it and
+  needs no new collection.
+
+### What this supersedes, and why
+
+- **ADR-149, "Two offline pairs are documented and not closed"** → **closed.** *Why:* each now ends with the payment kept or
+  asked about, or the number restorable from an issue.
+- **ADR-148, "`Record.kept_by_repairs` is a correction's field"** → **also on the payment `clear_skip` keeps.** *Why:* it is the
+  one edit a delete is set against, and nothing a person reads changes; the count is not on the wire.
+
+### Consequence
+
+- **A payment can be asked about although only `clear_skip` and `delete_record` met.** The conflict is on the record, and the
+  conflicts screen shows it as any other record; the skip is cleared whichever the person chooses.
+- **A stale trace stays on an account that was cleared** until the number is held again or the account is edited; it raises
+  nothing then.
+- Checked 2026-12-05: `dart analyze` and `dart test` in `local/prudent_local_store`; `flutter analyze` and `flutter test` in
+  `local/prudent_local_client`. The new tests of `repairs_apart_test.dart` for the two pairs fail without the change. Seen on
+  no device.
+
+---
+
 ## ADR-156 — Prudent Local's and the shared screens' suites are also compiled for ios and android, and `task test:client:mobile` runs them in CI
 
 **Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-099, ADR-121; jZenDev/jZen#301. Issue jlogicsoftware/prudent#324.

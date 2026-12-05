@@ -26,6 +26,7 @@ export 'src/analytics/analytics.dart';
 export 'src/derived_ids.dart';
 export 'src/imports/import_mapper.dart';
 export 'src/imports/import_workflow.dart';
+export 'src/integrity/checks/account_number_lost_check.dart';
 export 'src/integrity/checks/archived_goal_money_check.dart';
 export 'src/integrity/checks/category_kind_check.dart';
 export 'src/integrity/checks/correction_intent_check.dart';
