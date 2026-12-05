@@ -2039,6 +2039,26 @@ components:
             (ADR-091, ADR-103). Beside the record, not on it: `Record` never carries the key.
           items:
             $ref: '#/components/schemas/ExportImportKey'
+        occurrenceReads:
+          type: array
+          description: >-
+            The moment a reminder was read, for every occurrence that has one (ADR-164). Beside the
+            occurrence, not on it. Prudent Local writes it; the server's export leaves it empty.
+          items:
+            $ref: '#/components/schemas/ExportOccurrenceRead'
+
+    ExportOccurrenceRead:
+      type: object
+      description: >-
+        The moment a person marked one occurrence's reminder as read (ADR-164).
+      properties:
+        occurrenceId:
+          type: string
+          description: '`PlanOccurrence.id` of a row in the export''s `occurrences`.'
+        reminderReadAtMs:
+          type: integer
+          format: int64
+          description: When the reminder was read, Unix epoch milliseconds; always greater than zero.
 
     ExportImportKey:
       type: object

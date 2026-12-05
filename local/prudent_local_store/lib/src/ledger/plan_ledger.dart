@@ -2,6 +2,7 @@ import 'package:fixnum/fixnum.dart';
 import 'package:protobuf/protobuf.dart';
 import 'package:prudent_local_core/prudent_local_core.dart';
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart' as wire;
+import 'package:prudent_proto/generated/prudent/v1/privacy.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/reminders.pb.dart' as wire;
 import 'package:zen_core/zen_core.dart';
 import 'package:zen_store/zen_store.dart' show ZenConflict, ZenStorageError;
@@ -299,6 +300,38 @@ final class PlanLedger {
   /// answer names it.
   Future<ZenResult<Settled<wire.ListRemindersResponse>>> reminders({required DateTime asOf}) =>
       _run(() async => _reminderList(_View.read(store), asOf));
+
+  /// The occurrences the person's data copy must carry (ADR-164): every date the store holds
+  /// something about — a stored [OccurrenceState] (a skip, a reminder read) or a record that
+  /// confirmed it — as the rows of the server's export, with the plan's fields and the status as of
+  /// [asOf]; and, beside them, the reminder-read time of each row that has one. A date nobody has
+  /// decided anything about is not listed: it is worked out from the plan's schedule (ADR-119).
+  /// Ordered by plan id and then date, so the copy is the same on every read.
+  Future<ZenResult<StoredOccurrences>> storedOccurrences({required DateTime asOf}) => _run(() async {
+    final view = _View.read(store);
+    final rows = <wire.PlanOccurrence>[];
+    final reads = <wire.ExportOccurrenceRead>[];
+    final plans = view.ledger.plans.values.toList()..sort((a, b) => LocalIds.compare(a.id, b.id));
+    for (final plan in plans) {
+      final rule = _rule(plan);
+      final today = rule.today(asOf);
+      final dates = <String>{
+        for (final state in view.states.byPlan(plan.id)) state.occurrenceDate,
+        for (final record in view._confirmingRecords(plan.id)) record.planLink.occurrenceDate,
+      }.toList()..sort();
+      for (final date in dates) {
+        final occurrence = view._build(plan, rule, CivilDate.parse(date), today, fromRule: false);
+        rows.add(_occurrenceWire(occurrence));
+        final readAt = occurrence.state?.reminderReadAtMs.toInt() ?? 0;
+        if (readAt != 0) {
+          reads.add(
+            wire.ExportOccurrenceRead(occurrenceId: occurrence.id, reminderReadAtMs: Int64(readAt)),
+          );
+        }
+      }
+    }
+    return StoredOccurrences(rows, reads);
+  });
 
   /// `ReminderResource.read` (row 6.43): marks one reminder read at [asOf], keeping the first time
   /// when it was already read. 404 for no such occurrence; 409 when it has no reminder right now.
@@ -1046,4 +1079,13 @@ final class _Occurrence {
     unsettled: unsettled ?? this.unsettled,
     pendingReadAtMs: readAtMs ?? pendingReadAtMs,
   );
+}
+
+/// What [PlanLedger.storedOccurrences] answers: the occurrence rows of a data copy and the
+/// reminder-read marks that go beside them.
+final class StoredOccurrences {
+  const StoredOccurrences(this.occurrences, this.reads);
+
+  final List<wire.PlanOccurrence> occurrences;
+  final List<wire.ExportOccurrenceRead> reads;
 }

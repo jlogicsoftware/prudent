@@ -206,7 +206,7 @@ final class LocalPrudentRepository implements PrudentRepository {
   /// Everything this device's store holds, as the server's export document (ADR-071's shape), so a
   /// copy saved here reads like one the server made.
   @override
-  Future<ZenResult<DataExport>> exportData() => export.build(ledger());
+  Future<ZenResult<DataExport>> exportData() => export.build(ledger(), plans());
 
   /// There is no account to erase: no server, no sign-in. Prudent Local erases this device's copy,
   /// or everything everywhere, from its own Settings page; the server's form is never shown.
