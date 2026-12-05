@@ -283,10 +283,12 @@ void main() {
   });
 
   test(
-    'a plan that exists only as the sides of a delete conflict is named by the reminder list',
+    'a plan one device deleted, one edited with its reminder on and one with it off, is named by the reminder list',
     () async {
-      // A third device, as in the delete-conflict case above: two value sides and a delete leave a
-      // plan the plan list does not hold, and its reminder is still one that was dropped.
+      // Three devices, so the delete conflict has two value sides (jZen ADR-089). The store shows each
+      // field from its latest version: the phone writes last, so the shown plan has its reminder off
+      // while the laptop's side has it on. A list that skipped a plan whose reminder is off before it
+      // looked for the dispute would say "no reminders" and nothing more.
       final trio = await TwoDevices.create(withTablet: true);
       addTearDown(trio.dispose);
       final laptopPlans = PlanLedger(trio.laptop.store);
@@ -299,21 +301,32 @@ void main() {
         ),
       );
       await trio.sync();
-      wire.UpdatePlanRequest startingOn(String start) => updateOf(
+      // Each device changes the reminder differently, so the reminder itself is disputed and no side
+      // is merged into the other's.
+      wire.UpdatePlanRequest startingOn(String start, {required bool reminder}) => updateOf(
         planRequest(
           world,
           recurrence_: recurrence(start: start),
-          reminder: wire.Reminder(enabled: true, leadDays: 7),
+          reminder: wire.Reminder(enabled: reminder, leadDays: reminder ? 3 : 7),
         ),
       );
-      Device.ok(await laptopPlans.replacePlan(plan.id, startingOn('2026-11-22')));
-      Device.ok(await phonePlans.replacePlan(plan.id, startingOn('2026-11-24')));
       Device.ok(await tabletPlans.deletePlan(plan.id));
+      Device.ok(await laptopPlans.replacePlan(plan.id, startingOn('2026-11-22', reminder: true)));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      Device.ok(await phonePlans.replacePlan(plan.id, startingOn('2026-11-24', reminder: false)));
       await trio.sync();
-      for (final plans in [laptopPlans, phonePlans, tabletPlans]) {
+      for (final device in [trio.laptop, trio.phone, trio.tablet!]) {
+        final conflict = Device.ok(device.store.plans.conflicts()).single;
+        expect(conflict.isDeleteConflict, isTrue, reason: device.name);
+        expect(
+          Device.ok(device.store.plans.get(plan.id)).reminder.enabled,
+          isFalse,
+          reason: '${device.name} shows the phone\'s version, which has the reminder off',
+        );
+        final plans = PlanLedger(device.store);
         final reminders = Device.ok(await plans.reminders(asOf: noon));
         expect(reminders.value.reminders, isEmpty);
-        expect(reminders.unsettled.keys, [plan.id], reason: 'a dropped reminder is said');
+        expect(reminders.unsettled.keys, [plan.id], reason: '${device.name}: a dropped reminder is said');
         expect(Device.ok(await plans.markAllRead(asOf: noon)).unsettled.keys, [plan.id]);
       }
     },
