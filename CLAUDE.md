@@ -158,8 +158,10 @@ never the error's text (`accountDeleteErrorText`, ADR-145, jlogicsoftware/pruden
 **No screen of `packages/prudent_ui` shows a `ZenError`'s message (ADR-147).** Each action has a `…ErrorText` function beside its
 screen that picks an `{en, uk, pl}` sentence by `failureCode` and, in Prudent Local, `failureRule`; the error goes to `logFailure`.
 A store refusal of a record in conflict has no code (`isRecordInConflict`). A new action does the same, and says "nothing was done"
-only where that is known. `client/test/form_refusals_test.dart` holds it. Prudent Local's own screens still show some messages
-(its start-failure page, its sync status).
+only where that is known. `client/test/form_refusals_test.dart` holds it. Prudent Local's start-failure page still shows an error's message. Its sync
+status does not (ADR-161, jlogicsoftware/prudent#278): `LocalSession.syncProblem` is a `SyncProblem` kind (`refusedByBuild` for a `ZenValidationError`,
+`couldNotStart` otherwise) worded in `{en, uk, pl}` with the error only logged. The class stands in for a cause because jZen gives no code
+(jZenDev/jZen#337, open); a damaged sync key therefore reads "this build cannot sync". Not reviewed by a native speaker, not seen on a device.
 
 **Writes against one account are serialised (ADR-133, jlogicsoftware/prudent#299).** An account update or delete locks the account row
 (`AccountEntity.findOwnedForUpdate`); anything that writes a record or a plan against an account locks it with
@@ -403,7 +405,9 @@ third include of jZen's `Taskfile.app.yml` (`zenlocal`, with a server module tha
 behaviour applies and the web is refused by name; `task test:local-tasks` proves it through `task` against a stub `flutter`. CI builds Local on iOS,
 macOS (a new `macos-runner`, reversing ADR-003 for this app only), Android, Windows and Linux. `task verify:local-release` fails when the Android
 manifest (or, in CI, a merged one) allows a backup, when shipped Dart names `ZEN_SYNC` at all, when a sync transport or plan is built or started anywhere but
-`sync_starter.dart`, when a workflow or repository action sets it or when a web runner exists; a release build with `ZEN_SYNC` is refused by jZen at run time and
+`sync_starter.dart`, when a workflow or repository action sets it or when a web runner exists (since #278 the Dart scan reads `${…}` interpolation and
+raw and triple-quoted strings when it strips comments, and the transport check matches across lines, past type arguments and as a tear-off such as
+`ZenFolderCloud.new`; it is still a lexical tripwire, not a proof, and its docstring lists what gets past it); a release build with `ZEN_SYNC` is refused by jZen at run time and
 `task test:local-release-refusal` proves it on a real release build. Each rule has a planted-violation test. **CI proved every step in run 44106692883 (head `5884c91`) and on the PR's final head `9dd59cc`: the merged Android manifests, the Linux probe under `xvfb`, the Windows build and probe, the macOS and iOS release builds, `verify:swiftpm` after the builds and the macOS probe.** Separately, main's push run 44124134602 at `f858dbf` was red on one test, `task test:local-store` "three devices repairing from three different reads", through a flaw in the two-device test harness ("offline" writes leaked; no money defect); #281 (ADR-126) fixed it and main is green from `8447f8f`. Windows failed in `local_auth_windows` under MSVC 14.51 (jZenDev/jZen#257); jZen fixed it by dropping that plugin from `zen_ui_lock`
 (PR #260, ADR-086) and `JZEN_REF` was then `270590a` (ADR-127), with no override or silencing in Prudent. Android needed core-library desugaring (added), and
 `PlStoreLocalizations` the new `issueContinue` string of jZen #258. Still open: Android release uses the debug key; iOS, macOS and Windows have no real signing (unit 12 owes a real signing configuration), no platform was

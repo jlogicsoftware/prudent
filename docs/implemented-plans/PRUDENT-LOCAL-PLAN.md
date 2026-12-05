@@ -500,9 +500,10 @@ Known work left by the plan, each with its issue:
   longer blocked. The review's other four findings under that issue are done.
 - Integrity repairs ask for a choice or a name through jZen's own prompts — jlogicsoftware/prudent#277, done by ADR-140 and, for a
   choice with one candidate, ADR-142.
-- Nits from the reviews of #269 and #272 (unreadable-store 'Retry', raw English `syncProblem`, the comment
-  stripping and line-based transport gates, 'Dalej' vs 'Kontynuuj', the probe's untested branch, no old-format fixture for ADR-125) —
-  jlogicsoftware/prudent#278.
+- Nits from the reviews of #269 and #272 — jlogicsoftware/prudent#278. Done: the unreadable-store 'Retry' is pinned by a test; `syncProblem` is
+  a localized kind, not the transport's English text (ADR-161; the cause-by-code part waits on jZenDev/jZen#337); the comment stripping and the
+  transport gate are hardened (still a lexical tripwire); the probe's define-without-marker case and an old-format fixture for ADR-125 are tested.
+  **Still open:** Polish 'Dalej' (`issueContinue`) vs 'Kontynuuj' (`importContinue`), left for the native-speaker pass (item 8 above).
 - The Local data copy leaves out skipped dates and reminder-read marks — jlogicsoftware/prudent#288 (found by the review of #287).
 - iOS Data Protection was not set on the Local store, which ADR-100 T1 assumed — jlogicsoftware/prudent#285 (found by unit 13, ADR-128),
   fixed by ADR-137; seeing the protection class on a real iPhone is unit 12's, item 14.
