@@ -461,11 +461,65 @@ void main() {
       },
     );
 
+    Future<String> newAccount(String name) async => ok(
+      await laptop.createAccount(
+        wire.CreateAccountRequest(
+          name: name,
+          type: wire.AccountType.ACCOUNT_TYPE_CASH,
+          balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100000))],
+        ),
+      ),
+    ).value.id;
+
+    // The grouped `posting` field holds the amount, the currency and the account; neither figure
+    // reads the account, so a dispute about it alone leaves the money agreed (ADR-118,
+    // jlogicsoftware/prudent#276, item 1).
+    test('two accounts for one record: money agreed, counted, nothing left out', () async {
+      final bank = await newAccount('Bank');
+      final savings = await newAccount('Savings');
+      await devices.sync();
+      final disputed = await add(laptop, -1000);
+      await devices.sync();
+      await edit(laptop, disputed, account: bank);
+      await edit(phone, disputed, account: savings);
+      await devices.sync();
+      for (final device in [devices.laptop, devices.phone]) {
+        // The dispute is real: it is a conflict on `posting`, and the record is not settled.
+        expect(ok(device.store.records.conflicts()).single.id, disputed);
+      }
+      for (final (byCategory, byPeriod) in await both()) {
+        expect(
+          {for (final i in byCategory.value.items) i.categoryId: i.amountMinor.toInt()},
+          {food: 1000},
+        );
+        expect(byPeriod.value.periods.single.amountMinor.toInt(), 1000);
+        expect(byCategory.isSettled, isTrue);
+        expect(byPeriod.isSettled, isTrue);
+      }
+    });
+
+    test('an account moved on one device and the amount on another: left out, named', () async {
+      final bank = await newAccount('Bank');
+      await devices.sync();
+      final disputed = await add(laptop, -1000);
+      await devices.sync();
+      await edit(laptop, disputed, account: bank);
+      await edit(phone, disputed, amount: -1800);
+      await devices.sync();
+      for (final (byCategory, byPeriod) in await both()) {
+        expect(byCategory.value.items, isEmpty);
+        expect(byPeriod.value.periods, isEmpty);
+        // Every value a device holds is named under the account it touches.
+        expect(byCategory.unsettled.keys, unorderedEquals([wallet, bank]));
+        expect(byPeriod.unsettled.keys, unorderedEquals([wallet, bank]));
+      }
+    });
+
     // Both devices move the record to one account, the laptop merges the two identical moves into
     // one version under the phone's name, and the phone changes the amount before it hears of that:
     // two amounts survive under one device, and `ZenConflict.sides` holds both (jZenDev/jZen#286).
-    // Analytics still reads a conflict on `posting` as a whole and leaves the record out; telling a
-    // dispute about the account alone from this one is jlogicsoftware/prudent#276, item 1.
+    // Analytics compares the amount and currency of every side, not the whole `posting`, so this
+    // dispute is told from one about the account alone.
     test('two surviving amounts under one author are still disputed', () async {
       final bank = ok(
         await laptop.createAccount(
