@@ -425,8 +425,9 @@ jobs:
         run: task build:local:runners
       # An UNSIGNED PROBE, chosen by name (ADR-158): CI has no release keystore, and the Android release
       # build is never signed with the debug key, so it compiles the release code and writes no
-      # signature. The artefact cannot be installed or uploaded, and the step after this one proves it
-      # carries none. A signed release build is made on a machine that holds the keystore, outside CI.
+      # signature. The task renames its APK app-release-unsigned-probe.apk, so it cannot pass for a release by
+      # its name; it cannot be installed or uploaded, and the step after this one proves it carries no
+      # signature. A signed release build is made on a machine that holds the keystore, outside CI.
       - name: Prudent Local runners (release, unsigned probe)
         working-directory: prudent
         env:
@@ -434,7 +435,7 @@ jobs:
         run: task build:local:runners:release
       - name: Prudent Local's release APK is an unsigned probe, never debug-signed
         working-directory: prudent
-        run: python3 scripts/verify_local_release.py --unsigned-apk local/prudent_local_client/build/app/outputs/flutter-apk/app-release.apk
+        run: python3 scripts/verify_local_release.py --unsigned-apk local/prudent_local_client/build/app/outputs/flutter-apk/app-release-unsigned-probe.apk
       - name: Prudent Local's merged Android manifests refuse Auto Backup
         working-directory: prudent
         run: |
@@ -571,7 +572,7 @@ jobs:
         run: task build:local:runners:release
       - name: Prudent Local's release APK is an unsigned probe, never debug-signed
         working-directory: prudent
-        run: python3 scripts/verify_local_release.py --unsigned-apk local/prudent_local_client/build/app/outputs/flutter-apk/app-release.apk
+        run: python3 scripts/verify_local_release.py --unsigned-apk local/prudent_local_client/build/app/outputs/flutter-apk/app-release-unsigned-probe.apk
       - name: The Apple runners are still Swift Package Manager only
         working-directory: prudent
         run: task verify:swiftpm

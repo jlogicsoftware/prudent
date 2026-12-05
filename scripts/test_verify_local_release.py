@@ -31,6 +31,7 @@ GOOD_TASKFILE = (
     "      - python3 scripts/android_release_signing.py check\n"
     "      - task: zenlocal:build:runners:release\n"
     "        vars: {ZEN_ENV: prd}\n"
+    "      - python3 scripts/android_release_signing.py name-probe\n"
     "\n"
     "  verify:local-release:\n"
     "    cmds: []\n"
@@ -327,12 +328,63 @@ class AndroidSigning(unittest.TestCase):
             "      - task: zenlocal:build:runners:release\n      - python3 scripts/android_release_signing.py check\n")
         self.fails(write("Taskfile.yml", reordered), "does not run scripts/android_release_signing.py")
 
+    def test_the_release_task_must_rename_a_probe_after_the_build(self):
+        planted = GOOD_TASKFILE.replace("      - python3 scripts/android_release_signing.py name-probe\n", "")
+        self.fails(write("Taskfile.yml", planted), "name-probe")
+        before = GOOD_TASKFILE.replace(
+            "      - task: zenlocal:build:runners:release\n        vars: {ZEN_ENV: prd}\n"
+            "      - python3 scripts/android_release_signing.py name-probe\n",
+            "      - python3 scripts/android_release_signing.py name-probe\n"
+            "      - task: zenlocal:build:runners:release\n        vars: {ZEN_ENV: prd}\n")
+        self.fails(write("Taskfile.yml", before), "name-probe")
+
+    def test_the_debug_build_types_signing_config_fails_however_it_is_reached(self):
+        for expr in ('buildTypes.getByName("debug").signingConfig', 'getByName("debug").signingConfig',
+                     'buildTypes["debug"].signingConfig', "buildTypes.debug.signingConfig",
+                     'buildTypes.named("debug").get().signingConfig'):
+            planted = REAL_GRADLE.replace('signingConfig = signingConfigs.getByName("release")', f"signingConfig = {expr}")
+            self.fails(write(GRADLE, planted), "signing config")
+
+    def test_any_other_signing_config_assignment_fails(self):
+        for expr in ('signingConfigs.getByName("upload")', "someVariable", 'signingConfigs.create("x")'):
+            planted = REAL_GRADLE.replace('signingConfig = signingConfigs.getByName("release")', f"signingConfig = {expr}")
+            self.fails(write(GRADLE, planted), "not signingConfigs.getByName")
+
+    def test_set_signing_config_fails(self):
+        planted = REAL_GRADLE.replace("buildTypes {\n        release {", 'buildTypes {\n        release {\n            setSigningConfig(x)')
+        self.fails(write(GRADLE, planted), "setSigningConfig")
+
+    def test_a_keystore_anywhere_in_the_repository_fails(self):
+        for rel in ("deploy/upload.jks", "server/src/main/resources/release.keystore", "docs/keys/a.p12", "key.properties"):
+            self.fails(write(rel, "x"), rel)
+
+    def test_keystores_in_build_output_and_other_worktrees_are_not_the_repositorys(self):
+        for rel in (f"{APP}/build/app/x.jks", "admin/node_modules/y/z.pfx", ".claude/worktrees/other/deploy/a.jks"):
+            self.assertEqual(run(write(rel, "x")).returncode, 0, rel)
+
     def test_a_missing_release_task_is_a_failure(self):
         self.fails(write("Taskfile.yml", "tasks:\n  other:\n    cmds: []\n"), "has no build:local:runners:release")
 
     def test_a_workflow_with_a_literal_signing_password_fails(self):
         planted = "jobs:\n  b:\n    env:\n      PRUDENT_ANDROID_KEYSTORE_PASSWORD: hunter2\n"
         self.fails(write(".github/workflows/ci.yml", planted), "ci.yml:4")
+
+    def test_a_quoted_secret_reference_passes_and_a_secret_with_a_fallback_fails(self):
+        for good in ('"${{ secrets.ANDROID_STORE }}"', "'${{ secrets.ANDROID_STORE }}'", "${{secrets.ANDROID_STORE}}",
+                     '"${{ secrets.ANDROID_STORE }}" # the upload key'):
+            text = f"jobs:\n  b:\n    env:\n      PRUDENT_ANDROID_KEY_PASSWORD: {good}\n"
+            self.assertEqual(run(write(".github/workflows/ci.yml", text)).returncode, 0, good)
+        for bad in ("${{ secrets.X || 'literal' }}", "${{ secrets.X }}literal", "'${{ vars.X }}'", "hunter2"):
+            text = f"jobs:\n  b:\n    env:\n      PRUDENT_ANDROID_KEY_PASSWORD: {bad}\n"
+            r = run(write(".github/workflows/ci.yml", text))
+            self.assertEqual(r.returncode, 1, bad)
+            self.assertIn("ci.yml:4", r.stdout)
+
+    def test_a_shell_assignment_of_a_signing_password(self):
+        ok = "jobs:\n  b:\n    steps:\n      - run: PRUDENT_ANDROID_KEY_PASSWORD=$STORE task build:local:runners:release\n"
+        self.assertEqual(run(write(".github/workflows/ci.yml", ok)).returncode, 0)
+        bad = "jobs:\n  b:\n    steps:\n      - run: PRUDENT_ANDROID_KEYSTORE_PASSWORD=hunter2 task build:local:runners:release\n"
+        self.fails(write(".github/workflows/ci.yml", bad), "ci.yml:4")
 
     def test_a_workflow_taking_passwords_from_secrets_or_probing_passes(self):
         text = ("jobs:\n  b:\n    env:\n      PRUDENT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_STORE }}\n"

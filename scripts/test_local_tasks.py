@@ -49,7 +49,11 @@ def jzen_dir() -> Path:
     raise unittest.SkipTest("no jZen checkout found; set JZEN_DIR")
 
 
-FLUTTER_STUB = '#!/bin/sh\necho "flutter $*" >> "$STUB_LOG"\nexit 0\n'
+# A build of the APK leaves the file Flutter would, in the directory the test names, never in the real tree.
+FLUTTER_STUB = (
+    '#!/bin/sh\necho "flutter $*" >> "$STUB_LOG"\n'
+    'if [ "${1:-}" = build ] && [ "${2:-}" = apk ]; then mkdir -p "$PRUDENT_ANDROID_APK_DIR"; '
+    'echo apk > "$PRUDENT_ANDROID_APK_DIR/app-release.apk"; fi\nexit 0\n')
 CURL_STUB = '#!/bin/sh\necho "curl $*" >> "$STUB_LOG"\nexit 7\n'
 
 
@@ -72,8 +76,9 @@ class LocalTasks(unittest.TestCase):
         # No signing variable leaks in from the caller's shell; the release cases build as the unsigned
         # probe (what CI does) and the signing cases below set their own.
         inherited = {k: v for k, v in os.environ.items() if not k.startswith("PRUDENT_ANDROID_")}
+        self.apks = self.tmp / "apks"
         self.env = dict(inherited, PATH=f"{bin_dir}:{os.environ['PATH']}", STUB_LOG=str(self.log),
-                        PRUDENT_ANDROID_UNSIGNED_PROBE="1")
+                        PRUDENT_ANDROID_UNSIGNED_PROBE="1", PRUDENT_ANDROID_APK_DIR=str(self.apks))
 
     def task(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(["task", "-t", str(self.tmp / "Taskfile.yml"), "-d", str(ROOT), *args],
@@ -195,6 +200,23 @@ class LocalTasks(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("flutter build", self.calls())
         self.assertNotIn("s3cr3t-value", r.stdout + r.stderr + self.calls(), "a password reached a log")
+
+    def test_a_probe_build_names_its_apk_as_a_probe(self):
+        r = self.task("build:local:runners:release")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.apks / "app-release-unsigned-probe.apk").is_file(), r.stdout)
+        self.assertFalse((self.apks / "app-release.apk").exists(), "a probe must not keep a release's name")
+
+    def test_a_signed_build_keeps_the_release_name(self):
+        del self.env["PRUDENT_ANDROID_UNSIGNED_PROBE"]
+        keystore = self.tmp / "release.jks"
+        keystore.write_bytes(b"x")
+        self.env.update(PRUDENT_ANDROID_KEYSTORE=str(keystore), PRUDENT_ANDROID_KEY_ALIAS="upload",
+                        PRUDENT_ANDROID_KEYSTORE_PASSWORD="p", PRUDENT_ANDROID_KEY_PASSWORD="p")
+        r = self.task("build:local:runners:release")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.apks / "app-release.apk").is_file())
+        self.assertFalse((self.apks / "app-release-unsigned-probe.apk").exists())
 
     def test_release_build_never_gets_the_signing_variables_as_arguments(self):
         # They reach Gradle through the environment; a --dart-define would bake a password into the app.

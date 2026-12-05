@@ -19,7 +19,7 @@ plugins {
 //   PRUDENT_ANDROID_UNSIGNED_PROBE=1    compile the release code and leave the artefact unsigned, so it
 //                                       cannot be installed or uploaded (what CI does)
 //
-// With neither, any release build fails in `verifyPrudentReleaseSigning`, before anything compiles, and
+// With neither, any release build fails in `verifyPrudentReleaseSigning`, before the Dart compile, and
 // says which variables are missing, never their values. A debug build reads none of this.
 // scripts/android_release_signing.py repeats the presence checks for `task build:local:runners:release`
 // so that task stops at once; this file is the authority, since `flutter build apk --release` runs
@@ -97,9 +97,11 @@ val verifyPrudentReleaseSigning by tasks.registering {
     }
 }
 
-// preReleaseBuild is the first task of every release variant (assemble, bundle, lint), so no release
-// artefact can start without passing the check above. The debug and profile variants do not run it.
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+// preReleaseBuild is the first task of every release variant (assemble, bundle, lint), and
+// compileFlutterBuildRelease is Flutter's Dart compile for it, which Gradle does not order after
+// preReleaseBuild by itself. Both depend on the check, so a release build with no keystore fails before
+// the Dart compile and before any artefact exists. The debug and profile variants run neither.
+tasks.matching { it.name == "preReleaseBuild" || it.name == "compileFlutterBuildRelease" }.configureEach {
     dependsOn(verifyPrudentReleaseSigning)
 }
 
@@ -150,6 +152,9 @@ android {
             // signingConfig the Android plugin writes no signature for a release variant.
             if (prudentSignsRelease) {
                 signingConfig = signingConfigs.getByName("release")
+            } else if (prudentEnv(prudentUnsignedProbe) == "1") {
+                // Marks the probe inside the artefact, as `task build:local:runners:release` marks it by name.
+                versionNameSuffix = "-unsigned-probe"
             }
         }
     }

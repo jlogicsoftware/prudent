@@ -34,6 +34,7 @@ Six checks over the tree, each failing on a real violation and on a scope that m
 Usage: verify_local_release.py [--merged MANIFEST]... [--apk APK]... [--unsigned-apk APK]... [REPO_ROOT]
 Stdlib only, 3.9 floor.
 """
+import fnmatch
 import os
 import re
 import shutil
@@ -79,11 +80,27 @@ SIGNING_SCRIPT = "scripts/android_release_signing.py"
 DEBUG_SIGNING = re.compile(
     r"signingConfigs\s*(?:\.\s*(?:getByName|named|findByName|maybeCreate)\s*\(\s*[\"']debug[\"']\s*\)"
     r"|\[\s*[\"']debug[\"']\s*\]|\.\s*debug\b)")
+# The debug build type's signing config read through the build type (`buildTypes.getByName("debug").signingConfig`,
+# `getByName("debug").signingConfig` inside a build type, `buildTypes.debug.signingConfig`).
+DEBUG_BUILD_TYPE_SIGNING = re.compile(
+    r"(?:getByName|named|findByName)\s*\(\s*[\"']debug[\"']\s*\)\s*\.\s*signingConfig\b"
+    r"|\[\s*[\"']debug[\"']\s*\]\s*\.\s*signingConfig\b|\.\s*debug\s*\.\s*signingConfig\b")
+# Every assignment of a build type's signing config must be the release one, by name; anything else, and the
+# setter form, is refused whatever it points at.
+SIGNING_CONFIG_ASSIGNMENT = re.compile(r"(?<![\w.])signingConfig\s*=\s*(.*)$")
+RELEASE_SIGNING_CONFIG = re.compile(r'^signingConfigs\s*\.\s*getByName\s*\(\s*"release"\s*\)\s*$')
+SET_SIGNING_CONFIG = re.compile(r"\bsetSigningConfig\s*\(")
 INIT_WITH = re.compile(r"\binitWith\s*\(")
 # A keystore, alias or password written into the build file instead of read from the environment.
 LITERAL_SECRET = re.compile(r"\b(?:storePassword|keyPassword|keyAlias|storeFile)\s*=\s*(?:[Ff]ile\s*\(\s*)?[\"']")
+SCAN_SKIPPED_DIRECTORIES = (".git", "node_modules", ".dart_tool", ".gradle", ".pub-cache", "build", "target")
 KEYSTORE_FILES = ("*.jks", "*.keystore", "*.p12", "*.pfx", "key.properties", "keystore.properties")
-SIGNING_PASSWORD_ENV = re.compile(r"PRUDENT_ANDROID_(?:KEYSTORE|KEY)_PASSWORD\s*:\s*(?!\$\{\{\s*secrets\.)\S")
+# A signing password in a workflow, as a YAML mapping (`NAME: value`) or a shell assignment (`NAME=value`); the
+# value is allowed only when it is exactly one `${{ secrets.NAME }}` expression (optionally quoted), or, for the
+# shell form, a variable reference.
+SIGNING_PASSWORD_ENV = re.compile(r"PRUDENT_ANDROID_(?:KEYSTORE|KEY)_PASSWORD\s*([:=])\s*(.*)$")
+SECRET_REFERENCE = re.compile(r"""^["']?\$\{\{\s*secrets\.[A-Za-z0-9_]+\s*\}\}["']?\s*(?:#.*)?$""")
+SHELL_VARIABLE = re.compile(r"""^["']?\$\{?[A-Za-z_]\w*\}?["']?(?:\s|$)""")
 V1_SIGNATURE = re.compile(r"^META-INF/[^/]+\.(?:RSA|DSA|EC)$", re.IGNORECASE)
 SIGNING_BLOCK_MAGIC = b"APK Sig Block 42"
 DEBUG_SUBJECT = re.compile(r"CN\s*=\s*Android Debug", re.IGNORECASE)
@@ -279,6 +296,16 @@ def check_gradle_signing(root: Path) -> "list[str]":
         if DEBUG_SIGNING.search(line):
             problems.append(f"{GRADLE_FILE}:{number} names the debug signing config — a release build must "
                             "never be signed with the debug key (ADR-158)")
+        if DEBUG_BUILD_TYPE_SIGNING.search(line):
+            problems.append(f"{GRADLE_FILE}:{number} reads the debug build type's signing config — a release build "
+                            "must never be signed with the debug key (ADR-158)")
+        assigned = SIGNING_CONFIG_ASSIGNMENT.search(line)
+        if assigned and not RELEASE_SIGNING_CONFIG.match(assigned.group(1).strip()):
+            problems.append(f"{GRADLE_FILE}:{number} assigns a signing config that is not signingConfigs.getByName(\"release\") — "
+                            "the only key a build type may use (ADR-158)")
+        if SET_SIGNING_CONFIG.search(line):
+            problems.append(f"{GRADLE_FILE}:{number} sets a signing config through setSigningConfig — assign "
+                            "signingConfigs.getByName(\"release\") instead (ADR-158)")
         if INIT_WITH.search(line):
             problems.append(f"{GRADLE_FILE}:{number} uses initWith, which copies another build type's signing "
                             "config, the debug one included (ADR-158)")
@@ -297,16 +324,25 @@ def check_gradle_signing(root: Path) -> "list[str]":
     return problems
 
 
+def repository_files(root: Path):
+    """Every file of the repository's tree, not only the Android project's: a keystore committed anywhere is
+    one. Dependency and build output directories, and other worktrees checked out under `.claude/worktrees`,
+    are not the repository's own files."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        here = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames if d not in SCAN_SKIPPED_DIRECTORIES
+                             and (here / d).relative_to(root).as_posix() != ".claude/worktrees")
+        for name in sorted(filenames):
+            yield here / name
+
+
 def check_no_keystore_in_tree(root: Path) -> "list[str]":
-    android = root / ANDROID_DIR
-    if not android.is_dir():
+    if not (root / ANDROID_DIR).is_dir():
         return [f"{ANDROID_DIR} does not exist — the scope matches nothing"]
     problems = []
-    for pattern in KEYSTORE_FILES:
-        for found in sorted(android.rglob(pattern)):
-            if "build" in found.relative_to(android).parts[:1] or ".gradle" in found.parts:
-                continue
-            problems.append(f"{found.relative_to(root)} is a keystore or signing file inside the repository — "
+    for path in repository_files(root):
+        if any(fnmatch.fnmatch(path.name, pattern) for pattern in KEYSTORE_FILES):
+            problems.append(f"{path.relative_to(root)} is a keystore or signing file inside the repository — "
                             "a release keystore lives outside it and is named by the environment (ADR-158)")
     props = root / GRADLE_PROPERTIES
     if props.is_file():
@@ -337,6 +373,10 @@ def check_release_task(root: Path) -> "list[str]":
     if check < 0 or check > build:
         return [f"{RELEASE_TASK} does not run {SIGNING_SCRIPT} before the release build — a missing "
                 "keystore would not stop it at once (ADR-158)"]
+    after = body.find(f"{SIGNING_SCRIPT} name-probe")
+    if after < build:
+        return [f"{RELEASE_TASK} does not run `{SIGNING_SCRIPT} name-probe` after the release build — an "
+                f"unsigned probe would keep the name of a release instead of {signing.PROBE_APK} (ADR-158)"]
     return []
 
 
@@ -345,11 +385,18 @@ def check_workflow_secrets(root: Path) -> "list[str]":
     actions = sorted((root / ACTIONS).rglob("*.yml")) + sorted((root / ACTIONS).rglob("*.yaml"))
     if not flows:
         return [f"{WORKFLOWS} has no workflow — the scope matches nothing"]
-    return [f"{f.relative_to(root)}:{n} gives a signing password a value that is not a secret — a password "
-            "comes from `${{ secrets.… }}` only (ADR-158)"
-            for f in flows + actions
-            for n, line in enumerate(f.read_text().splitlines(), 1)
-            if SIGNING_PASSWORD_ENV.search(line) and not line.lstrip().startswith("#")]
+    problems = []
+    for f in flows + actions:
+        for n, line in enumerate(f.read_text().splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            for m in SIGNING_PASSWORD_ENV.finditer(line):
+                separator, value = m.group(1), m.group(2).strip()
+                shell_variable = separator == "=" and SHELL_VARIABLE.match(value)
+                if value and not SECRET_REFERENCE.match(value) and not shell_variable:
+                    problems.append(f"{f.relative_to(root)}:{n} gives a signing password a value that is not a secret — "
+                                    "a password comes from a single `${{ secrets.… }}` reference only (ADR-158)")
+    return problems
 
 
 def apk_signature(path: Path) -> str:

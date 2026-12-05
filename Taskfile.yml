@@ -334,7 +334,8 @@ tasks:
       (PRUDENT_ANDROID_KEYSTORE, PRUDENT_ANDROID_KEY_ALIAS, PRUDENT_ANDROID_KEYSTORE_PASSWORD,
       PRUDENT_ANDROID_KEY_PASSWORD; the keystore file outside this repository) or an UNSIGNED probe is
       asked for by name (PRUDENT_ANDROID_UNSIGNED_PROBE=1, what CI does: it compiles the release code,
-      leaves no signature and so cannot be installed or shipped). Gradle repeats the check, since
+      leaves no signature and so cannot be installed or shipped; the task renames its APK to
+      app-release-unsigned-probe.apk, since Flutter would call it app-release.apk). Gradle repeats the check, since
       `flutter build apk --release` runs without this task. A Windows host builds no Android and
       needs neither.
 
@@ -345,11 +346,19 @@ tasks:
       - |
         set -eu
         case "$(uname -s)" in
-          MINGW*|MSYS*|CYGWIN*) echo ">> Android is not built on a Windows host: no release keystore is needed here." ;;
+          MINGW*|MSYS*|CYGWIN*|Windows_NT) echo ">> Android is not built on a Windows host: no release keystore is needed here." ;;
           *) python3 scripts/android_release_signing.py check ;;
         esac
       - task: zenlocal:build:runners:release
         vars: {ZEN_ENV: prd}
+      - |
+        set -eu
+        # Flutter names every release APK app-release.apk, so an unsigned probe would be indistinguishable from a
+        # signed build by its name: the script renames a probe's, and fails if one was asked for and left none.
+        case "$(uname -s)" in
+          MINGW*|MSYS*|CYGWIN*|Windows_NT) ;;
+          *) python3 scripts/android_release_signing.py name-probe ;;
+        esac
 
   verify:local-release:
     desc: Fail if Prudent Local could ship a backup of its store, the unencrypted sync transport or a web target

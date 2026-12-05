@@ -72,24 +72,28 @@ mistaken for a shippable one. Nothing failed when a real signing setup was missi
 - **The keystore and its passwords come from the environment only.** Nothing tracked names them: no `key.properties`, no `gradle.properties` entry, no literal in the build file. The
   environment was chosen over a properties file because CI supplies secrets as environment variables, a developer can load them from a password manager without a file, and a file path
   is one more thing that could drift into the tree (the repository's own `.gitignore` keeps `*.jks`, `*.keystore` and `key.properties` out as a second line, not the first).
-- **Gradle is the authority and fails first.** `build.gradle.kts` defines `verifyPrudentReleaseSigning` and makes `preReleaseBuild`, the first task of every release variant, depend on it, so
-  `flutter build apk --release` run by hand is held too. It fails naming the variables and never a value; when a keystore is configured it also opens it, so a wrong password or alias fails at
+- **Gradle is the authority and fails first.** `build.gradle.kts` defines `verifyPrudentReleaseSigning` and makes `preReleaseBuild`, the first task of every release variant, and `compileFlutterBuildRelease`, Flutter's Dart compile, depend on it, so
+  `flutter build apk --release` run by hand is held too and fails before the Dart compile. It fails naming the variables and never a value; when a keystore is configured it also opens it, so a wrong password or alias fails at
   once, and it **refuses a key whose certificate is `CN=Android Debug`**, which is the same defect as the template's line reached by a different path. With no signing config on the release
   build type the Android plugin writes no signature (it falls back to the debug key only for the debug variant).
 - **`task build:local:runners:release` fails at once.** On a host that builds Android (macOS, Linux) it runs `scripts/android_release_signing.py check` before jZen's release task, which would
-  otherwise compile macOS, iOS and Linux for minutes before Gradle was reached. It reads the same variables and exits non-zero with the same message. A Windows host builds no Android and
+  otherwise compile macOS, iOS and Linux for minutes before Gradle was reached. It reads the same variables and exits non-zero with the same message. A Windows host (`MINGW*|MSYS*|CYGWIN*|Windows_NT`, as in jZen's task) builds no Android and
   skips it by name. The check lives in Prudent's own task because jZen's `build:runners:release` is read-only here and says "Android's release signing config is whatever the app currently has
   wired"; **no jZen change is needed or filed**. The two checks (Python, Gradle) are not independent rules: the script is the early exit, Gradle the rule, and the gate below fails if their
   variable names diverge (it imports the script's list and requires every name in the build file).
 - **CI builds the unsigned probe.** CI has no release keystore, and giving the debug key to the release build to make it pass was the defect. `android-runner` and `macos-runner` (jZen's task also
-  builds Android there) set `PRUDENT_ANDROID_UNSIGNED_PROBE: "1"` on the release step, and a following step runs `verify_local_release.py --unsigned-apk …/app-release.apk`, which fails
+  builds Android there) set `PRUDENT_ANDROID_UNSIGNED_PROBE: "1"` on the release step, and a following step runs `verify_local_release.py --unsigned-apk …/app-release-unsigned-probe.apk`, which fails
   unless the artefact carries no v1 signature file and no v2/v3 signing block. CI therefore still proves the release code compiles, merges its manifest (T10) and is obfuscated, and the artefact
-  it leaves is not installable. A signed release is made on a machine that holds the keystore; moving it into CI is a decision about where the keystore is kept and is not made here.
+  it leaves is not installable. **A probe cannot pass for a release by its name:** Flutter calls every release APK `app-release.apk`, so after the build the task runs
+  `scripts/android_release_signing.py name-probe`, which renames a probe's APK to `app-release-unsigned-probe.apk` (and fails if a probe was asked for and left none), and the
+  gate fails if the release task stops running it; in probe mode the build also sets `versionNameSuffix = "-unsigned-probe"`, which is inside the artefact. A direct
+  `flutter build apk --release` with the probe set leaves `app-release.apk` (still unsigned, so not installable); only the task renames. A signed release is made on a machine that holds the keystore; moving it into CI is a decision about where the keystore is kept and is not made here.
 - **A gate fails if the debug key returns** (`task verify:local-release`, check E of `scripts/verify_local_release.py`; each rule has a planted-violation test in `test_verify_local_release.py`, and
   the preflight has `test_android_release_signing.py`). It fails on: the debug signing config under any spelling of the Kotlin DSL (`getByName`, `named`, `findByName`, `["debug"]`, `.debug`);
-  `initWith`, which copies another build type's signing config; a literal `storeFile`, `keyAlias`, `storePassword` or `keyPassword`; the check or its hook on `preReleaseBuild` removed; a keystore or
-  `key.properties` file under `android/`, or a signing setting in `android/gradle.properties`; `build:local:runners:release` no longer running the preflight before the release build; a workflow giving a signing password
-  anything but `${{ secrets.… }}`. Given `--apk PATH` it also reads an APK a build produced: signed with a certificate whose subject is `CN=Android Debug` (read with `apksigner verify --print-certs`), a
+  `initWith`, which copies another build type's signing config; the debug build type's signing config read through the build type (`buildTypes.getByName("debug").signingConfig` and its
+  spellings); any `signingConfig =` that is not exactly `signingConfigs.getByName("release")`, and `setSigningConfig`; a literal `storeFile`, `keyAlias`, `storePassword` or `keyPassword`; the check or its hook on `preReleaseBuild` removed; a keystore
+  or `key.properties` file (`*.jks`, `*.keystore`, `*.p12`, `*.pfx`) anywhere in the repository's tree (build output, dependency directories and other worktrees are not its files), or a signing setting in `android/gradle.properties`; `build:local:runners:release` no longer running the preflight before the release build; a workflow giving a signing password
+  anything but exactly one `${{ secrets.… }}` reference (quotes allowed; `${{ secrets.X || 'literal' }}` is not one), as a mapping or a shell assignment. Given `--apk PATH` it also reads an APK a build produced: signed with a certificate whose subject is `CN=Android Debug` (read with `apksigner verify --print-certs`), a
   signature that `apksigner` cannot verify, or `apksigner` not being found for a signed APK is a failure, never a pass.
 
 ### What this supersedes, and why

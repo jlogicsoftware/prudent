@@ -95,6 +95,34 @@ class Preflight(unittest.TestCase):
         link.symlink_to(target)
         self.assertEqual(run(self.full(**{signing.KEYSTORE: str(link)})).returncode, 1)
 
+    def name_probe(self, env, files=("app-release.apk",)):
+        apks = Path(self.tmp.name) / "apks"
+        apks.mkdir(exist_ok=True)
+        for name in files:
+            (apks / name).write_bytes(b"apk")
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT), "name-probe"], capture_output=True, text=True,
+                           env={**{k: v for k, v in os.environ.items() if k not in signing.ALL_VARIABLES},
+                                signing.APK_DIR: str(apks), **env})
+        return r, apks
+
+    def test_a_probes_apk_is_renamed_so_it_cannot_pass_for_a_release(self):
+        r, apks = self.name_probe({signing.UNSIGNED_PROBE: "1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((apks / "app-release.apk").exists())
+        self.assertTrue((apks / "app-release-unsigned-probe.apk").is_file())
+        self.assertIn("UNSIGNED PROBE", r.stdout)
+
+    def test_a_signed_builds_apk_keeps_its_name(self):
+        r, apks = self.name_probe(self.full())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((apks / "app-release.apk").is_file())
+        self.assertFalse((apks / "app-release-unsigned-probe.apk").exists())
+
+    def test_a_probe_that_left_no_apk_is_a_failure(self):
+        r, _ = self.name_probe({signing.UNSIGNED_PROBE: "1"}, files=())
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("left no app-release.apk", r.stderr)
+
     def test_unknown_arguments_are_a_usage_error(self):
         r = subprocess.run([sys.executable, "-I", str(SCRIPT), "bogus"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)

@@ -22,7 +22,12 @@ A release build must be one of two things, and never the debug key:
 Setting both, setting only some of the four, a keystore that is missing or lies inside this
 repository, or setting nothing at all is an error that names the variables and never prints a value.
 
-Usage: android_release_signing.py [check]
+Flutter calls every release APK `app-release.apk`, so an unsigned probe would look like a signed build by
+its name. `name-probe`, run after the build, renames a probe's APK to `app-release-unsigned-probe.apk` (and
+fails if a probe was asked for and left no APK); it does nothing for a signed build. The APK directory is
+`local/prudent_local_client/build/app/outputs/flutter-apk`, or PRUDENT_ANDROID_APK_DIR when that is set.
+
+Usage: android_release_signing.py [check | name-probe]
 Stdlib only, 3.9 floor.
 """
 import os
@@ -37,7 +42,11 @@ UNSIGNED_PROBE = "PRUDENT_ANDROID_UNSIGNED_PROBE"
 SIGNING_VARIABLES = (KEYSTORE, KEY_ALIAS, KEYSTORE_PASSWORD, KEY_PASSWORD)
 ALL_VARIABLES = SIGNING_VARIABLES + (UNSIGNED_PROBE,)
 
+APK_DIR = "PRUDENT_ANDROID_APK_DIR"
 REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_APK_DIR = REPO_ROOT / "local" / "prudent_local_client" / "build" / "app" / "outputs" / "flutter-apk"
+RELEASE_APK = "app-release.apk"
+PROBE_APK = "app-release-unsigned-probe.apk"
 
 
 def problems(env: "dict[str, str]", repo_root: Path = REPO_ROOT) -> "list[str]":
@@ -72,7 +81,22 @@ def problems(env: "dict[str, str]", repo_root: Path = REPO_ROOT) -> "list[str]":
     return []
 
 
+def name_probe(env: "dict[str, str]") -> int:
+    if env.get(UNSIGNED_PROBE) != "1":
+        return 0
+    directory = Path(env[APK_DIR]) if env.get(APK_DIR) else DEFAULT_APK_DIR
+    built = directory / RELEASE_APK
+    if not built.is_file():
+        print(f"FAIL  the unsigned probe left no {RELEASE_APK} in {directory}", file=sys.stderr)
+        return 1
+    built.replace(directory / PROBE_APK)
+    print(f">> UNSIGNED PROBE, not a release: {directory / PROBE_APK}")
+    return 0
+
+
 def main(argv: "list[str]") -> int:
+    if argv == ["name-probe"]:
+        return name_probe(dict(os.environ))
     if argv not in ([], ["check"]):
         print(__doc__)
         return 2
