@@ -161,7 +161,7 @@ never replaces them**: `mvnw` owns Java, `flutter`/`dart pub` owns Dart, `pnpm` 
 | `task run:local DEVICE=<native device>` | Runs Prudent Local; the web is refused by name |
 | `task build:local:runners` / `task build:local:runners:release` | Compiles Prudent Local's runners this host can build (release with `ZEN_ENV=prd`) |
 | `task test:local-core` / `task test:local-store` | Prudent Local's rules and its ledger on the store (pure Dart, no server) |
-| `task verify:local-release` | Fails if Local could ship a backup of its store, the unencrypted sync transport or a web target |
+| `task verify:local-release` | Fails if Local could ship a backup of its store, the unencrypted sync transport or a web target, or if the Android release build could use the debug key, a keystore in the repo or a literal signing secret |
 | `task verify:golden` | Fails if Local's rules drift from the server's golden vectors |
 
 The `zen:` tasks — and `deps` / `generate` / `verify:contracts` plus the whole `run:*` family,
