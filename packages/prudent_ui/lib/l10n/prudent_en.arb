@@ -998,9 +998,9 @@
       }
     }
   },
-  "unsettledPlanNote": "Your devices disagree about this plan or one of its planned transactions, so the transactions they disagree about are left out until you settle it.",
+  "unsettledPlanNote": "Your devices disagree about this plan or one of its planned transactions, so the transactions they disagree about are left out until you settle them.",
   "@unsettledPlanNote": {
-    "description": "On one plan's page, where its occurrences are left out because two devices disagree about the plan (Prudent Local, ADR-113, ADR-163)."
+    "description": "On one plan's page, above its list of occurrences, when two devices disagree about the plan or about one of its occurrences: the ones they disagree about are left out, and the plan's other occurrences may still be listed (Prudent Local, ADR-113, ADR-163)."
   },
   "importStatementFileKept": "Prudent did not keep the statement file, and deletes any temporary copy your device made when you picked it. The original is still where you picked it from — delete it if you no longer need it.",
   "@importStatementFileKept": {
