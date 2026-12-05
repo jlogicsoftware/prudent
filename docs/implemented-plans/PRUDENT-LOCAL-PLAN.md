@@ -500,9 +500,10 @@ Known work left by the plan, each with its issue:
   mutation check on the large generated run.
 - Integrity repairs ask for a choice or a name through jZen's own prompts — jlogicsoftware/prudent#277, done by ADR-140 and, for a
   choice with one candidate, ADR-142.
-- Nits from the reviews of #269 and #272 (unreadable-store 'Retry', raw English `syncProblem`, the comment
-  stripping and line-based transport gates, 'Dalej' vs 'Kontynuuj', the probe's untested branch, no old-format fixture for ADR-125) —
-  jlogicsoftware/prudent#278.
+- Nits from the reviews of #269 and #272 — jlogicsoftware/prudent#278. Done: the unreadable-store 'Retry' is pinned by a test; `syncProblem` is
+  a localized kind, not the transport's English text (ADR-162; the cause-by-code part waits on jZenDev/jZen#337); the comment stripping and the
+  transport gate are hardened (still a lexical tripwire); the probe's define-without-marker case and an old-format fixture for ADR-125 are tested.
+  **Still open:** Polish 'Dalej' (`issueContinue`) vs 'Kontynuuj' (`importContinue`), left for the native-speaker pass (item 8 above).
 - The Local data copy left out skipped dates and reminder-read marks — jlogicsoftware/prudent#288 (found by the review of #287), fixed by ADR-164:
   the copy carries one `PlanOccurrence` row per stored state, read times in `occurrence_reads`, and `MoveIn` reads them back. Its open follow-ups:
   the server's export writes no `occurrence_reads`, so a server-to-Local move still loses read marks (jlogicsoftware/prudent#357); a disputed

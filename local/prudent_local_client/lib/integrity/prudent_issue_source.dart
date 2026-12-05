@@ -31,7 +31,8 @@ ZenIssueSource prudentIssueSource(
         actions: [
           // "Try again" writes nothing: `ZenIssueScreen` closes on success and the banner and the list
           // call [issues] again, which reads the store afresh. That re-evaluation is the retry, and the
-          // issue stays for as long as the store still cannot be read.
+          // issue stays for as long as the store still cannot be read. `unreadable_store_issue_test.dart`
+          // pins both (jlogicsoftware/prudent#278).
           ZenIssueAction(
             label: t.startFailedRetry,
             run: () async => const ZenResult.ok(null),
@@ -168,6 +169,8 @@ String _label(String code, LocalLocalizations t) => switch (code) {
   'delete_correction' => t.actionDeleteOneCorrection,
   'correct_to_target' => t.actionKeepOneCorrection,
   'clear_account_number' => t.actionClearOneAccountNumber,
+  'restore_account_number' => t.actionRestoreAccountNumber,
+  'forget_account_number' => t.actionForgetAccountNumber,
   'revoke_reset' => t.actionRevokeOneReset,
   _ => t.actionUnknown(code, ''),
 };
@@ -228,6 +231,10 @@ String _label(String code, LocalLocalizations t) => switch (code) {
     t.issueAccountNumberDuplicate,
     t.issueAccountNumberDuplicateBody,
   ),
+  'account.number_lost' => (
+    t.issueAccountNumberLost,
+    t.issueAccountNumberLostBody,
+  ),
   'budget.reset_slot_twice' => (
     t.issueResetSlotTwice,
     t.issueResetSlotTwiceBody,
@@ -271,6 +278,7 @@ const Set<String> wordedIssueCodes = {
   'currency.plan_not_held',
   'category.kind_refuses_sign',
   'account.number_duplicate',
+  'account.number_lost',
   'budget.reset_slot_twice',
   'correction.made_apart',
   'goal.envelope_below_zero',

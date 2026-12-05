@@ -19,14 +19,8 @@
   "syncTitle": "Sync and devices",
   "syncApple": "This device syncs through your iCloud. Every device signed in to the same Apple ID gets your data.",
   "syncDevelopmentFolder": "This build syncs through a development folder, unencrypted. It is for testing only.",
-  "syncRefused": "Sync is off: {reason}",
-  "@syncRefused": {
-    "placeholders": {
-      "reason": {
-        "type": "String"
-      }
-    }
-  },
+  "syncRefusedByBuild": "Sync is off: this build of the app cannot sync on this device. Your data on this device is not affected.",
+  "syncCouldNotStart": "Sync is off: it could not be started on this device. Your data on this device is not affected. Restart the app to try again.",
   "syncFolder": "Sync folder",
   "syncFolderNone": "none chosen",
   "syncFolderWarning": "Choose a folder only you can open. A sync service sees how many devices you have and when and how much you change, never what. If the folder is shared with someone, they see that too.",
@@ -266,6 +260,10 @@
   "issueSkippedAndPaid": "A planned payment is skipped and paid",
   "issueSkippedAndPaidBody": "One device skipped this occurrence while another confirmed it, so it is both skipped and paid. Undo the skip to keep the payment, or delete the payment to keep the skip.",
   "actionClearSkip": "Undo the skip",
+  "issueAccountNumberLost": "A bank account number is no longer on any account",
+  "issueAccountNumberLostBody": "Two devices each cleared the number from a different account, so now no account has it. Put it back on one account, or let it go.",
+  "actionRestoreAccountNumber": "Put the number back on one account",
+  "actionForgetAccountNumber": "Let the number go",
   "issueRepairsMadeApart": "A goal was repaired twice on different devices",
   "issueRepairsMadeApartBody": "Each device put a goal's envelope back to zero without seeing the other's repair, so together they overshoot. One entry undoes the difference; the history is kept.",
   "actionUndoOvershoot": "Undo the overshoot",

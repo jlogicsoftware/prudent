@@ -40,7 +40,13 @@ final class DuplicateAccountNumberCheck implements IntegrityCheck {
           IntegrityAction.choose('clear_account_number', ids, (id) {
             return switch (store.accounts.get(id)) {
               ZenSuccess(:final data) => store.putAccount(
-                data.deepCopy()..clearAccountNumber(),
+                // The trace (ADR-157): which number this repair took from the account and who still
+                // held it, so that two devices that each cleared a different account of the group
+                // are found afterwards (`AccountNumberLostCheck`) instead of leaving no one with it.
+                data.deepCopy()
+                  ..clearAccountNumber()
+                  ..clearedAccountNumber = number
+                  ..clearedWhileHeldBy.addAll(_holders(store, ids, id, number)),
                 // Another account must still hold the number, or clearing this one would leave no
                 // account with it (ADR-149); and this one must still hold the number being cleared.
                 expect: Repairs.both(
@@ -62,4 +68,16 @@ final class DuplicateAccountNumberCheck implements IntegrityCheck {
       );
     }
   }
+
+  /// The accounts of [group] other than [cleared] that hold [number] now: the ones the repair leaves
+  /// it with, in id order.
+  static List<String> _holders(
+    PrudentLocalStore store,
+    List<String> group,
+    String cleared,
+    String number,
+  ) => [
+    for (final id in group)
+      if (id != cleared && store.accounts.get(id).dataOrNull?.accountNumber == number) id,
+  ]..sort();
 }

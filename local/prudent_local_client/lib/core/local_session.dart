@@ -6,6 +6,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:prudent_local_store/prudent_local_store.dart';
+import 'package:prudent_ui/log_failure.dart';
 import 'package:prudent_ui/privacy/picker_copies.dart';
 import 'package:zen_core/zen_core.dart';
 import 'package:zen_store/zen_store.dart';
@@ -14,6 +15,7 @@ import 'package:zen_store_shared_folder/zen_store_shared_folder.dart';
 import 'package:zen_ui_lock/zen_ui_lock.dart';
 
 import 'protect_store_directory.dart';
+import 'sync_problem.dart';
 import 'sync_starter.dart';
 
 /// What an erasure that got through leaves on this device.
@@ -67,7 +69,7 @@ final class LocalSession extends ChangeNotifier {
   StreamSubscription<void>? _erasures;
   Timer? _sweep;
   ZenSyncTransport? _transport;
-  String? _syncProblem;
+  SyncProblem? _syncProblem;
   ZenFolderChoice? _folder;
   List<int>? _syncKey;
   int _generation = 0;
@@ -225,7 +227,7 @@ final class LocalSession extends ChangeNotifier {
 
   /// Null while sync could not start; [syncProblem] says why.
   ZenSyncTransport? get transport => _transport;
-  String? get syncProblem => _syncProblem;
+  SyncProblem? get syncProblem => _syncProblem;
 
   ZenFolderChoice? get folder => _folder;
   bool get hasSyncKey => _syncKey != null;
@@ -430,7 +432,14 @@ final class LocalSession extends ChangeNotifier {
         _syncProblem = null;
       case ZenFailure(:final error):
         _transport = null;
-        _syncProblem = error.message;
+        // The error's text is English and for whoever builds the app: it goes to the log, and the
+        // person is told by the kind (ADR-162, ADR-147). The kind is the error's class because jZen
+        // gives no code (jZenDev/jZen#337): a `ZenValidationError` is also a damaged sync key, and a
+        // CloudKit failure is a `ZenUnknownError`, so neither sentence is always the right advice.
+        logFailure('Sync could not be started.', error);
+        _syncProblem = error is ZenValidationError
+            ? SyncProblem.refusedByBuild
+            : SyncProblem.couldNotStart;
     }
     if (!_closed) notifyListeners();
   }

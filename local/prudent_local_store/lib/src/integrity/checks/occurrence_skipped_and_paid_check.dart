@@ -58,22 +58,43 @@ final class OccurrenceSkippedAndPaidCheck implements IntegrityCheck {
   /// Takes the skip back on the state as it stands when the person acts, and only while the state is
   /// still skipped and the confirming record is still there: with the payment deleted elsewhere, the
   /// skip is the whole truth and is not the person's to take back from here (ADR-149).
+  ///
+  /// It also marks the payment it keeps (`Record.kept_by_repairs`, ADR-157), in the same write. A
+  /// device that deletes the payment without having seen the mark meets a delete-against-edit
+  /// conflict, so a skip taken back here and a payment deleted on another device before either
+  /// heard of the other are asked about, instead of leaving a planned occurrence with no money and
+  /// no issue.
   static Future<ZenResult<Object?>> _clearSkip(
     PrudentLocalStore store,
     String stateId,
     String confirming,
   ) async {
+    final Record payment;
+    switch (store.records.get(confirming)) {
+      case ZenSuccess(:final data):
+        payment = data;
+      case ZenFailure(error: ZenNotFoundError()):
+        return ZenResult.err(Repairs.issueGone);
+      case ZenFailure(:final error):
+        return ZenResult.err(error);
+    }
     switch (store.occurrences.get(stateId)) {
       case ZenSuccess(:final data):
-        return store.putOccurrenceState(
-          data.deepCopy()..clearSkipped(),
-          expect: Repairs.both(
-            Repairs.whileBroken<OccurrenceState>(
-              (current) => current.skipped && store.records.get(confirming).isSuccess,
+        final batch = StoreBatch(store)
+          ..putOccurrenceState(
+            data.deepCopy()..clearSkipped(),
+            expect: Repairs.both(
+              Repairs.whileBroken<OccurrenceState>(
+                (current) => current.skipped && store.records.get(confirming).isSuccess,
+              ),
+              WriteExpects.asRead(data),
             ),
-            WriteExpects.asRead(data),
-          ),
-        );
+          )
+          ..putRecord(
+            payment.deepCopy()..keptByRepairs = payment.keptByRepairs + 1,
+            expect: WriteExpects.asRead(payment),
+          );
+        return store.writeAll(batch);
       case ZenFailure(error: ZenNotFoundError()):
         return ZenResult.err(Repairs.issueGone);
       case ZenFailure(:final error):

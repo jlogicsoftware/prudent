@@ -133,6 +133,20 @@ const Account$json = {
       '10': 'eligibleForGoals'
     },
     {'1': 'account_number', '3': 8, '4': 1, '5': 9, '10': 'accountNumber'},
+    {
+      '1': 'cleared_account_number',
+      '3': 9,
+      '4': 1,
+      '5': 9,
+      '10': 'clearedAccountNumber'
+    },
+    {
+      '1': 'cleared_while_held_by',
+      '3': 10,
+      '4': 3,
+      '5': 9,
+      '10': 'clearedWhileHeldBy'
+    },
   ],
 };
 
@@ -143,7 +157,9 @@ final $typed_data.Uint8List accountDescriptor = $convert.base64Decode(
     'CFIGYWN0aXZlEigKEGluY2x1ZGVfaW5fdG90YWwYBSABKAhSDmluY2x1ZGVJblRvdGFsEi4KE2'
     'luY2x1ZGVfaW5fb3ZlcnZpZXcYBiABKAhSEWluY2x1ZGVJbk92ZXJ2aWV3EiwKEmVsaWdpYmxl'
     'X2Zvcl9nb2FscxgHIAEoCFIQZWxpZ2libGVGb3JHb2FscxIlCg5hY2NvdW50X251bWJlchgIIA'
-    'EoCVINYWNjb3VudE51bWJlcg==');
+    'EoCVINYWNjb3VudE51bWJlchI0ChZjbGVhcmVkX2FjY291bnRfbnVtYmVyGAkgASgJUhRjbGVh'
+    'cmVkQWNjb3VudE51bWJlchIxChVjbGVhcmVkX3doaWxlX2hlbGRfYnkYCiADKAlSEmNsZWFyZW'
+    'RXaGlsZUhlbGRCeQ==');
 
 @$core.Deprecated('Use accountCurrencyDescriptor instead')
 const AccountCurrency$json = {

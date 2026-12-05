@@ -144,6 +144,14 @@ final class Ledger {
       eligibleForGoals: request.eligibleForGoals,
       accountNumber: request.accountNumber,
     );
+    // The trace of a repair that cleared the number stays through an edit that does not give the
+    // account a number: a rename must not make `account.number_lost` disappear while no account
+    // holds the number (ADR-157). A number given on purpose ends the wait.
+    if (account.accountNumber.isEmpty && current.clearedAccountNumber.isNotEmpty) {
+      account
+        ..clearedAccountNumber = current.clearedAccountNumber
+        ..clearedWhileHeldBy.addAll(current.clearedWhileHeldBy);
+    }
     final openings = _openings(
       request.balances,
       inUse: _currenciesInUse(view, current.id),
