@@ -36,7 +36,7 @@ its generate/verify loop and the round-trip suite that proves it are in place �
 `task verify:contracts` (the drift gate; `task generate` regenerates without it) and
 `task zen:test:client` are the commands that check them. Run the client suite through that task (or
 with `--dart-define=ZEN_ENV=local --dart-define=ZEN_PLATFORM=<platform>`): a bare `flutter test` has no
-`ZEN_PLATFORM`, so `popup_test.dart` skips itself and names this command instead of failing. The whole loop is consumed from jZen's
+`ZEN_PLATFORM`, so `popup_test.dart` skips itself and names this command instead of failing. `task test:client:mobile` (ADR-155, CI) compiles `packages/prudent_ui` and `local/prudent_local_client` for `ios` and `android` too; `client/` is not in it yet (its date helper drives the Material calendar). The whole loop is consumed from jZen's
 `Taskfile.app.yml`, not hand-rolled: ADR-027 (jZen #74) finished the migration ADR-007 began, and
 `server/openapi.json` is no longer tracked — the admin panel's `schema.generated.ts` is the
 tracked artifact the gate watches.
@@ -353,7 +353,7 @@ rows 6.1–6.28, 6.46–6.50, 6.54 in the server's order; the summary, carry-ove
 write rechecking its rule inside the store's turn through jZen's `expect` (#251), edits against the exact version read;
 `EnvelopeBelowZeroCheck` and `ArchivedGoalMoneyCheck`, whose repair entry's id derives from the entries it compensates, so
 two devices applying one repair write one record, and `RepairsMadeApartCheck` undoes two made from different reads (ADR-120); `GoalArithmetic` held to `golden/goal_progress.json`; ten parity scenarios (`budget_*`, `carry_over*`, `goal*`, `free_money`) agree with the live server.
-`JZEN_REF` is `f1ecc9a` (the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142, to `d13951e` for admin advisory fixes alone and to `f1ecc9a` in ADR-154 for jZen's `zen:secrets:*` tasks (jZen #318): `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
+`JZEN_REF` is `bc6256f` (jZen #322, the iOS tab bar's contrast, ADR-155; the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142, to `d13951e` for admin advisory fixes alone and to `f1ecc9a` in ADR-154 for jZen's `zen:secrets:*` tasks (jZen #318) and on to `bc6256f`: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
 Unit 7 (ADR-118) is analytics: `Analytics` in `local/prudent_local_store/lib/src/analytics/` answers spend by category and by period with
 `AnalyticsResource`'s semantics (expenses only; a transfer, a correction, income and a refund are not spend; one currency, never
 inferred; whole-month windows; the UTC anchor), as `Settled`, leaving out of a figure only a record whose dispute changes *that* figure

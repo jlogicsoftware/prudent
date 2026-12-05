@@ -65,7 +65,9 @@ env:
   # scripts/secret_bundle.sh and its tests call (ADR-154).
   # Includes jZen #318 (f1ecc9a, ADR-091): the zen:secrets:* tasks and scripts/zen-secrets.py that
   # deploy:cloudrun's secrets bundle reads through scripts/secret_bundle.sh (ADR-154).
-  JZEN_REF: f1ecc9a7ffebabc8adcf662b578ed780cad4c061
+  # Includes jZen #322 (bc6256f, jZenDev/jZen#321): the iOS tab bar's unselected labels reach 4.5:1, which
+  # Prudent Local's accessibility suite compiled for ios needs (jlogicsoftware/prudent#324, ADR-155).
+  JZEN_REF: bc6256f950b88b3f3743af83a1fdd77090d611dc
 
 jobs:
   # Contract drift, the boundary gate, the Dart/Flutter suites, and the admin typecheck. Needs the
@@ -269,6 +271,14 @@ jobs:
       - name: Client suites
         working-directory: prudent
         run: task zen:test:client
+
+      # The suites above are compiled for the HOST (linux here), so no test declared under
+      # `if (zenIsMobile)` is registered and no zenIsIOS / zenIsAndroid branch runs (issue #324: Prudent
+      # Local's suite failed on both and nothing saw it). This compiles every Flutter suite for ios and
+      # for android, on the Dart VM.
+      - name: Client suites compiled for ios and android
+        working-directory: prudent
+        run: task test:client:mobile
 
       # Prudent Local's domain core (unit 3 of docs/implemented-plans/PRUDENT-LOCAL-PLAN.md, ADR-107): the
       # server's rules in pure Dart, held to the JVM by committed golden vectors, and the parity

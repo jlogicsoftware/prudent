@@ -13,6 +13,37 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-155 — Prudent Local's and the shared screens' suites are also compiled for ios and android, and `task test:client:mobile` runs them in CI
+
+**Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-099, ADR-121; jZenDev/jZen#301. Issue jlogicsoftware/prudent#324.
+
+### Context
+
+`zen:test:client` compiles every Flutter suite with the host's `ZEN_PLATFORM` (`linux` in CI), a compile-time constant. The `zenIsIOS` and
+`zenIsAndroid` branches were never built by a test and a test under `if (zenIsMobile)` was not even registered, so Prudent Local's suite
+had been failing with the iOS and Android defines for several branches without anything showing it.
+
+### Decision
+
+- **`task test:client:mobile`** runs every Flutter package with tests under `MOBILE_DART_ROOTS` (`packages/prudent_ui`,
+  `local/prudent_local_client`) with `ZEN_PLATFORM=ios` and then `android`, on the Dart VM. It fails when it finds no package. CI runs it in `gates` after
+  the host suites. It is jZen's own `test:client:mobile` for Prudent's packages.
+- **`client/` is not in `MOBILE_DART_ROOTS`** yet: with the iOS define 12 tests of `client/test/record_forms_test.dart` fail, because their
+  date helper taps "OK" in the Material calendar and iOS opens a Cupertino picker. That is a defect of the test's driver, left for its own change; add `client` to
+  the variable when it passes.
+- **The harness** (`LocalAppHarness.openTab`) reads the phone bar's "More" from the running navigation's own localizations, not the English one, so the Ukrainian
+  and Polish `move_in_test` cases open Settings on a phone.
+- **Settings** (`packages/prudent_ui/lib/settings.dart`) no longer stretches its scrolling column to the page with `IntrinsicHeight` and a `Spacer`. Compiled for
+  Android on a 390 x 844 screen the column measured 46 px shorter than its children, so the last entries could not be scrolled to. The entries scroll and Log Out sits below them.
+
+### The contrast failure was jZen's, and is consumed
+
+The unselected labels of `ZenNavigation`'s iOS tab bar were 2.71:1 (`0xFF999999` on `0xFFF9F9F9`, 10 pt) and failed the two phone-bar tests of
+`accessibility_test.dart` with `ZEN_PLATFORM=ios`. It is a framework control with no colour parameter, so it was filed as jZenDev/jZen#321 and the tests were left red,
+not skipped or narrowed. jZen PR #322 (`bc6256f`) fixed it, `JZEN_REF` moved to it, and the suite passes with the macOS, iOS and Android defines.
+
+---
+
 ## ADR-154 — Prudent keeps its nine secrets as the keys of one Secret Manager secret, a properties file mounted into the container
 
 **Date:** 2026-12-04. **Status:** accepted. **Refines:** ADR-070, ADR-073, ADR-075, ADR-085 (which secrets there are; unchanged), ADR-065 and ADR-066 (the deploy and
