@@ -495,9 +495,9 @@ Known work left by the plan, each with its issue:
 
 - The Local occurrence and reminder lists do not answer `Settled` — jlogicsoftware/prudent#274 (nit of the review of #269).
 - Android release uses the debug key; iOS, macOS and Windows have no real signing — jlogicsoftware/prudent#275 (the real signing configuration also serves unit 12).
-- One low finding from the review of #265: a conflict about a record's account alone leaves it out of both analytics figures, though neither reads
-  the account — jlogicsoftware/prudent#276. jZenDev/jZen#286 (`ZenConflict.sides` could omit a disputed value) is consumed (ADR-142), so it is no
-  longer blocked. The review's other four findings under that issue are done.
+- Done: the low findings from the review of #265 — jlogicsoftware/prudent#276. A conflict about a record's account alone no longer leaves it out of
+  the analytics figures (ADR-160, on jZenDev/jZen#286, consumed in ADR-142); the other four were done by #308, and ADR-160 adds the one-cent
+  mutation check on the large generated run.
 - Integrity repairs ask for a choice or a name through jZen's own prompts — jlogicsoftware/prudent#277, done by ADR-140 and, for a
   choice with one candidate, ADR-142.
 - Nits from the reviews of #269 and #272 (unreadable-store 'Retry', raw English `syncProblem`, the comment
