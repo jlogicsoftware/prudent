@@ -22,6 +22,7 @@ import 'package:prudent_proto/generated/prudent/v1/records.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/reminders.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/settings.pb.dart';
 import 'package:prudent_ui/account/settled_accounts.dart';
+import 'package:prudent_ui/plan/settled_planned.dart';
 import 'package:prudent_ui/prudent_repository.dart';
 import 'package:prudent_ui/record/record_filter.dart';
 import 'package:prudent_ui/settled_figures.dart';
@@ -421,9 +422,9 @@ final class LocalPrudentRepository implements PrudentRepository {
 
   // ── Plans, occurrences and reminders (unit 6b, ADR-119) ────────────────────────────────────
   //
-  // An occurrence list leaves out a plan two devices disagree about (`Settled.unsettled`); the conflict
-  // banner names it. The planned cash flow is expected money, not a balance, and does not yet carry
-  // the count beside it (ADR-121, "Not verified").
+  // An occurrence or reminder list leaves out a plan two devices disagree about (`Settled.unsettled`,
+  // keyed by plan id) and answers it beside the list ([SettledPlanned], ADR-163), so the overview's
+  // planned cash flow, the reminder centre and a plan's own page say what they leave out.
 
   @override
   Future<ZenResult<ListPlansResponse>> listPlans() => plans().listPlans();
@@ -441,13 +442,13 @@ final class LocalPrudentRepository implements PrudentRepository {
       _empty(await plans().deletePlan(id), Plan.new);
 
   @override
-  Future<ZenResult<ListOccurrencesResponse>> listUpcomingOccurrences({
+  Future<ZenResult<SettledPlanned<ListOccurrencesResponse>>> listUpcomingOccurrences({
     int? days,
-  }) async => _value(await plans().upcoming(days: days, asOf: now()));
+  }) async => _planned(await plans().upcoming(days: days, asOf: now()));
 
   @override
-  Future<ZenResult<ListOccurrencesResponse>> listOverdueOccurrences() async =>
-      _value(await plans().overdue(asOf: now()));
+  Future<ZenResult<SettledPlanned<ListOccurrencesResponse>>> listOverdueOccurrences() async =>
+      _planned(await plans().overdue(asOf: now()));
 
   @override
   Future<ZenResult<PlanOccurrence>> skipOccurrence(String id) =>
@@ -464,8 +465,8 @@ final class LocalPrudentRepository implements PrudentRepository {
   ]) => plans().confirm(id, request ?? ConfirmOccurrenceRequest(), asOf: now());
 
   @override
-  Future<ZenResult<ListRemindersResponse>> listReminders() async =>
-      _value(await plans().reminders(asOf: now()));
+  Future<ZenResult<SettledPlanned<ListRemindersResponse>>> listReminders() async =>
+      _planned(await plans().reminders(asOf: now()));
 
   @override
   Future<ZenResult<DueReminder>> markReminderRead(String occurrenceId) =>
@@ -476,8 +477,8 @@ final class LocalPrudentRepository implements PrudentRepository {
       plans().markUnread(occurrenceId, asOf: now());
 
   @override
-  Future<ZenResult<ListRemindersResponse>> markAllRemindersRead() async =>
-      _value(await plans().markAllRead(asOf: now()));
+  Future<ZenResult<SettledPlanned<ListRemindersResponse>>> markAllRemindersRead() async =>
+      _planned(await plans().markAllRead(asOf: now()));
 
   // ── Analytics (unit 7, ADR-118) ─────────────────────────────────────────────────────────────
 
@@ -522,6 +523,16 @@ final class LocalPrudentRepository implements PrudentRepository {
     ),
     ZenFailure(:final error) => ZenResult.err(error),
   };
+
+  /// A plan list with the plans it leaves out: the keys of [Settled.unsettled], which the plan ledger
+  /// keys by plan id (ADR-163).
+  static ZenResult<SettledPlanned<T>> _planned<T>(ZenResult<Settled<T>> result) =>
+      switch (result) {
+        ZenSuccess(:final data) => ZenResult.ok(
+          SettledPlanned(data.value, data.unsettled.keys.toList()..sort()),
+        ),
+        ZenFailure(:final error) => ZenResult.err(error),
+      };
 
   static ZenResult<T> _value<T>(ZenResult<Settled<T>> result) =>
       switch (result) {

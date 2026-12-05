@@ -14,6 +14,7 @@ import 'package:prudent_proto/generated/prudent/v1/reminders.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/privacy.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/settings.pb.dart';
 import 'package:prudent_ui/account/settled_accounts.dart';
+import 'package:prudent_ui/plan/settled_planned.dart';
 import 'package:prudent_ui/prudent_repository.dart';
 import 'package:prudent_ui/record/record_filter.dart';
 import 'package:prudent_ui/settled_figures.dart';
@@ -426,6 +427,10 @@ class ServerPrudentRepository implements PrudentRepository {
     ),
   );
 
+  /// The server holds one copy of the ledger, so a list it answers leaves no plan out (ADR-163).
+  static ZenResult<SettledPlanned<T>> _settledPlans<T>(ZenResult<T> result) =>
+      result.fold((value) => ZenResult.ok(SettledPlanned(value)), ZenResult.err);
+
   /// The server holds one copy of the ledger, so its figures leave nothing out (ADR-113, ADR-116).
   static ZenResult<SettledFigures<T>> _settled<T>(ZenResult<T> result) =>
       result.fold((value) => ZenResult.ok(SettledFigures(value)), ZenResult.err);
@@ -529,25 +534,26 @@ class ServerPrudentRepository implements PrudentRepository {
   /// Occurrences from today (in each plan's time zone) to [days] ahead, in any state, so what was
   /// skipped or confirmed early stays visible. The server defaults to 30 and accepts 1-366.
   @override
-  Future<ZenResult<ListOccurrencesResponse>> listUpcomingOccurrences({
+  Future<ZenResult<SettledPlanned<ListOccurrencesResponse>>> listUpcomingOccurrences({
     int? days,
-  }) {
+  }) async {
     final path =
         days == null
             ? '$_occurrencesPath/upcoming'
             : '$_occurrencesPath/upcoming?${_encodeQuery({'days': '$days'})}';
-    return _client.get<ListOccurrencesResponse>(
-      ListOccurrencesResponse.new,
-      path,
+    return _settledPlans(
+      await _client.get<ListOccurrencesResponse>(ListOccurrencesResponse.new, path),
     );
   }
 
   /// Occurrences still planned whose date has passed in their plan's time zone.
   @override
-  Future<ZenResult<ListOccurrencesResponse>> listOverdueOccurrences() =>
-      _client.get<ListOccurrencesResponse>(
-        ListOccurrencesResponse.new,
-        '$_occurrencesPath/overdue',
+  Future<ZenResult<SettledPlanned<ListOccurrencesResponse>>> listOverdueOccurrences() async =>
+      _settledPlans(
+        await _client.get<ListOccurrencesResponse>(
+          ListOccurrencesResponse.new,
+          '$_occurrencesPath/overdue',
+        ),
       );
 
   /// The user decided this occurrence will not happen. Refused (409) unless it is planned.
@@ -583,8 +589,9 @@ class ServerPrudentRepository implements PrudentRepository {
   /// Every reminder due or overdue now — a still-planned occurrence of a plan whose reminder is on,
   /// within its lead time or past its date — oldest date first, with each one's read state.
   @override
-  Future<ZenResult<ListRemindersResponse>> listReminders() =>
-      _client.get<ListRemindersResponse>(ListRemindersResponse.new, _remindersPath);
+  Future<ZenResult<SettledPlanned<ListRemindersResponse>>> listReminders() async => _settledPlans(
+    await _client.get<ListRemindersResponse>(ListRemindersResponse.new, _remindersPath),
+  );
 
   /// Marks one reminder read, addressed by its occurrence's id. Refused (409) for an occurrence
   /// that has no reminder right now, so a client that is behind refetches rather than guesses.
@@ -599,8 +606,13 @@ class ServerPrudentRepository implements PrudentRepository {
 
   /// Marks every current reminder read and answers with the list as it now stands.
   @override
-  Future<ZenResult<ListRemindersResponse>> markAllRemindersRead() =>
-      _client.post<ListRemindersResponse>(ListRemindersResponse.new, '$_remindersPath/read-all');
+  Future<ZenResult<SettledPlanned<ListRemindersResponse>>> markAllRemindersRead() async =>
+      _settledPlans(
+        await _client.post<ListRemindersResponse>(
+          ListRemindersResponse.new,
+          '$_remindersPath/read-all',
+        ),
+      );
 
   // --- Settings -----------------------------------------------------------------------------------
 

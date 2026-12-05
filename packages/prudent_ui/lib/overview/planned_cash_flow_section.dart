@@ -7,6 +7,7 @@ import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../providers.dart';
 import '../plan/plans_screen.dart';
+import '../plan/unsettled_plans_note.dart';
 import 'planned_cash_flow.dart';
 import 'planned_cash_flow_row.dart';
 
@@ -49,11 +50,20 @@ class PlannedCashFlowSection extends ConsumerWidget {
               onRetry: () => ref.invalidate(plannedOccurrencesProvider),
               compact: true,
             ),
-            data: (occurrences) {
-              final flows = plannedCashFlowByCurrency(occurrences, accounts, mainCurrency);
-              if (flows.isEmpty) return Text(t.plannedCashFlowEmpty(plannedCashFlowDays));
+            data: (answer) {
+              final flows = plannedCashFlowByCurrency(answer.value, accounts, mainCurrency);
+              // What the figures leave out is said above them, empty or not (ADR-163).
+              final note = UnsettledPlansNote(count: answer.leftOut);
+              if (flows.isEmpty) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [note, Text(t.plannedCashFlowEmpty(plannedCashFlowDays))],
+                );
+              }
               return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  note,
                   for (final entry in flows.entries)
                     Card(
                       child: Padding(

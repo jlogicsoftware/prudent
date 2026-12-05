@@ -1214,7 +1214,9 @@ void main() {
         expect(uris[0].path, '/api/v1/occurrences/upcoming');
         expect(uris[0].hasQuery, isFalse);
         expect(uris[1].queryParameters['days'], '60');
-        final decoded = defaulted.fold((r) => r.occurrences, (e) => throw e);
+        final decoded = defaulted.fold((r) => r.value.occurrences, (e) => throw e);
+        // The server holds one copy of the ledger: it leaves no plan out (ADR-163).
+        expect(defaulted.fold((r) => r.leftOutPlans, (e) => throw e), isEmpty);
         expect(decoded.map((o) => o.status), [
           OccurrenceStatus.OCCURRENCE_STATUS_PLANNED,
           OccurrenceStatus.OCCURRENCE_STATUS_COMPLETED,
@@ -1241,7 +1243,7 @@ void main() {
 
       expect(uri!.path, '/api/v1/occurrences/overdue');
       expect(
-        result.fold((r) => r.occurrences.single.status, (e) => throw e),
+        result.fold((r) => r.value.occurrences.single.status, (e) => throw e),
         OccurrenceStatus.OCCURRENCE_STATUS_OVERDUE,
       );
     });
@@ -1472,7 +1474,8 @@ void main() {
       final result = await repository.listReminders();
 
       expect(calls, ['GET /api/v1/reminders']);
-      final reminders = result.fold((r) => r.reminders, (e) => throw e);
+      final reminders = result.fold((r) => r.value.reminders, (e) => throw e);
+      expect(result.fold((r) => r.leftOut, (e) => throw e), 0);
       expect(reminders.map((r) => r.occurrence.id), ['occ-1', 'occ-2']);
       expect(reminders.map((r) => r.read), [false, true]);
       expect(reminders.first.leadDays, 2);
@@ -1503,7 +1506,7 @@ void main() {
       ]);
       expect(read.fold((r) => r.read, (e) => throw e), isTrue);
       expect(unread.fold((r) => r.read, (e) => throw e), isFalse);
-      expect(all.fold((r) => r.reminders.single.read, (e) => throw e), isTrue);
+      expect(all.fold((r) => r.value.reminders.single.read, (e) => throw e), isTrue);
     });
 
     test('a conflict surfaces as an error, not as an empty reminder', () async {

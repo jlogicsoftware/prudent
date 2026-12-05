@@ -281,4 +281,103 @@ void main() {
       );
     }
   });
+
+  test(
+    'a plan one device deleted, one edited with its reminder on and one with it off, is named by the reminder list',
+    () async {
+      // Three devices, so the delete conflict has two value sides (jZen ADR-089). The store shows each
+      // field from its latest version: the phone writes last, so the shown plan has its reminder off
+      // while the laptop's side has it on. A list that skipped a plan whose reminder is off before it
+      // looked for the dispute would say "no reminders" and nothing more.
+      final trio = await TwoDevices.create(withTablet: true);
+      addTearDown(trio.dispose);
+      final laptopPlans = PlanLedger(trio.laptop.store);
+      final phonePlans = PlanLedger(trio.phone.store);
+      final tabletPlans = PlanLedger(trio.tablet!.store);
+      final world = await planWorld(Ledger(trio.laptop.store));
+      final plan = Device.ok(
+        await laptopPlans.createPlan(
+          planRequest(world, reminder: wire.Reminder(enabled: true, leadDays: 7)),
+        ),
+      );
+      await trio.sync();
+      // Each device changes the reminder differently, so the reminder itself is disputed and no side
+      // is merged into the other's.
+      wire.UpdatePlanRequest startingOn(String start, {required bool reminder}) => updateOf(
+        planRequest(
+          world,
+          recurrence_: recurrence(start: start),
+          reminder: wire.Reminder(enabled: reminder, leadDays: reminder ? 3 : 7),
+        ),
+      );
+      Device.ok(await tabletPlans.deletePlan(plan.id));
+      Device.ok(await laptopPlans.replacePlan(plan.id, startingOn('2026-11-22', reminder: true)));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      Device.ok(await phonePlans.replacePlan(plan.id, startingOn('2026-11-24', reminder: false)));
+      await trio.sync();
+      for (final device in [trio.laptop, trio.phone, trio.tablet!]) {
+        final conflict = Device.ok(device.store.plans.conflicts()).single;
+        expect(conflict.isDeleteConflict, isTrue, reason: device.name);
+        expect(
+          Device.ok(device.store.plans.get(plan.id)).reminder.enabled,
+          isFalse,
+          reason: '${device.name} shows the phone\'s version, which has the reminder off',
+        );
+        final plans = PlanLedger(device.store);
+        final reminders = Device.ok(await plans.reminders(asOf: noon));
+        expect(reminders.value.reminders, isEmpty);
+        expect(reminders.unsettled.keys, [plan.id], reason: '${device.name}: a dropped reminder is said');
+        expect(Device.ok(await plans.markAllRead(asOf: noon)).unsettled.keys, [plan.id]);
+      }
+    },
+  );
+
+  test(
+    'a plan whose reminder one device switched off and the other changed is named by the reminder list',
+    () async {
+      final s = await synced();
+      // The phone writes first and the laptop last, so the value the store shows (each field from its
+      // latest version) has the reminder off while the phone's side has it on.
+      Device.ok(
+        await phone.replacePlan(
+          s.plan.id,
+          updateOf(
+            planRequest(s.world, amount: -200, reminder: wire.Reminder(enabled: true, leadDays: 3)),
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      Device.ok(
+        await laptop.replacePlan(
+          s.plan.id,
+          updateOf(
+            planRequest(
+              s.world,
+              amount: -100,
+              reminder: wire.Reminder(enabled: false, leadDays: 7),
+            ),
+          ),
+        ),
+      );
+      await devices.sync();
+      for (final plans in [laptop, phone]) {
+        final reminders = Device.ok(await plans.reminders(asOf: noon));
+        expect(reminders.value.reminders, isEmpty);
+        expect(reminders.unsettled.keys, [s.plan.id], reason: 'the plan may remind, so say so');
+      }
+    },
+  );
+
+  test('a disputed plan that never reminds is not named by the reminder list', () async {
+    final world = await planWorld(laptopLedger);
+    final plan = Device.ok(await laptop.createPlan(planRequest(world)));
+    await devices.sync();
+    Device.ok(await laptop.replacePlan(plan.id, updateOf(planRequest(world, amount: -100))));
+    Device.ok(await phone.replacePlan(plan.id, updateOf(planRequest(world, amount: -200))));
+    await devices.sync();
+    for (final plans in [laptop, phone]) {
+      expect(Device.ok(await plans.reminders(asOf: noon)).isSettled, isTrue);
+      expect(Device.ok(await plans.upcoming(asOf: noon)).unsettled.keys, [plan.id]);
+    }
+  });
 }

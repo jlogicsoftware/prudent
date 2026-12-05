@@ -17,6 +17,7 @@ import 'package:prudent_proto/generated/prudent/v1/records.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/reminders.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/settings.pb.dart';
 import 'overview/planned_cash_flow.dart';
+import 'plan/settled_planned.dart';
 import 'prudent_repository.dart';
 import 'record/record_filter.dart';
 import 'settled_figures.dart';
@@ -466,14 +467,20 @@ final plannedCashFlowVisibleProvider = NotifierProvider<PlannedCashFlowVisibleNo
 /// [plannedCashFlowDays]. Both views generate what they read (ADR-039), so this is the only fetch
 /// the overview needs. Auto-disposed so hiding the section stops watching it, and a return to the
 /// overview reads fresh data — a confirmation elsewhere changes what is still expected.
-final plannedOccurrencesProvider = FutureProvider.autoDispose<List<PlanOccurrence>>((ref) async {
+///
+/// The answer carries the plans the two views leave out while devices disagree about them
+/// (ADR-163), so the section can say what its figures leave out.
+final plannedOccurrencesProvider = FutureProvider.autoDispose<SettledPlanned<List<PlanOccurrence>>>((
+  ref,
+) async {
   final repository = ref.watch(prudentRepositoryProvider);
   final overdue = await repository.listOverdueOccurrences();
   final upcoming = await repository.listUpcomingOccurrences(days: plannedCashFlowDays);
-  return [
-    ...overdue.fold((response) => response.occurrences, (error) => throw error),
-    ...upcoming.fold((response) => response.occurrences, (error) => throw error),
-  ];
+  return SettledPlanned.join(
+    overdue.fold((answer) => answer, (error) => throw error),
+    upcoming.fold((answer) => answer, (error) => throw error),
+    (overdue, upcoming) => [...overdue.occurrences, ...upcoming.occurrences],
+  );
 });
 
 /// Every plan the user has, as the server (or the device's ledger) lists them: the plans screen's
@@ -491,18 +498,27 @@ const planOccurrencesDays = 366;
 /// those within [planOccurrencesDays], in the order the server gave them (date, then id). The server
 /// has no per-plan route, so this reads both views and keeps the plan's own; both generate what they
 /// read (ADR-039), so nothing here works out a date.
-final planOccurrencesProvider = FutureProvider.autoDispose.family<List<PlanOccurrence>, String>((
-  ref,
-  planId,
-) async {
-  final repository = ref.watch(prudentRepositoryProvider);
-  final overdue = await repository.listOverdueOccurrences();
-  final upcoming = await repository.listUpcomingOccurrences(days: planOccurrencesDays);
-  return [
-    ...overdue.fold((response) => response.occurrences, (error) => throw error),
-    ...upcoming.fold((response) => response.occurrences, (error) => throw error),
-  ].where((o) => o.planId == planId).toList(growable: false);
-});
+///
+/// The answer says whether this plan is one the views leave out while devices disagree about it
+/// (ADR-163); the other plans the views leave out are not this page's to name.
+final planOccurrencesProvider = FutureProvider.autoDispose
+    .family<SettledPlanned<List<PlanOccurrence>>, String>((ref, planId) async {
+      final repository = ref.watch(prudentRepositoryProvider);
+      final overdue = await repository.listOverdueOccurrences();
+      final upcoming = await repository.listUpcomingOccurrences(days: planOccurrencesDays);
+      final both = SettledPlanned.join(
+        overdue.fold((answer) => answer, (error) => throw error),
+        upcoming.fold((answer) => answer, (error) => throw error),
+        (overdue, upcoming) => [
+          ...overdue.occurrences,
+          ...upcoming.occurrences,
+        ].where((o) => o.planId == planId).toList(growable: false),
+      );
+      return SettledPlanned(both.value, [
+        for (final left in both.leftOutPlans)
+          if (left == planId) left,
+      ]);
+    });
 
 // ---------------------------------------------------------------------------------------------
 // Reminders — due and overdue planned occurrences, and whether each has been read (M5,
@@ -516,13 +532,16 @@ final planOccurrencesProvider = FutureProvider.autoDispose.family<List<PlanOccur
 /// The one thing the client changes is the read flag; each change replaces the reminder the server
 /// answered with rather than flipping a local bit, so what is drawn is what is stored. Anything
 /// that resolves an occurrence ends its reminder, which [OccurrenceActions] refetches.
-class RemindersNotifier extends AsyncNotifier<List<DueReminder>> {
+///
+/// The list carries the plans it leaves out while devices disagree about them (ADR-163), so the
+/// reminder centre can say so; a change of one reminder keeps that caveat.
+class RemindersNotifier extends AsyncNotifier<SettledPlanned<List<DueReminder>>> {
   PrudentRepository get _repository => ref.read(prudentRepositoryProvider);
 
   @override
-  Future<List<DueReminder>> build() async {
+  Future<SettledPlanned<List<DueReminder>>> build() async {
     final result = await _repository.listReminders();
-    return result.fold((response) => response.reminders, (error) => throw error);
+    return result.fold((answer) => answer.withValue(answer.value.reminders), (error) => throw error);
   }
 
   Future<void> markRead(String occurrenceId) async {
@@ -537,25 +556,30 @@ class RemindersNotifier extends AsyncNotifier<List<DueReminder>> {
 
   Future<void> markAllRead() async {
     final result = await _repository.markAllRemindersRead();
-    state = AsyncValue.data(result.fold((response) => response.reminders, (error) => throw error));
+    state = AsyncValue.data(
+      result.fold((answer) => answer.withValue(answer.value.reminders), (error) => throw error),
+    );
   }
 
   void _replace(DueReminder reminder) {
-    state = AsyncValue.data([
-      for (final r in state.value ?? const <DueReminder>[])
-        if (r.occurrence.id == reminder.occurrence.id) reminder else r,
-    ]);
+    final current = state.value ?? const SettledPlanned<List<DueReminder>>([]);
+    state = AsyncValue.data(
+      current.withValue([
+        for (final r in current.value)
+          if (r.occurrence.id == reminder.occurrence.id) reminder else r,
+      ]),
+    );
   }
 }
 
-final remindersProvider = AsyncNotifierProvider<RemindersNotifier, List<DueReminder>>(
+final remindersProvider = AsyncNotifierProvider<RemindersNotifier, SettledPlanned<List<DueReminder>>>(
   RemindersNotifier.new,
 );
 
 /// How many reminders are unread: what the bell's badge shows. Zero while loading or after a
 /// failed load, because a badge that guesses is worse than none.
 final unreadReminderCountProvider = Provider<int>(
-  (ref) => (ref.watch(remindersProvider).value ?? const <DueReminder>[]).where((r) => !r.read).length,
+  (ref) => (ref.watch(remindersProvider).value?.value ?? const <DueReminder>[]).where((r) => !r.read).length,
 );
 
 /// Resolving a planned occurrence from the screen a reminder opens: skip, restore, or confirm it

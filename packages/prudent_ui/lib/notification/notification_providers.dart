@@ -46,6 +46,10 @@ final reminderNotificationClockProvider = Provider<DateTime Function()>((ref) =>
 /// wanted set from what the server says now and reconciles to it, so a pass never needs to know what
 /// changed and repeating one changes nothing. A failure to read or to schedule is the provider's
 /// error state, not swallowed: the in-app reminder centre does not depend on it.
+///
+/// A plan two devices disagree about has no occurrence in what the repository answers (ADR-163), so
+/// it gets no notification until the person settles it; the reminder centre says so, and the pass
+/// that follows the store's change schedules it then.
 final reminderNotificationSyncProvider = FutureProvider.autoDispose<ReminderNotificationResult>((ref) async {
   ref.watch(reminderScheduleRevisionProvider);
   // A pass superseded while it reads has data older than the one that replaced it, and must not
@@ -68,7 +72,7 @@ final reminderNotificationSyncProvider = FutureProvider.autoDispose<ReminderNoti
   final locale = ref.read(localeProvider);
   final notifications = planReminderNotifications(
     plans: plans.fold((response) => response.plans, (error) => throw error),
-    occurrences: upcoming.fold((response) => response.occurrences, (error) => throw error),
+    occurrences: upcoming.fold((answer) => answer.value.occurrences, (error) => throw error),
     now: ref.read(reminderNotificationClockProvider)(),
     t: lookupPrudentLocalizations(locale),
     locale: locale.toLanguageTag(),
