@@ -495,9 +495,9 @@ Known work left by the plan, each with its issue:
 
 - ~~The Local occurrence and reminder lists do not answer `Settled`~~ — done, jlogicsoftware/prudent#274 (nit of the review of #269), ADR-163: the four reads answer `SettledPlanned` and the screens name the plans they leave out in en/uk/pl.
 - Android release uses the debug key; iOS, macOS and Windows have no real signing — jlogicsoftware/prudent#275 (the real signing configuration also serves unit 12).
-- One low finding from the review of #265: a conflict about a record's account alone leaves it out of both analytics figures, though neither reads
-  the account — jlogicsoftware/prudent#276. jZenDev/jZen#286 (`ZenConflict.sides` could omit a disputed value) is consumed (ADR-142), so it is no
-  longer blocked. The review's other four findings under that issue are done.
+- Done: the low findings from the review of #265 — jlogicsoftware/prudent#276. A conflict about a record's account alone no longer leaves it out of
+  the analytics figures (ADR-160, on jZenDev/jZen#286, consumed in ADR-142); the other four were done by #308, and ADR-160 adds the one-cent
+  mutation check on the large generated run.
 - Integrity repairs ask for a choice or a name through jZen's own prompts — jlogicsoftware/prudent#277, done by ADR-140 and, for a
   choice with one candidate, ADR-142.
 - Nits from the reviews of #269 and #272 (unreadable-store 'Retry', raw English `syncProblem`, the comment
@@ -513,4 +513,7 @@ Known work left by the plan, each with its issue:
   fixed by ADR-142. A probe build on a Mac put up a panel for each of the three calls; no file was written or read through one,
   which is unit 12's.
 - Main's push run at `f858dbf` was red on a two-device test-harness flaw, fixed by jlogicsoftware/prudent#281 (ADR-126), green from `8447f8f` (see unit 11); the reference helper's same flaw is jZenDev/jZen#263, open.
-- The import crash test once saw the commit succeed — jlogicsoftware/prudent#282.
+- The import crash test once saw the commit succeed — jlogicsoftware/prudent#282, fixed in the test alone (`import_commit_failure_test.dart`). A journaled batch
+  replaces `meta.zen` plus one file per shard its keys fall in (64 shards), and the commit's record and session ids differ on every run, so about one run in 64
+  they shared a shard, the batch was two files and the hook that threw at the third never fired. Each round now crashes at a point taken from the hook's own total and
+  fails if the hook did not fire; the commit did go through the journaled batch, no write bypassed it.
