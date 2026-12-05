@@ -427,11 +427,11 @@ class ServerPrudentRepository implements PrudentRepository {
     ),
   );
 
-  /// The server holds one copy of the ledger, so its figures leave nothing out (ADR-113, ADR-116).
   /// The server holds one copy of the ledger, so a list it answers leaves no plan out (ADR-163).
   static ZenResult<SettledPlanned<T>> _settledPlans<T>(ZenResult<T> result) =>
       result.fold((value) => ZenResult.ok(SettledPlanned(value)), ZenResult.err);
 
+  /// The server holds one copy of the ledger, so its figures leave nothing out (ADR-113, ADR-116).
   static ZenResult<SettledFigures<T>> _settled<T>(ZenResult<T> result) =>
       result.fold((value) => ZenResult.ok(SettledFigures(value)), ZenResult.err);
 

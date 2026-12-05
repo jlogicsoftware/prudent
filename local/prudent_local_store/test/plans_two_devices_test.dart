@@ -281,4 +281,90 @@ void main() {
       );
     }
   });
+
+  test(
+    'a plan that exists only as the sides of a delete conflict is named by the reminder list',
+    () async {
+      // A third device, as in the delete-conflict case above: two value sides and a delete leave a
+      // plan the plan list does not hold, and its reminder is still one that was dropped.
+      final trio = await TwoDevices.create(withTablet: true);
+      addTearDown(trio.dispose);
+      final laptopPlans = PlanLedger(trio.laptop.store);
+      final phonePlans = PlanLedger(trio.phone.store);
+      final tabletPlans = PlanLedger(trio.tablet!.store);
+      final world = await planWorld(Ledger(trio.laptop.store));
+      final plan = Device.ok(
+        await laptopPlans.createPlan(
+          planRequest(world, reminder: wire.Reminder(enabled: true, leadDays: 7)),
+        ),
+      );
+      await trio.sync();
+      wire.UpdatePlanRequest startingOn(String start) => updateOf(
+        planRequest(
+          world,
+          recurrence_: recurrence(start: start),
+          reminder: wire.Reminder(enabled: true, leadDays: 7),
+        ),
+      );
+      Device.ok(await laptopPlans.replacePlan(plan.id, startingOn('2026-11-22')));
+      Device.ok(await phonePlans.replacePlan(plan.id, startingOn('2026-11-24')));
+      Device.ok(await tabletPlans.deletePlan(plan.id));
+      await trio.sync();
+      for (final plans in [laptopPlans, phonePlans, tabletPlans]) {
+        final reminders = Device.ok(await plans.reminders(asOf: noon));
+        expect(reminders.value.reminders, isEmpty);
+        expect(reminders.unsettled.keys, [plan.id], reason: 'a dropped reminder is said');
+        expect(Device.ok(await plans.markAllRead(asOf: noon)).unsettled.keys, [plan.id]);
+      }
+    },
+  );
+
+  test(
+    'a plan whose reminder one device switched off and the other changed is named by the reminder list',
+    () async {
+      final s = await synced();
+      // The phone writes first and the laptop last, so the value the store shows (each field from its
+      // latest version) has the reminder off while the phone's side has it on.
+      Device.ok(
+        await phone.replacePlan(
+          s.plan.id,
+          updateOf(
+            planRequest(s.world, amount: -200, reminder: wire.Reminder(enabled: true, leadDays: 3)),
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      Device.ok(
+        await laptop.replacePlan(
+          s.plan.id,
+          updateOf(
+            planRequest(
+              s.world,
+              amount: -100,
+              reminder: wire.Reminder(enabled: false, leadDays: 7),
+            ),
+          ),
+        ),
+      );
+      await devices.sync();
+      for (final plans in [laptop, phone]) {
+        final reminders = Device.ok(await plans.reminders(asOf: noon));
+        expect(reminders.value.reminders, isEmpty);
+        expect(reminders.unsettled.keys, [s.plan.id], reason: 'the plan may remind, so say so');
+      }
+    },
+  );
+
+  test('a disputed plan that never reminds is not named by the reminder list', () async {
+    final world = await planWorld(laptopLedger);
+    final plan = Device.ok(await laptop.createPlan(planRequest(world)));
+    await devices.sync();
+    Device.ok(await laptop.replacePlan(plan.id, updateOf(planRequest(world, amount: -100))));
+    Device.ok(await phone.replacePlan(plan.id, updateOf(planRequest(world, amount: -200))));
+    await devices.sync();
+    for (final plans in [laptop, phone]) {
+      expect(Device.ok(await plans.reminders(asOf: noon)).isSettled, isTrue);
+      expect(Device.ok(await plans.upcoming(asOf: noon)).unsettled.keys, [plan.id]);
+    }
+  });
 }

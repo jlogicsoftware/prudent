@@ -3,8 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../unsettled_note.dart';
 
-/// Said on one plan's page when its list of occurrences is empty because the person's devices
-/// disagree about that plan (Prudent Local, ADR-113, ADR-163). Draws nothing unless [leftOut].
+/// Said on one plan's page when the person's devices disagree about the plan, or about one of its
+/// planned transactions, so that the list below leaves out the ones they disagree about — all of the
+/// plan's, or only that one's (Prudent Local, ADR-113, ADR-163). It is shown above a list that may
+/// still hold the plan's other occurrences, so its words claim no more than that. Draws nothing
+/// unless [leftOut].
 class UnsettledPlanNote extends StatelessWidget {
   const UnsettledPlanNote({super.key, required this.leftOut});
 

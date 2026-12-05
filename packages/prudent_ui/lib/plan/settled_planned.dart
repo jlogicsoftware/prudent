@@ -13,9 +13,10 @@ final class SettledPlanned<T> {
   /// The list, its entries read from settled plans and occurrences only.
   final T value;
 
-  /// The ids of the plans the list leaves out, distinct and sorted. An occurrence two devices
-  /// disagree about (a skip against a payment) leaves out its plan's entry too, so this names plans,
-  /// not occurrences.
+  /// The ids of the plans the list leaves something out of, distinct and sorted: all of a plan's
+  /// entries when the devices disagree about the plan, or only the one they disagree about when it is
+  /// a single occurrence (a skip against a payment). It names plans, not occurrences, because that is
+  /// what the ledger keys its answer by and what a person settles; it does not say which of the two.
   final List<String> leftOutPlans;
 
   const SettledPlanned(this.value, [this.leftOutPlans = const []]);

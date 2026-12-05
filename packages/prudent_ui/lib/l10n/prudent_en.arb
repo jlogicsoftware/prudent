@@ -989,7 +989,7 @@
       }
     }
   },
-  "unsettledPlansNote": "{count, plural, =1{Leaves out the planned transactions of 1 plan your devices disagree about, until you settle it.} other{Leaves out the planned transactions of {count} plans your devices disagree about, until you settle them.}}",
+  "unsettledPlansNote": "{count, plural, =1{Leaves out planned transactions your devices disagree about, from 1 plan, until you settle them.} other{Leaves out planned transactions your devices disagree about, from {count} plans, until you settle them.}}",
   "@unsettledPlansNote": {
     "description": "Beside a list of planned occurrences or reminders that leaves out plans two devices disagree about (Prudent Local, ADR-113, ADR-163).",
     "placeholders": {
@@ -998,7 +998,7 @@
       }
     }
   },
-  "unsettledPlanNote": "Your devices disagree about this plan, so its planned transactions are left out until you settle it.",
+  "unsettledPlanNote": "Your devices disagree about this plan or one of its planned transactions, so the transactions they disagree about are left out until you settle it.",
   "@unsettledPlanNote": {
     "description": "On one plan's page, where its occurrences are left out because two devices disagree about the plan (Prudent Local, ADR-113, ADR-163)."
   },

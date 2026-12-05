@@ -29,16 +29,22 @@ beside the list said what it left out (ADR-121 listed this under "Not verified")
 
 ### Decision
 
-- **`SettledPlanned<T>`** (`packages/prudent_ui/lib/plan/settled_planned.dart`) is a list with `leftOutPlans`, the distinct sorted ids of the plans it leaves out. It
-  names plans, not occurrences, because that is what the ledger keys its answer by and what a person settles. `listUpcomingOccurrences`, `listOverdueOccurrences`,
+- **`SettledPlanned<T>`** (`packages/prudent_ui/lib/plan/settled_planned.dart`) is a list with `leftOutPlans`, the distinct sorted ids of the plans it leaves something out of. It
+  names plans, not occurrences, because that is what the ledger keys its answer by and what a person settles. A plan the devices disagree about leaves out all of its entries; a single
+  occurrence they disagree about (a skip against a payment) leaves out only that one, and still names its plan. **The words are chosen to be true of both** ("planned transactions your devices
+  disagree about, from N plans"; on a plan's page "this plan or one of its planned transactions"), so no note says a plan is left out whole while its other occurrences are listed. `listUpcomingOccurrences`, `listOverdueOccurrences`,
   `listReminders` and `markAllRemindersRead` of `PrudentRepository` answer `ZenResult<SettledPlanned<…>>`, as `listAccounts` answers `SettledAccounts` (ADR-113) and the
   figures answer `SettledFigures` (ADR-116). `ServerPrudentRepository` answers it with no plan left out: the server holds one copy of the ledger.
   `LocalPrudentRepository` answers `Settled.unsettled.keys`.
 - **The providers keep the caveat.** `plannedOccurrencesProvider` and `remindersProvider` hold a `SettledPlanned`; the overdue and upcoming answers of one screen are joined, so a
   plan either leaves out is counted once. `planOccurrencesProvider` keeps only its own plan, so a plan's page says whether *this* plan is left out. A reminder changed one at a
   time keeps the list's caveat.
+- **A disputed plan is named in every list, whatever its window** — the overdue list, the 30-day planned cash flow for a plan whose next date is a year away, the reminder list for a plan whose reminder
+  is off in the value the store shows. This is deliberate and conservative: the dispute may be about the date, or the reminder, that would have put an occurrence in the window, so no list can say the plan has
+  none. The reminder list does check the dispute before the reminder, and names a plan that may remind (the shown value or any side of the dispute has its reminder on), including one that exists only as
+  the sides of a delete conflict; a disputed plan that never reminds is not named there (`plans_two_devices_test.dart`).
 - **The screens say so, beside the list, in `en`, `uk` and `pl`:** `UnsettledPlansNote` (`unsettledPlansNote`, a count of plans) above the overview's planned cash flow and the reminder
-  centre's list — empty or not, because an empty list that leaves a plan out is not "nothing is due" — and `UnsettledPlanNote` (`unsettledPlanNote`) on the plan's own page, where its list of occurrences is empty because of the dispute. Both draw
+  centre's list — empty or not, because an empty list that leaves a plan out is not "nothing is due" — and `UnsettledPlanNote` (`unsettledPlanNote`) on the plan's own page, above its list of occurrences, which may still hold the plan's other ones. Both draw
   nothing for zero. The line itself is `UnsettledNote`, which `UnsettledBalanceNote` now uses too, so every caveat looks alike.
 - **The notification reconciliation** (`reminderNotificationSyncProvider`) reads the list's value only: a plan in dispute gets no notification until it is settled. The pass runs again on every
   store change (`local_root.dart`), so the notification is scheduled when the dispute is settled; the reminder centre says why it is missing meanwhile.
@@ -51,7 +57,7 @@ beside the list said what it left out (ADR-121 listed this under "Not verified")
 
 ### Consequence
 
-`local/prudent_local_client/test/disputed_plan_test.dart` syncs a plan two real devices changed apart and finds the words on the overview, in the reminder centre and on the plan's page in all three
+`local/prudent_local_store/test/plans_two_devices_test.dart` holds the reminder list's three cases (a plan whose reminder the shown value has off but another side has on, which failed before the check moved; a plan that is only the sides of a delete conflict; a disputed plan that never reminds, which is not named). `local/prudent_local_client/test/disputed_plan_test.dart` syncs a plan two real devices changed apart and finds the words on the overview, in the reminder centre and on the plan's page in all three
 languages, and no words once the plan is settled; `local_prudent_repository_test.dart` holds the repository's answers (which plans, and that a settled list names none);
 `client/test/planned_cash_flow_test.dart` holds the section's words over a left-out count, and `client/test/prudent_repository_test.dart` that the server leaves none out.
 **Not verified:** nothing has been seen on a device, and the Polish and Ukrainian sentences have not been read by a native speaker.

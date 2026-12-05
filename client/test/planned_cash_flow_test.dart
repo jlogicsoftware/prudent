@@ -239,7 +239,7 @@ void main() {
     });
 
     const leftOutWords =
-        'Leaves out the planned transactions of 2 plans your devices disagree about, until you settle them.';
+        'Leaves out planned transactions your devices disagree about, from 2 plans, until you settle them.';
 
     testWidgets('says which plans it leaves out beside the figures it still shows', (
       tester,

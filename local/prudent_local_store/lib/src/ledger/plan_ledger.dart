@@ -386,12 +386,15 @@ final class PlanLedger {
     final unsettled = <String, Set<String>>{};
     final due = <_Occurrence>[];
     for (final plan in view.ledger.plans.values) {
-      final reminder = _reminder(plan);
-      if (!reminder.enabled) continue;
+      // A dispute is checked before the reminder is: the value the store shows may have the reminder
+      // off while another side of the plan has it on, and a reminder left out for that reason is
+      // exactly what the list must say it leaves out (ADR-163).
       if (view.disputes(plan.id) case final ids when ids.isNotEmpty) {
-        unsettled.putIfAbsent(plan.id, () => {}).addAll(ids);
+        if (view.mayRemind(plan.id)) unsettled.putIfAbsent(plan.id, () => {}).addAll(ids);
         continue;
       }
+      final reminder = _reminder(plan);
+      if (!reminder.enabled) continue;
       final rule = _rule(plan);
       final today = rule.today(asOf);
       for (final occurrence in view.occurrences(
@@ -406,6 +409,9 @@ final class PlanLedger {
           due.add(occurrence);
         }
       }
+    }
+    for (final plan in view.disputedPlansWithoutValue()) {
+      if (view.mayRemind(plan)) unsettled.putIfAbsent(plan, () => {}).add(plan);
     }
     due.sort(_byDateThenId);
     return (
@@ -822,6 +828,15 @@ final class _View {
           {_postingTag, _categoryTag, _scheduleTag, _reminderTag}.contains,
         );
     return touches ? [planId] : const [];
+  }
+
+  /// Whether any value [planId] holds — the one the store shows, or a side of its conflict — has its
+  /// reminder on, so that a dispute over it can have dropped a reminder. A plan that never reminds
+  /// leaves nothing out of the reminder list (ADR-163).
+  bool mayRemind(String planId) {
+    final shown = ledger.plans[planId];
+    final sides = ledger.planConflicts[planId]?.sides.map((s) => s.value).whereType<Plan>() ?? const <Plan>[];
+    return [?shown, ...sides].any((p) => p.hasReminder() && p.reminder.enabled);
   }
 
   /// Plans that exist only as the sides of a delete conflict, so the plan list does not hold them.
