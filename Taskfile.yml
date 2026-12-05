@@ -222,6 +222,51 @@ tasks:
     cmds:
       - ./mvnw -B test
 
+  test:client:mobile:
+    desc: Run every Flutter suite compiled for ios and for android (issue #324)
+    summary: |
+      `zen:test:client` compiles each Flutter suite with the HOST's ZEN_PLATFORM, which is never a
+      phone. ZEN_PLATFORM is a compile-time constant, so that run builds only the desktop side of
+      every zenIsIOS / zenIsAndroid branch and registers no test declared under `if (zenIsMobile)`.
+      This runs the other side, on the Dart VM: no device, simulator or emulator. It is the
+      counterpart of jZen's own `test:client:mobile` (jZenDev/jZen#301) for Prudent's packages.
+
+      Every Flutter package under MOBILE_DART_ROOTS that has a `test/` takes part, so a package added
+      under those roots is covered by existing. A test written for one platform says so in code (an
+      `if` or a `skip:` on a zenIs* constant). Pure-Dart packages run once, in `zen:test:client`. A
+      walk that finds nothing fails: it would report green having run nothing.
+
+      MOBILE_DART_ROOTS is Prudent Local's app and the shared screens it links, not `client/`: that
+      suite's date-picker helper drives the Material calendar and fails on iOS in 12 tests
+      (`client/test/record_forms_test.dart`), which is its own piece of work. Add `client` here when
+      that suite passes with the iOS define.
+    vars:
+      MOBILE_DART_ROOTS: packages/prudent_ui local/prudent_local_client
+    cmds:
+      - task: zen:generate:l10n
+      - |
+        set -eu
+        found=0
+        set --
+        for root in {{.MOBILE_DART_ROOTS}}; do
+          set -- "$@" ":(glob)$root/pubspec.yaml" ":(glob)$root/**/pubspec.yaml"
+        done
+        for pubspec in $(git ls-files -- "$@"); do
+          pkgdir="${pubspec%/pubspec.yaml}"
+          if [ "$pkgdir" = "$pubspec" ]; then pkgdir="."; fi
+          [ -d "$pkgdir/test" ] || continue
+          grep -qE '^[[:space:]]*(flutter|flutter_test):' "$pubspec" || continue
+          found=1
+          for platform in ios android; do
+            echo ">> flutter test ($pkgdir, ZEN_PLATFORM=$platform)"
+            (cd "$pkgdir" && flutter test --dart-define=ZEN_ENV=local --dart-define=ZEN_PLATFORM="$platform")
+          done
+        done
+        if [ "$found" -eq 0 ]; then
+          echo "test:client:mobile found no Flutter package with tests under {{.MOBILE_DART_ROOTS}}."
+          exit 1
+        fi
+
   test:local-core:
     desc: Prudent Local's domain core — analyzer, golden vectors and the parity engine (pure Dart, no server)
     summary: |

@@ -61,125 +61,119 @@ class SettingsScreen extends ConsumerWidget {
     return ZenDetailHost(
       // The Builder's context sits under the host, which is where showZenDetail looks for it.
       child: Builder(
-        builder:
-            (context) => ZenPageScaffold(
-              title:
-                  t.settingsTitle, // Full width, so the actions stay centred: a Column is only as wide as its widest child, and
-              // the language select no longer stretches to the edge the way its ListTile did.
-              // Scrolls when the entries outgrow the screen (Prudent Local adds three on a phone),
-              // and keeps Log Out at the bottom when they do not: the column is at least as tall
-              // as the page, and the Spacer takes what is left.
-              body: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minWidth: constraints.maxWidth,
-                      minHeight: constraints.maxHeight,
-                    ),
-                    child: IntrinsicHeight(
-                      child: Column(
-                  children: [
-                    ZenButton(
-                      label: t.accountsTitle,
-                      variant: ZenButtonVariant.text,
-                      onPressed:
-                          () => showZenDetail<void>(
+        builder: (context) => ZenPageScaffold(
+          title: t.settingsTitle,
+          // The entries scroll when they outgrow the screen (Prudent Local adds three on a phone) and
+          // Log Out stays below them, always on screen. It was once the last child of one scrolling
+          // column that an IntrinsicHeight stretched to the page; compiled for Android that column
+          // measured 46 px shorter than its children on a phone, so the last rows could not be
+          // scrolled to.
+          body: Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  // Full width, so the actions stay centred: a Column is only as wide as its widest child, and
+                  // the language select no longer stretches to the edge the way its ListTile did.
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Column(
+                      children: [
+                        ZenButton(
+                          label: t.accountsTitle,
+                          variant: ZenButtonVariant.text,
+                          onPressed: () => showZenDetail<void>(
                             context,
                             builder: (_) => const AccountScreen(),
                           ),
-                    ),
-                    ZenButton(
-                      label: t.categoriesTitle,
-                      variant: ZenButtonVariant.text,
-                      onPressed:
-                          () => showZenDetail<void>(
+                        ),
+                        ZenButton(
+                          label: t.categoriesTitle,
+                          variant: ZenButtonVariant.text,
+                          onPressed: () => showZenDetail<void>(
                             context,
                             builder: (_) => const CategoriesScreen(),
                           ),
-                    ),
-                    ZenButton(
-                      label: t.plansTitle,
-                      variant: ZenButtonVariant.text,
-                      onPressed:
-                          () => showZenDetail<void>(
+                        ),
+                        ZenButton(
+                          label: t.plansTitle,
+                          variant: ZenButtonVariant.text,
+                          onPressed: () => showZenDetail<void>(
                             context,
                             builder: (_) => const PlansScreen(),
                           ),
-                    ),
-                    for (final entry in entries)
-                      ZenButton(
-                        label: entry.label(context),
-                        variant: ZenButtonVariant.text,
-                        onPressed: () => showZenDetail<void>(context, builder: entry.builder),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      child: ZenSelect<String>(
-                        label: t.settingsLanguage,
-                        items: _languageNames.keys.toList(),
-                        itemLabel: (code) => _languageNames[code]!,
-                        value: locale.languageCode,
-                        // The switch is immediate; a failed write is not swallowed, it reaches the
-                        // error zone, because the choice would not survive a restart.
-                        onChanged:
-                            (code) => unawaited(
-                              _chooseLanguage(context, ref, code),
-                            ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      child: ZenSwitchRow(
-                        label: t.plannedCashFlowToggle,
-                        subtitle: t.plannedCashFlowToggleHint(
-                          plannedCashFlowDays,
                         ),
-                        value: ref.watch(plannedCashFlowVisibleProvider),
-                        onChanged:
-                            ref
+                        for (final entry in entries)
+                          ZenButton(
+                            label: entry.label(context),
+                            variant: ZenButtonVariant.text,
+                            onPressed: () => showZenDetail<void>(
+                              context,
+                              builder: entry.builder,
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
+                          child: ZenSelect<String>(
+                            label: t.settingsLanguage,
+                            items: _languageNames.keys.toList(),
+                            itemLabel: (code) => _languageNames[code]!,
+                            value: locale.languageCode,
+                            // The switch is immediate; a failed write is not swallowed, it reaches the
+                            // error zone, because the choice would not survive a restart.
+                            onChanged: (code) =>
+                                unawaited(_chooseLanguage(context, ref, code)),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
+                          child: ZenSwitchRow(
+                            label: t.plannedCashFlowToggle,
+                            subtitle: t.plannedCashFlowToggleHint(
+                              plannedCashFlowDays,
+                            ),
+                            value: ref.watch(plannedCashFlowVisibleProvider),
+                            onChanged: ref
                                 .read(plannedCashFlowVisibleProvider.notifier)
                                 .set,
-                      ),
-                    ),
-                    if (session != null)
-                      ZenButton(
-                        label: t.settingsProfile,
-                        variant: ZenButtonVariant.text,
-                        onPressed:
-                            () => showZenDetail<void>(
+                          ),
+                        ),
+                        if (session != null)
+                          ZenButton(
+                            label: t.settingsProfile,
+                            variant: ZenButtonVariant.text,
+                            onPressed: () => showZenDetail<void>(
                               context,
                               builder: session.profileBuilder,
                             ),
-                      ),
-                    ZenButton(
-                      label: t.settingsPrivacy,
-                      variant: ZenButtonVariant.text,
-                      onPressed:
-                          () => showZenDetail<void>(
+                          ),
+                        ZenButton(
+                          label: t.settingsPrivacy,
+                          variant: ZenButtonVariant.text,
+                          onPressed: () => showZenDetail<void>(
                             context,
                             builder: privacyScreen,
                           ),
-                    ),
-                    const Spacer(),
-                    if (session != null)
-                      ZenButton(
-                        label: t.settingsLogOut,
-                        variant: ZenButtonVariant.text,
-                        onPressed: session.signOut,
-                      ),
-                  ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            ),
+              if (session != null)
+                ZenButton(
+                  label: t.settingsLogOut,
+                  variant: ZenButtonVariant.text,
+                  onPressed: session.signOut,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -109,9 +109,15 @@ final class LocalAppHarness {
 
   /// Opens the tab [label]: directly where the navigation shows it (the desktop sidebar), or through
   /// the phone bar's "More" where it does not (`zen_ui_navigation` shows four tabs and More there).
+  ///
+  /// "More" is read from the running navigation's own localizations, so it is the word the app shows
+  /// in whatever language the test chose (jZen has `en` and `uk`; the others read in English).
   Future<void> openTab(String label) async {
     if (find.text(label).evaluate().isEmpty) {
-      await tapText(lookupNavigationLocalizations(const Locale("en")).more);
+      final navigation = find.byType(ZenNavigation).first;
+      await tapText(
+        NavigationLocalizations.of(tester.element(navigation)).more,
+      );
     }
     await tapText(label);
   }
