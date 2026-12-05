@@ -351,7 +351,7 @@ checked; the other figures are proven by that test, not by the app.
 
 **Status (ADR-123):** built. `MoveIn` in `local/prudent_local_store` (one `writeAll`, ids from the export, the balance check over
 `LedgerView.planned`), the round trip against the live server in `tools/prudent_parity_server/test/move_in_test.dart`
-(`parity/move_in/move_in.json`), and "Move my data in" in the Local app (en/uk/pl). **Open:** a real export, the picker on a device (unit 12).
+(`parity/move_in/move_in.json`), and "Move my data in" in the Local app (en/uk/pl). **Open:** a real export, the picker on a device (unit 12). Occurrence states (skips, read marks, confirmed dates) travel in the copy and are read back since ADR-164 (#288).
 
 ### Unit 11 — Taskfile and CI
 `task` runs the Local app with no server, refuses web, and builds on iOS, macOS, Android, Windows
@@ -365,7 +365,7 @@ deliberate violation of each rule fails the gate.
 (`zenlocal`, no server module, so jZen's own Local behaviour and web refusal); CI builds Local on all five platforms (`macos-runner` is new);
 `verify:local-release` gates T10 (source and merged Android manifests), the single `ZEN_SYNC` reader, no workflow setting it and no web runner;
 the T18 refusal is jZen's and is proven on a real release build by `test:local-release-refusal`. Each rule has a planted-violation test.
-**Still open:** Android release uses the debug key; iOS, macOS and Windows have no real signing (unit 12 owes the real signing), no platform has been seen on a device (unit 12), and Windows has no
+**Still open:** Android release is no longer signed with the debug key (ADR-158, jlogicsoftware/prudent#275: an external keystore or an unsigned probe), but no real release key exists and no APK has been installed; iOS, macOS and Windows have no real signing (unit 12 owes the real signing), no platform has been seen on a device (unit 12), and Windows has no
 biometric or device-owner check by jZen's design (jZen ADR-086).
 
 ---
@@ -390,7 +390,7 @@ PIN, a lost device.
    mode (ADR-137).
 3. **A signed macOS build.** An unsigned one cannot reach the Keychain (`-34018`) and refuses to open, a non-release `ZEN_ENV=dev` build excepted (ADR-127); the integration test (run with `ZEN_ENV=local`) asserts that refusal, so
    the suite proves the refusal and **not** the signed path (ADR-121). **The signed device run must be a non-dev build (`ZEN_ENV=prd`, or `local`)**: a dev build keeps its key in the login keychain and would not test the data-protection path.
-4. **Real release signing.** Android release uses the debug key; iOS, macOS and Windows have no real signing (ADR-124; jlogicsoftware/prudent#275).
+4. **Real release signing.** Android release no longer uses the debug key: it needs a keystore from outside the repository or is an unsigned probe (ADR-158, jlogicsoftware/prudent#275), but CI with the probe, a release signed with a real key and a device install are not verified; iOS, macOS and Windows have no real signing (ADR-124).
 5. **The Android analytics benchmark**: run `runAnalyticsBenchmark` (`local/prudent_local_store/tool/analytics_benchmark.dart`) in a Flutter harness on a
    real mid-range Android phone at 50 000 records and write the figures into a successor ADR (ADR-118 is append-only). Unit 7's "Done when" bound is not met until then.
 6. **The save-file sheet on devices** (`zenSaveFile`): never run by the real apps on a real device or platform, on any of macOS, Windows, Linux, iOS, Android (a throwaway probe of the server-connected app's screen saved once on a Mac, ADR-132, and does not stand in for this step); and on
@@ -494,7 +494,7 @@ None blocks starting a unit; each is a stated limitation of that unit until it l
 Known work left by the plan, each with its issue:
 
 - The Local occurrence and reminder lists do not answer `Settled` — jlogicsoftware/prudent#274 (nit of the review of #269).
-- Android release uses the debug key; iOS, macOS and Windows have no real signing — jlogicsoftware/prudent#275 (the real signing configuration also serves unit 12).
+- Android release signing is in place but unproven (ADR-158, jlogicsoftware/prudent#275): no real release key, CI's probe not yet seen, no device install (unit 12). iOS, macOS and Windows have no real signing (the real signing configuration also serves unit 12).
 - Done: the low findings from the review of #265 — jlogicsoftware/prudent#276. A conflict about a record's account alone no longer leaves it out of
   the analytics figures (ADR-160, on jZenDev/jZen#286, consumed in ADR-142); the other four were done by #308, and ADR-160 adds the one-cent
   mutation check on the large generated run.
@@ -503,7 +503,10 @@ Known work left by the plan, each with its issue:
 - Nits from the reviews of #269 and #272 (unreadable-store 'Retry', raw English `syncProblem`, the comment
   stripping and line-based transport gates, 'Dalej' vs 'Kontynuuj', the probe's untested branch, no old-format fixture for ADR-125) —
   jlogicsoftware/prudent#278.
-- The Local data copy leaves out skipped dates and reminder-read marks — jlogicsoftware/prudent#288 (found by the review of #287).
+- The Local data copy left out skipped dates and reminder-read marks — jlogicsoftware/prudent#288 (found by the review of #287), fixed by ADR-164:
+  the copy carries one `PlanOccurrence` row per stored state, read times in `occurrence_reads`, and `MoveIn` reads them back. Its open follow-ups:
+  the server's export writes no `occurrence_reads`, so a server-to-Local move still loses read marks (jlogicsoftware/prudent#357); a disputed
+  confirmation may leave a completed row with no record, so move-in refuses with `occurrence.unpaired` (jlogicsoftware/prudent#358, suspected, not reproduced).
 - iOS Data Protection was not set on the Local store, which ADR-100 T1 assumed — jlogicsoftware/prudent#285 (found by unit 13, ADR-128),
   fixed by ADR-137; seeing the protection class on a real iPhone is unit 12's, item 14.
 - The file dialogs left plaintext copies of a picked statement or export, and of a saved copy, in the app's storage — jlogicsoftware/prudent#309

@@ -13,6 +13,94 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-164 — Prudent Local's data copy carries every occurrence it stores something about, and move-in reads it back
+
+**Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-071, ADR-119, ADR-123. Issue jlogicsoftware/prudent#288.
+
+*Numbered 164 because ADR-157 went to #356.*
+
+### Context
+
+`LocalDataExport.build` left `DataExport.occurrences` empty. Local stores a skipped date and a reminder-read time as an `OccurrenceState`
+(ADR-119), and a date a record confirmed as that record alone, so a ledger rebuilt from the copy would show skipped payments as due again, read
+reminders as unread, and — because `MoveIn` refuses a confirming record whose `plan_occurrence_id` names no row of `occurrences` — **could not be
+moved in at all** once it held one confirmation. Separately, `MoveIn` read only the server's id form (8-4-4-4-12), and a Local copy writes ids as the
+store holds them (32 hex characters), so no Local copy could be moved in whatever it held; the header of `LocalDataExport` claimed otherwise.
+
+### Decision
+
+- **Rows.** The copy lists one `PlanOccurrence` per date the store holds something about: a stored `OccurrenceState` (a skip, a read mark, or both) or a
+  confirming record. `PlanLedger.storedOccurrences(asOf:)` builds them through the same occurrence view every other answer uses, so each row carries the
+  plan's title, amount, currency, account and category and the status the screens show as of the device clock (completed, skipped, overdue or
+  planned). A date nobody decided anything about is not listed: it is read from the plan's schedule each time and never stored (ADR-119), so
+  "every occurrence in any state", which the server's export lists, is not what a Local copy holds. The row's id is the derived occurrence id.
+- **Read marks.** `PlanOccurrence` is the shape of every occurrence answer and has no field for them. As ADR-110 did for a statement key, they go
+  beside the row: a new `ExportOccurrenceRead` (`occurrence_id`, `reminder_read_at_ms`) listed as `DataExport.occurrence_reads` (field 17, added to
+  format version 1, which adding a field does not bump). One entry per occurrence that has a read time. The server's export leaves the list empty
+  (the server stores `reminder_read_at`; carrying it in the server's export is jlogicsoftware/prudent#357).
+- **Move-in.** `MoveIn` validates each entry (the occurrence is a row of the export, once, the time is positive; refusals are `unknown_reference`,
+  `duplicate_id`, `invalid_value` with `occurrence_reads` and no free text) and stores an `OccurrenceState` for every skipped row and every row with a
+  read time, with the id derived from plan and date. The summary gains `readReminders`. `MoveIn` also accepts an id in Local's own form beside the
+  server's (a `LocalIds.isValid` check ahead of `fromServerId`), because the copy writes it; the server's form is accepted as before and `LocalIds`
+  is unchanged.
+- **Contract.** `privacy.proto`, the Dart messages, `openapi.yaml`, the admin's `schema.generated.ts` and the native-image reflection list carry the new
+  message.
+
+### A skip that met a confirmation
+
+Two devices that skip and pay one date end with a state that is skipped and a confirming record. Completed wins everywhere (`_Occurrence.status`), so
+the row is **completed** and the skip is not in the copy; the `occurrence.skipped_and_paid` check lists the situation on screen. The server's document
+has one status per row and cannot say both. This case is not covered by a test. A confirmation two devices disagree about (one deleted it, the other edited it) may be listed as completed with no record that confirms it in the copy, which move-in refuses (`occurrence.unpaired`); suspected, not reproduced, jlogicsoftware/prudent#358.
+
+### Consequence
+
+Verified by `data_copy_occurrence_states_test` (a skip, a read, a confirmation and a read-then-skipped date, saved as the file's bytes and moved into an
+empty second device; the stored states, the confirming record, the overdue list and the reminder list agree; no integrity issue) and the store's
+`move_in_test` (reads kept, three refusals, a zero time). `task` cannot load `../jZen` from a worktree, so the suites were run with their native
+commands. **Not run:** `tools/prudent_parity_server/test/move_in_test.dart` and the server's tests, which need the live stack; the parity move-in
+exports come from the server, which writes no `occurrence_reads`. **Not verified:** a Local copy moved in whole beyond what that test builds (one
+account, one plan; nothing proves every collection's ids survive in Local form), and anything on a device.
+
+---
+
+## ADR-161 — The framework install step retries Maven's download once, through jZen's task; Prudent's cache action still adds no retry
+
+**Date:** 2026-12-05. **Status:** accepted. **Refines:** ADR-136 (not edited). jlogicsoftware/prudent#355, jZenDev/jZen#334.
+
+### Context
+
+ADR-136 keeps what Maven downloads between runs and says CI "adds no retry or mirror". A cache covers a warm run; it does not cover one that still has
+to download, which is every run whose key changed (a `JZEN_REF` bump or a dependency change hashes differently), every new job and every new runner image.
+jZen met that three times on 2026-12-05, when `wget` could not fetch `apache-maven-3.9.12-bin.zip` on three pull requests.
+
+### Decision
+
+- **The retry lives in jZen's task and Prudent's workflow adds none.** `JZEN_REF` moves to `738c9ee`, which contains jZen PR #335: `scripts/mvnw-warm.sh` runs
+  `mvnw --version` (which makes the wrapper download Maven and does nothing else), and on failure logs the first failure's output, says
+  `>> retrying the Maven wrapper once`, waits `ZEN_MVN_RETRY_DELAY` seconds (5) and tries once more. A second failure exits non-zero, so the step fails; there is no `|| true`.
+  `zen:framework:install`, which is how `Install jZen framework libraries` puts the framework in the local repository in `gates`, `backend`, `e2e` and `audit`, depends on the
+  `zen:mvnw:warm` task that calls it, as does every other jZen task that calls its `mvnw`. Only the download is retried: a Maven build that fails is reported once.
+- **The `maven-cache` action's header is corrected** to say where the retry is. The action itself still adds no retry and no mirror, and ADR-136's reasoning stands: a mirror changes who supplies the build's
+  dependencies, which is a supply-chain decision of its own.
+- **`audit.yml` takes the same pin.** Its comment has always said to bump both files together; it had fallen behind (`f1ecc9a`) and also runs `zen:framework:install`.
+- **Names are unchanged:** no job or step is renamed, so the required checks keep theirs.
+
+### Not covered
+
+- **Prudent's own wrapper.** `server/mvnw` downloads Maven 3.9.9 (no `distributionSha256Sum` in its properties, unlike jZen's), and the `mvnw` calls in Prudent's `Taskfile.yml` (`test:server`, `build:server`, `golden:*`, the native build) do not go through
+  `zen:mvnw:warm`, which warms jZen's wrapper only. A cold run that has to fetch that distribution can still fail on one refusal. Closing it means a Prudent task that calls the same script on `server/mvnw`; it is not part of this decision.
+- **Dependency downloads.** The retry is for the wrapper's Maven distribution only. Artifacts Maven then fetches from Maven Central are not retried by it; the cache and `save-partial-of` (ADR-136) are what soften those.
+
+### Consequence
+
+The retry has been shown by jZen's own test (`scripts/tests/test_app_taskfile_tiers.py`: a stub wrapper, no network, exactly one retry, a second failure exits non-zero, and `framework:install` and
+`deps:server` go through it), and in Prudent by `task zen:mvnw:warm` resolving from this repository's root. It has not been seen to fire in a Prudent CI run, because a download has to fail for that to happen.
+
+The pin brings in more than the retry. jZen commits between `bc6256f` and `738c9ee`: #323 (the app tasks follow `CLIENT_DIR` and `SERVER_DIR`), #324 and #328 (Cupertino outline and notch), #325, #327 and #330 (a device-numbering fix, a scrolling choice prompt and a
+`const` removed), #326 and #331 (jZen's own CI), #333 (the `two_devices` helper) and documentation.
+
+---
+
 ## ADR-160 — Local's analytics tells a dispute about a record's account from one about its money by comparing the disputed versions, not by splitting the stored field
 
 **Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-118, ADR-142; jZenDev/jZen#286. Issue jlogicsoftware/prudent#276.
@@ -49,6 +137,70 @@ device and the amount on the other is left out and named under both accounts; th
 surviving amounts under one author, which needed #286, still leaves the record out. The one-cent
 mutation check now also runs on the generated large run, on the answers of the run the local
 suite makes anyway (`test/parity/analytics_large_local_test.dart`), so it costs no second replay. Items 2 to 5 of #276 were done by #308.
+
+---
+
+## ADR-158 — The Android release build of Prudent Local is signed with a release keystore from outside the repository, or is a deliberately unsigned probe, and never uses the debug key
+
+**Date:** 2026-12-05. **Status:** accepted. **Refines:** ADR-124 (its "Release builds are signed with the debug key" paragraph and its "release builds are signed with the debug key" open item). **Builds on:** ADR-100 (T10),
+ADR-127. Issue jlogicsoftware/prudent#275.
+
+### Context
+
+`local/prudent_local_client/android/app/build.gradle.kts` kept the Flutter template's `signingConfig = signingConfigs.getByName("debug")` for the release build type
+(ADR-124). That compiled and ran the probe, and produced an installable APK signed with a key every Android developer has, which could be
+mistaken for a shippable one. Nothing failed when a real signing setup was missing.
+
+### Decision
+
+- **A release build is one of two things, and nothing else.** (1) **Signed with the release keystore the environment names:**
+  `PRUDENT_ANDROID_KEYSTORE` (absolute path of the file), `PRUDENT_ANDROID_KEY_ALIAS`, `PRUDENT_ANDROID_KEYSTORE_PASSWORD`, `PRUDENT_ANDROID_KEY_PASSWORD`.
+  (2) **An unsigned probe, asked for by name:** `PRUDENT_ANDROID_UNSIGNED_PROBE=1` compiles the release code and writes no signature, so the APK cannot be installed or uploaded
+  anywhere. The two together, a partial set of the four, a path that is relative, missing or inside the repository, and nothing at all are each an error. Debug and profile builds read none of this.
+- **The keystore and its passwords come from the environment only.** Nothing tracked names them: no `key.properties`, no `gradle.properties` entry, no literal in the build file. The
+  environment was chosen over a properties file because CI supplies secrets as environment variables, a developer can load them from a password manager without a file, and a file path
+  is one more thing that could drift into the tree (the repository's own `.gitignore` keeps `*.jks`, `*.keystore` and `key.properties` out as a second line, not the first).
+- **Gradle is the authority and fails first.** `build.gradle.kts` defines `verifyPrudentReleaseSigning` and makes `preReleaseBuild`, the first task of every release variant, and `compileFlutterBuildRelease`, Flutter's Dart compile, depend on it, so
+  `flutter build apk --release` run by hand is held too and fails before the Dart compile. It fails naming the variables and never a value; when a keystore is configured it also opens it, so a wrong password or alias fails at
+  once, and it **refuses a key whose certificate is `CN=Android Debug`**, which is the same defect as the template's line reached by a different path. With no signing config on the release
+  build type the Android plugin writes no signature (it falls back to the debug key only for the debug variant).
+- **`task build:local:runners:release` fails at once.** On a host that builds Android (macOS, Linux) it runs `scripts/android_release_signing.py check` before jZen's release task, which would
+  otherwise compile macOS, iOS and Linux for minutes before Gradle was reached. It reads the same variables and exits non-zero with the same message. A Windows host (`MINGW*|MSYS*|CYGWIN*|Windows_NT`, as in jZen's task) builds no Android and
+  skips it by name. The check lives in Prudent's own task because jZen's `build:runners:release` is read-only here and says "Android's release signing config is whatever the app currently has
+  wired"; **no jZen change is needed or filed**. The two checks (Python, Gradle) are not independent rules: the script is the early exit, Gradle the rule, and the gate below fails if their
+  variable names diverge (it imports the script's list and requires every name in the build file).
+- **CI builds the unsigned probe.** CI has no release keystore, and giving the debug key to the release build to make it pass was the defect. `android-runner` and `macos-runner` (jZen's task also
+  builds Android there) set `PRUDENT_ANDROID_UNSIGNED_PROBE: "1"` on the release step, and a following step runs `verify_local_release.py --unsigned-apk …/app-release-unsigned-probe.apk`, which fails
+  unless the artefact carries no v1 signature file and no v2/v3 signing block. CI therefore still proves the release code compiles, merges its manifest (T10) and is obfuscated, and the artefact
+  it leaves is not installable. **A probe cannot pass for a release by its name:** Flutter calls every release APK `app-release.apk`, so after the build the task runs
+  `scripts/android_release_signing.py name-probe`, which renames a probe's APK to `app-release-unsigned-probe.apk` (and fails if a probe was asked for and left none), and the
+  gate fails if the release task stops running it; in probe mode the build also sets `versionNameSuffix = "-unsigned-probe"`, which is inside the artefact. A direct
+  `flutter build apk --release` with the probe set leaves `app-release.apk` (still unsigned, so not installable); only the task renames. A signed release is made on a machine that holds the keystore; moving it into CI is a decision about where the keystore is kept and is not made here.
+- **A gate fails if the debug key returns** (`task verify:local-release`, check E of `scripts/verify_local_release.py`; each rule has a planted-violation test in `test_verify_local_release.py`, and
+  the preflight has `test_android_release_signing.py`). It fails on: the debug signing config under any spelling of the Kotlin DSL (`getByName`, `named`, `findByName`, `["debug"]`, `.debug`);
+  `initWith`, which copies another build type's signing config; the debug build type's signing config read through the build type (`buildTypes.getByName("debug").signingConfig` and its
+  spellings); any `signingConfig =` that is not exactly `signingConfigs.getByName("release")`, and `setSigningConfig`; a literal `storeFile`, `keyAlias`, `storePassword` or `keyPassword`; the check or its hook on `preReleaseBuild` removed; a keystore
+  or `key.properties` file (`*.jks`, `*.keystore`, `*.p12`, `*.pfx`) anywhere in the repository's tree (build output, dependency directories and other worktrees are not its files), or a signing setting in `android/gradle.properties`; `build:local:runners:release` no longer running the preflight before the release build; a workflow giving a signing password
+  anything but exactly one `${{ secrets.… }}` reference (quotes allowed; `${{ secrets.X || 'literal' }}` is not one), as a mapping or a shell assignment. Given `--apk PATH` it also reads an APK a build produced: signed with a certificate whose subject is `CN=Android Debug` (read with `apksigner verify --print-certs`), a
+  signature that `apksigner` cannot verify, or `apksigner` not being found for a signed APK is a failure, never a pass.
+
+### What this supersedes, and why
+
+- **"Release builds are signed with the debug key (the template's `signingConfig = debug`). That is enough to compile and to run the probe, and is not a shippable configuration; a real signing
+  setup is unit 12's."** (ADR-124, "What the first CI run found") → **reversed for Android.** *Why:* a build that is installable and not shippable is the one that gets shipped by mistake; the
+  correct artefacts are a properly signed one, which cannot be made without the owner's key, or one that visibly cannot be installed. iOS, macOS and Windows signing remain unit 12's.
+
+### Consequence
+
+- `task build:local:runners:release` with nothing configured exits non-zero before any `flutter build`; with `PRUDENT_ANDROID_UNSIGNED_PROBE=1` or the four variables it builds. `test_local_tasks.py` proves each through
+  `task` against a stub `flutter`, and that no signing variable reaches `flutter` as an argument (a `--dart-define` would bake a password into the app).
+- **Verified:** the scripts' unit tests and `verify:local-release`; the Gradle logic by real builds on this Mac: debug with no keystore, release with nothing set (fails in `verifyPrudentReleaseSigning`), the probe
+  (unsigned APK), a release signed with a THROWAWAY keystore made outside the repository and deleted afterwards, a throwaway key with `CN=Android Debug` (refused), a wrong password (refused) and a keystore inside the repository (refused). The gate's `--apk` and `--unsigned-apk`
+  were run with the real `apksigner` (build-tools 36.0.0) on the release-signed APK (passes `--apk`, fails `--unsigned-apk`), on the probe (passes `--unsigned-apk`) and on a copy re-signed with the `CN=Android Debug` key (fails).
+- **Not verified:** CI's two jobs with the probe (no CI run yet), a release signed with the real release key (none exists), and an install of any APK on a device (unit 12). `apksigner` is read from `APKSIGNER`, `ANDROID_HOME`/`ANDROID_SDK_ROOT`
+  or `PATH`; the Android SDK on the CI runners provides it, which has not been seen. The gate shows the debug key by its certificate subject, not by comparing against the machine's `~/.android/debug.keystore`; a key someone gave a different subject is
+  not recognised as debug.
+- Play App Signing, an upload key rotation and where a team keeps the keystore are not decided here.
 
 ---
 

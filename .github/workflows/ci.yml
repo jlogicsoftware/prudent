@@ -67,7 +67,11 @@ env:
   # deploy:cloudrun's secrets bundle reads through scripts/secret_bundle.sh (ADR-154).
   # Includes jZen #322 (bc6256f, jZenDev/jZen#321): the iOS tab bar's unselected labels reach 4.5:1, which
   # Prudent Local's accessibility suite compiled for ios needs (jlogicsoftware/prudent#324, ADR-156).
-  JZEN_REF: bc6256f950b88b3f3743af83a1fdd77090d611dc
+  # Includes jZen #335 (jZenDev/jZen#334, ADR-161): every task that calls the framework's `mvnw`, `zen:framework:install`
+  # included, first makes the wrapper download Maven on its own and retries that download once (`scripts/mvnw-warm.sh`).
+  # Also in this bump: #323 (the app tasks follow CLIENT_DIR and SERVER_DIR), #324 and #328 (Cupertino outline and notch),
+  # #325, #327, #330 (store-test and choice-prompt fixes), #326 and #331 (jZen's own CI) and #333 (two_devices helper).
+  JZEN_REF: 738c9ee847207b30e30055d9f4bf3ea029b25961
 
 jobs:
   # Contract drift, the boundary gate, the Dart/Flutter suites, and the admin typecheck. Needs the
@@ -423,9 +427,19 @@ jobs:
       - name: Prudent Local runners (debug)
         working-directory: prudent
         run: task build:local:runners
-      - name: Prudent Local runners (release)
+      # An UNSIGNED PROBE, chosen by name (ADR-158): CI has no release keystore, and the Android release
+      # build is never signed with the debug key, so it compiles the release code and writes no
+      # signature. The task renames its APK app-release-unsigned-probe.apk, so it cannot pass for a release by
+      # its name; it cannot be installed or uploaded, and the step after this one proves it carries no
+      # signature. A signed release build is made on a machine that holds the keystore, outside CI.
+      - name: Prudent Local runners (release, unsigned probe)
         working-directory: prudent
+        env:
+          PRUDENT_ANDROID_UNSIGNED_PROBE: "1"
         run: task build:local:runners:release
+      - name: Prudent Local's release APK is an unsigned probe, never debug-signed
+        working-directory: prudent
+        run: python3 scripts/verify_local_release.py --unsigned-apk local/prudent_local_client/build/app/outputs/flutter-apk/app-release-unsigned-probe.apk
       - name: Prudent Local's merged Android manifests refuse Auto Backup
         working-directory: prudent
         run: |
@@ -554,9 +568,15 @@ jobs:
       - name: Prudent Local runners (debug)
         working-directory: prudent
         run: task build:local:runners
-      - name: Prudent Local runners (release)
+      # The host also builds Android (jZen's task), so it names the unsigned probe too (ADR-158).
+      - name: Prudent Local runners (release, Android as an unsigned probe)
         working-directory: prudent
+        env:
+          PRUDENT_ANDROID_UNSIGNED_PROBE: "1"
         run: task build:local:runners:release
+      - name: Prudent Local's release APK is an unsigned probe, never debug-signed
+        working-directory: prudent
+        run: python3 scripts/verify_local_release.py --unsigned-apk local/prudent_local_client/build/app/outputs/flutter-apk/app-release-unsigned-probe.apk
       - name: The Apple runners are still Swift Package Manager only
         working-directory: prudent
         run: task verify:swiftpm
