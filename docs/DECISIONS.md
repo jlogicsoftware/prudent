@@ -13,6 +13,45 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-160 — Local's analytics tells a dispute about a record's account from one about its money by comparing the disputed versions, not by splitting the stored field
+
+**Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-118, ADR-142; jZenDev/jZen#286. Issue jlogicsoftware/prudent#276.
+
+### Decision
+
+- A conflict on a record's grouped `posting` field (amount, currency, account) leaves the record out of
+  an analytics figure only when the disputed versions differ in the amount or the currency, which both
+  figures read. A dispute about the account alone leaves the money agreed: the record counts and the
+  answer names nothing as left out (`Analytics._postingDisputed`).
+- The comparison reads every side of the conflict and the record the store shows. It rests on
+  jZenDev/jZen#286, fixed in jZen `fe7d5d1` (consumed in ADR-142): a conflict's sides hold every
+  surviving version, a device with several among them. Where nothing can be compared the record stays
+  disputed.
+- The stored field is **not** split. The one-field `posting` stays in `store.proto`, in the merge table
+  and in the wire mapper.
+- A conflict about a record's date, its category (for the category figure) or its existence is as
+  before.
+
+### What this supersedes, and why
+
+- **"its amount, currency or account (one grouped `posting`)"** (`Analytics`'s class comment, ADR-118) →
+  **refined.** *Why:* ADR-118's own rule is that only a dispute that changes *that* figure leaves a
+  record out; neither figure reads the account, so leaving a record out for it only made the screen say
+  a figure was incomplete when it was not (jlogicsoftware/prudent#276, item 1). Splitting the field
+  would change the stored format and every writer of a record to get what a read-side comparison gives,
+  and a field set in two places is a second source of truth for the account.
+
+### Consequence
+
+`local/prudent_local_store/test/analytics_test.dart` holds it on two real devices: two accounts for one
+record are counted by both figures on both devices with nothing unsettled; an account moved on one
+device and the amount on the other is left out and named under both accounts; the test of two
+surviving amounts under one author, which needed #286, still leaves the record out. The one-cent
+mutation check now also runs on the generated large run, on the answers of the run the local
+suite makes anyway (`test/parity/analytics_large_local_test.dart`), so it costs no second replay. Items 2 to 5 of #276 were done by #308.
+
+---
+
 ## ADR-157 — Two repairs picked offline on different devices are asked about, or listed, instead of losing a payment or an account number
 
 **Date:** 2026-12-05. **Status:** accepted. **Answers:** jlogicsoftware/prudent#339. **Builds on:** ADR-148, ADR-149.
