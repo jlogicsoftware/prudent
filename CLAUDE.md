@@ -298,7 +298,7 @@ unit's PRs and ADRs in its status table; **unit 12 (real devices) is open and NO
 Prudent Local's privacy statement, `docs/privacy-policy-local.md` (#280), and brought the README, `docs/product-roadmap.md`, `docs/zen-architecture.md` and
 `docs/jzen/README.md` up to date; it found that iOS Data Protection, which ADR-100 T1 assumed, was not set on the store (#285; since ADR-137 the
 app sets `complete` on the store's directory before every open on iOS and opens nothing without it, seen on no iPhone). The plan's
-closing section lists what is owed and the follow-ups (jlogicsoftware/prudent#274 to #278, #282 (fixed, test only), #296; #288 is built, ADR-164, and its own follow-ups #357 and #358 are below). What follows is the per-unit detail.
+closing section lists what is owed and the follow-ups (jlogicsoftware/prudent#275 to #278, #282 (fixed, test only), #296; #274 is done, ADR-163; #288 is built, ADR-164, and its own follow-ups #357 and #358 are below). What follows is the per-unit detail.
 
 Prudent Local (jlogicsoftware/prudent#245, `docs/implemented-plans/PRUDENT-LOCAL-PLAN.md`) has its phase-0 decisions (ADR-100 to ADR-103) and unit 3
 (ADR-107): `local/prudent_local_core` is pure Dart and reproduces the server's money, currency, account-number, date, month and text
@@ -380,7 +380,10 @@ Unit 9 (ADR-121) is the app, `local/prudent_local_client`: its own composition r
 (the import sweep runs at launch and hourly);
 `PrudentRepository.listAccounts()` answers `SettledAccounts` and `getBudgetSummary`/`getFreeMoney`/`getGoalProgress`/`spendByCategory`/
 `spendByPeriod` answer `SettledFigures`, so every figure says beside it what it leaves out (`UnsettledBalanceNote`, en/uk/pl); analytics
-(`Analytics`, unit 7) is wired too, so every tab loads from the device. A store change drops every repository read at once
+(`Analytics`, unit 7) is wired too, so every tab loads from the device. The upcoming and overdue occurrence lists, the reminder list and
+`markAllRemindersRead` answer `SettledPlanned` and name the plans they leave out (ADR-163, jlogicsoftware/prudent#274): `UnsettledPlansNote` above the overview's
+planned cash flow and the reminder centre's list, `UnsettledPlanNote` on a plan's page, en/uk/pl; the server leaves none out; nothing seen on a device, and the uk/pl
+sentences are unread by a native speaker. A store change drops every repository read at once
 (`invalidateRepositoryReads`).
 `LocalSession` starts sync only through `ZenSync.start`, replaces the sync key to remove a device (#237), erases here or everywhere (#239),
 and refuses a sync folder inside the app's data; the app is behind `ZenLockGate(secureScreen: true)` (#240); conflicts and integrity issues

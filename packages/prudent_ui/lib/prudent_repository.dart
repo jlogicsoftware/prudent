@@ -13,6 +13,7 @@ import 'package:prudent_proto/generated/prudent/v1/records.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/reminders.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/settings.pb.dart';
 import 'account/settled_accounts.dart';
+import 'plan/settled_planned.dart';
 import 'settled_figures.dart';
 import 'record/record_filter.dart';
 
@@ -262,12 +263,16 @@ abstract interface class PrudentRepository {
 
   /// Occurrences from today (in each plan's time zone) to [days] ahead, in any state, so what was
   /// skipped or confirmed early stays visible. The server defaults to 30 and accepts 1-366.
-  Future<ZenResult<ListOccurrencesResponse>> listUpcomingOccurrences({
+  ///
+  /// The answer names the plans it leaves out while devices disagree about them (ADR-113, ADR-163);
+  /// the server's never leaves one out.
+  Future<ZenResult<SettledPlanned<ListOccurrencesResponse>>> listUpcomingOccurrences({
     int? days,
   });
 
-  /// Occurrences still planned whose date has passed in their plan's time zone.
-  Future<ZenResult<ListOccurrencesResponse>> listOverdueOccurrences();
+  /// Occurrences still planned whose date has passed in their plan's time zone. The answer names the
+  /// plans it leaves out while devices disagree about them (ADR-113, ADR-163).
+  Future<ZenResult<SettledPlanned<ListOccurrencesResponse>>> listOverdueOccurrences();
 
   /// The user decided this occurrence will not happen. Refused (409) unless it is planned.
   Future<ZenResult<PlanOccurrence>> skipOccurrence(String id);
@@ -286,8 +291,9 @@ abstract interface class PrudentRepository {
   ]);
 
   /// Every reminder due or overdue now — a still-planned occurrence of a plan whose reminder is on,
-  /// within its lead time or past its date — oldest date first, with each one's read state.
-  Future<ZenResult<ListRemindersResponse>> listReminders();
+  /// within its lead time or past its date — oldest date first, with each one's read state. The
+  /// answer names the plans it leaves out while devices disagree about them (ADR-113, ADR-163).
+  Future<ZenResult<SettledPlanned<ListRemindersResponse>>> listReminders();
 
   /// Marks one reminder read, addressed by its occurrence's id. Refused (409) for an occurrence
   /// that has no reminder right now, so a client that is behind refetches rather than guesses.
@@ -296,8 +302,9 @@ abstract interface class PrudentRepository {
   /// Marks one reminder unread again. Refused (409) like [markReminderRead].
   Future<ZenResult<DueReminder>> markReminderUnread(String occurrenceId);
 
-  /// Marks every current reminder read and answers with the list as it now stands.
-  Future<ZenResult<ListRemindersResponse>> markAllRemindersRead();
+  /// Marks every current reminder read and answers with the list as it now stands, and the plans it
+  /// leaves out (ADR-163).
+  Future<ZenResult<SettledPlanned<ListRemindersResponse>>> markAllRemindersRead();
 
   Future<ZenResult<Settings>> getSettings();
 

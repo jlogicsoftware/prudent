@@ -312,7 +312,7 @@ row once.
 ### Unit 9 — `prudent_local_client`
 **Built: ADR-121** — `local/prudent_local_client`: `LocalPrudentRepository` over the ledger, unit 6a's budgets and goals, unit 6b's plans and
 reminders, unit 7's analytics and unit 8b's import workflow; balances, budget summaries, free money and goal progress carry what they leave out (`SettledAccounts`,
-`SettledFigures`) and say so beside the figure in en/uk/pl; analytics (unit 7) is wired too, so every tab loads from the device. Sync through `ZenSync.start` (CloudKit with Prudent Local's own container, the shared folder elsewhere), `zen_ui_lock`'s PIN with
+`SettledFigures`) and say so beside the figure in en/uk/pl, as do the occurrence and reminder lists (`SettledPlanned`, ADR-163); analytics (unit 7) is wired too, so every tab loads from the device. Sync through `ZenSync.start` (CloudKit with Prudent Local's own container, the shared folder elsewhere), `zen_ui_lock`'s PIN with
 `secureScreen: true`, Settings → Lock, Sync and devices (pairing, replace the sync key), Conflicts and issues (`ZenConflictsScreen`, settle
 many) and Privacy and data (a `zen_save_file` copy, erase this device's copy, erase everywhere). Every ADR-100 row has a test or a written
 answer (the table in ADR-121). Filed jZenDev/jZen#256. Run on macOS (widget, a11y and integration suites); no device (unit 12), and an
@@ -493,7 +493,7 @@ None blocks starting a unit; each is a stated limitation of that unit until it l
 
 Known work left by the plan, each with its issue:
 
-- The Local occurrence and reminder lists do not answer `Settled` — jlogicsoftware/prudent#274 (nit of the review of #269).
+- ~~The Local occurrence and reminder lists do not answer `Settled`~~ — done, jlogicsoftware/prudent#274 (nit of the review of #269), ADR-163: the four reads answer `SettledPlanned` and the screens name the plans they leave out in en/uk/pl.
 - Android release signing is in place but unproven (ADR-158, jlogicsoftware/prudent#275): no real release key, CI's probe not yet seen, no device install (unit 12). iOS, macOS and Windows have no real signing (the real signing configuration also serves unit 12).
 - Done: the low findings from the review of #265 — jlogicsoftware/prudent#276. A conflict about a record's account alone no longer leaves it out of
   the analytics figures (ADR-160, on jZenDev/jZen#286, consumed in ADR-142); the other four were done by #308, and ADR-160 adds the one-cent
