@@ -35,7 +35,7 @@ store holds them (32 hex characters), so no Local copy could be moved in whateve
 - **Read marks.** `PlanOccurrence` is the shape of every occurrence answer and has no field for them. As ADR-110 did for a statement key, they go
   beside the row: a new `ExportOccurrenceRead` (`occurrence_id`, `reminder_read_at_ms`) listed as `DataExport.occurrence_reads` (field 17, added to
   format version 1, which adding a field does not bump). One entry per occurrence that has a read time. The server's export leaves the list empty
-  (a follow-up if the server's own read marks should survive a move; the server stores `reminder_read_at`).
+  (the server stores `reminder_read_at`; carrying it in the server's export is jlogicsoftware/prudent#357).
 - **Move-in.** `MoveIn` validates each entry (the occurrence is a row of the export, once, the time is positive; refusals are `unknown_reference`,
   `duplicate_id`, `invalid_value` with `occurrence_reads` and no free text) and stores an `OccurrenceState` for every skipped row and every row with a
   read time, with the id derived from plan and date. The summary gains `readReminders`. `MoveIn` also accepts an id in Local's own form beside the
@@ -48,7 +48,7 @@ store holds them (32 hex characters), so no Local copy could be moved in whateve
 
 Two devices that skip and pay one date end with a state that is skipped and a confirming record. Completed wins everywhere (`_Occurrence.status`), so
 the row is **completed** and the skip is not in the copy; the `occurrence.skipped_and_paid` check lists the situation on screen. The server's document
-has one status per row and cannot say both. This case is not covered by a test.
+has one status per row and cannot say both. This case is not covered by a test. A confirmation two devices disagree about (one deleted it, the other edited it) may be listed as completed with no record that confirms it in the copy, which move-in refuses (`occurrence.unpaired`); suspected, not reproduced, jlogicsoftware/prudent#358.
 
 ### Consequence
 
