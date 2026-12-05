@@ -353,7 +353,7 @@ rows 6.1–6.28, 6.46–6.50, 6.54 in the server's order; the summary, carry-ove
 write rechecking its rule inside the store's turn through jZen's `expect` (#251), edits against the exact version read;
 `EnvelopeBelowZeroCheck` and `ArchivedGoalMoneyCheck`, whose repair entry's id derives from the entries it compensates, so
 two devices applying one repair write one record, and `RepairsMadeApartCheck` undoes two made from different reads (ADR-120); `GoalArithmetic` held to `golden/goal_progress.json`; ten parity scenarios (`budget_*`, `carry_over*`, `goal*`, `free_money`) agree with the live server.
-`JZEN_REF` is `d13951e` (the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142 and to `d13951e` for admin advisory fixes alone: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
+`JZEN_REF` is `f1ecc9a` (the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142, to `d13951e` for admin advisory fixes alone and to `f1ecc9a` in ADR-154 for jZen's `zen:secrets:*` tasks (jZen #318): `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
 Unit 7 (ADR-118) is analytics: `Analytics` in `local/prudent_local_store/lib/src/analytics/` answers spend by category and by period with
 `AnalyticsResource`'s semantics (expenses only; a transfer, a correction, income and a refund are not spend; one currency, never
 inferred; whole-month windows; the UTC anchor), as `Settled`, leaving out of a figure only a record whose dispute changes *that* figure
@@ -438,8 +438,16 @@ own-origin link (jZenDev/jZen#154, #188) are open (ADR-079). Prudent's own `en`/
 client tried, the real Management API not yet called. It holds test data only; real finances
 wait for #47. Its first sign-in found that no Prudent message was registered for the native image
 (#158, fixed; `task verify:reflection` guards the list). Nine genuine secrets are required (the six of ADR-070 that remain, the `APP_DB_*` pair, the relay's `SMTP_USERNAME` and `SMTP_PASSWORD`, ADR-073, and
-`SUPABASE_SECRET_KEY`, ADR-075, on the service only; `SUPABASE_KEY` is the public `sb_publishable_` key and, since ADR-085, a plain variable,
-and both Supabase keys are checked at boot);
+`SUPABASE_SECRET_KEY`, ADR-075; `SUPABASE_KEY` is the public `sb_publishable_` key and, since ADR-085, a plain variable,
+and both Supabase keys are checked at boot), **kept as the nine keys of ONE Secret Manager secret, `PRUDENT_SECRETS` (ADR-154,
+jlogicsoftware/prudent#343)**: Secret Manager bills per active version, and nine secrets were 88% of the shared billing account's November 2026
+cost. The file is mounted on the migration job and the service in one `--set-secrets` call at `/work/config/application.properties`, which Quarkus reads
+at ordinal 260 with no change to `application.properties`; `deploy:cloudrun` reads it first (`scripts/secret_bundle.sh check`, over jZen's
+`scripts/zen-secrets.py`) and fails naming any missing key, the runtime login and the scheduler header read their value with `secret_bundle.sh get`, a value is
+changed with `task zen:secrets:set KEY=…` (which destroys the older versions), and the job is given `APP_DB_USERNAME=${DB_USERNAME}` and
+`APP_DB_PASSWORD=${DB_PASSWORD}` so it keeps the DDL role (an EMPTY value would not: SmallRye does not fall back on an empty expansion). `verify:deploy` fails when the
+service or the migration job holds any of the nine as a variable, or does not mount that one secret as `/work/config/application.properties` (the job's `APP_DB_*` must point back at `DB_*`). **Built and tested against stubs and SmallRye only; the persistent
+environment still holds nine separate secrets and has not been moved** (`docs/persistent-environment.md`, section 3), and no real Cloud Run has mounted the file;
 the six public configuration values (`SUPABASE_URL`, `SUPABASE_KEY`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the
 three mail values (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) are plain environment variables on the service and the migration job
 (ADR-070, #166, ADR-073, ADR-085), and `verify:deploy` fails when one is not. The persistent environment has the relay and the mail values since 2026-11-01 and was last deployed on 2026-11-22 at `7e9bb65`; a redeploy of `main` is what brings it ADR-130 (`docs/persistent-environment.md`, section 3). Never invent a project, region,

@@ -9,7 +9,7 @@ the provider, and what nobody has tried** apart.
 Its deploy values (project, region, service name, registry repository, runtime account, origin, the
 Supabase URL and publishable key, the native return address, the mail relay's host, port and sender) are
 committed in `deploy/persistent.env` and read by `task deploy:persistent` (ADR-131); **no credential is, now
-or ever**: the nine secrets live in Secret Manager, and the loader refuses a secret-looking name or an
+or ever**: the nine secrets live in Secret Manager, as the keys of one secret (`PRUDENT_SECRETS`, ADR-154), and the loader refuses a secret-looking name or an
 `sb_secret_` value. Where this document below says `PROJECT`, `REGION` or `SERVICE_NAME` it is writing a
 placeholder for a runbook step, and the real values are in that file. A throwaway environment still
 takes its values from the shell (ADR-021).
@@ -73,8 +73,14 @@ because the project holds nothing but this application's secrets. Keep it that w
 
 ## 3. Secrets and sign-in
 
-Nine secrets and nine public values: the secrets and how each is created are runbook step 2, and
-the eight public values are the five below plus the three mail values (`SMTP_HOST`, `SMTP_PORT`,
+Nine secrets and nine public values. **The nine secrets are the keys of ONE Secret Manager secret,
+`PRUDENT_SECRETS` (ADR-154)**: a Java properties file that the migration job and the service both mount at
+`/work/config/application.properties`, which Quarkus reads on its own. Secret Manager bills per active secret *version*, so nine secrets
+were nine billed versions and the one file is one (it was 88% of the shared billing account's November 2026 cost). How
+each key is set is runbook step 2, and `deploy:cloudrun` reads the whole file before it builds anything and fails naming any key it lacks.
+**The persistent environment still holds nine separate secrets and has not been moved**: the move is one deploy (runbook step 2, "MOVING AN
+EXISTING DEPLOYMENT"), then `task verify:deploy`, then the nine old secrets are deleted by hand. Until then everything below that says
+"a new secret version" means a new value of that key in `PRUDENT_SECRETS`. The eight public values are the five below plus the three mail values (`SMTP_HOST`, `SMTP_PORT`,
 `SMTP_FROM`, ADR-073). The five (`SUPABASE_URL`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`,
 `AUTH_REDIRECT_URIS`) are not in Secret Manager at all (#166, ADR-070). They are plain environment
 variables on the migration job and the service: `SUPABASE_URL` and `AUTH_REDIRECT_URIS` are exported
@@ -91,25 +97,31 @@ say.
    A service that still binds it as a secret is rebound once: remove the reference from the job, then the service
    (`gcloud run jobs update NAME-migrate ... --remove-secrets=SUPABASE_KEY`, the same for `services update`), then deploy. Delete the
    secret afterwards.
-2. Create a secret key of its own for this service in the dashboard (Secret keys → New secret key), and create the secret
-   `SUPABASE_SECRET_KEY` from it (runbook step 2). Without it the service revision does not start.
+2. Create a secret key of its own for this service in the dashboard (Secret keys → New secret key), and set it as the key
+   `SUPABASE_SECRET_KEY` of the bundle (runbook step 2). Without it `deploy:cloudrun` stops before it builds anything and names the key.
 3. If the old `SUPABASE_KEY` was the service-role JWT, it has sat in a secret that was named as harmless. Once the deploy serves,
    disable the legacy JWT keys in the dashboard, which retires both of them.
 
-`SUPABASE_SECRET_KEY` is given to the service and not the migration job, and `verify:deploy` fails when it is unbound or a plain value.
+`SUPABASE_SECRET_KEY` is a key of the same file the migration job mounts, though the job never uses it (it deletes no sign-in record), and
+`verify:deploy` fails when the service or the migration job holds it, or any other of the nine, as a variable (the job's `APP_DB_USERNAME` and
+`APP_DB_PASSWORD` excepted, which must be the references `${DB_USERNAME}` and `${DB_PASSWORD}`), whether a plain value or a Secret Manager
+reference, or when it does not mount `PRUDENT_SECRETS` and only that, as `/work/config/application.properties`.
 
-| Secret | Rotation | Status |
+Every rotation below is `printf '%s' "$VALUE" | GCP_PROJECT=PROJECT task zen:secrets:set KEY=NAME` (jZen's task, with `ZEN_SECRETS_NAME` set
+to `PRUDENT_SECRETS` by the `zen:` include), then a deploy: the file is read when an instance starts, so a new value reaches the running
+service at the next deploy or instance start and not before. **`set` adds the new version and then destroys every older one**, because a
+version left enabled keeps billing; a destroyed version cannot be read again, so a value you may want back is kept outside Secret Manager
+first. A value with a newline or a `${` in it is refused by key name.
+
+| Key | Rotation | Status |
 |---|---|---|
-| `DB_PASSWORD` | Reset in Supabase, **then** a new secret version, then a deploy | Never exercised |
-| `APP_DB_PASSWORD` | A new secret version plus `task deploy:cloudrun`; the deploy applies it to the role (ADR-066) | Proven on a throwaway Postgres, **not** against a live service |
-| `ZEN_JOBS_TRIGGER_TOKEN` | New version, deploy, **then** update the scheduler header: `gcloud scheduler jobs update http prudent-jobs-tick --update-headers=...` | Flag exists in gcloud 587; never run |
-| `SMTP_USERNAME`, `SMTP_PASSWORD` | A new secret version, then a deploy; the relay's own console issues the new login first | Never exercised |
+| `DB_PASSWORD` | Reset in Supabase, **then** `zen:secrets:set`, then a deploy | Never exercised |
+| `APP_DB_PASSWORD` | `zen:secrets:set` plus `task deploy:cloudrun`; the deploy applies it to the role (ADR-066) | Proven on a throwaway Postgres, **not** against a live service |
+| `ZEN_JOBS_TRIGGER_TOKEN` | `zen:secrets:set`, deploy, **then** update the scheduler header: `gcloud scheduler jobs update http prudent-jobs-tick --update-headers="X-Zen-Job-Token=$(GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh get ZEN_JOBS_TRIGGER_TOKEN)"` | Flag exists in gcloud 587; never run |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | `zen:secrets:set`, then a deploy; the relay's own console issues the new login first | Never exercised |
 | `SUPABASE_KEY` | Not a secret since ADR-085: a plain variable, public by design. Changing it is a new value exported for the next deploy | Unknown |
-| `SUPABASE_SECRET_KEY` | A new secret key in the dashboard (Project Settings → API keys → Secret keys), a new secret version, a deploy, **then** delete the old key there | Never exercised |
+| `SUPABASE_SECRET_KEY` | A new secret key in the dashboard (Project Settings → API keys → Secret keys), `zen:secrets:set`, a deploy, **then** delete the old key there | Never exercised |
 | `DB_URL`, `DB_USERNAME`, `APP_DB_USERNAME` | Derived from `REF` and the pooler host; recreate rather than rotate | — |
-
-`gcloud secrets create` accepts `--version-destroy-ttl="86400s"` (the format is in `--help`): a
-destroyed version is then recoverable for a day. Cheap; not used by the proven runs.
 
 **The Secret Manager copy of the database password is the only copy**, unless the owner keeps one.
 For a POC Supabase can reset it, so losing it costs a reset, not the data.
@@ -427,8 +439,8 @@ does not load from a git worktree, ADR-065). Stop on the first failure.
    persistent (letters, digits, spaces and a few symbols only: GCP refuses parentheses), and the label above. A new project answers `PERMISSION_DENIED` on the registry for a
    few minutes: wait, repeat.
 3. **Generate the database password into Secret Manager first**, then create the Supabase project in
-   `SUPABASE_REGION`, take the pooler `db_host` from the Management API, create the other six
-   secrets (runbook step 2). The public values are not secrets: export `SUPABASE_URL` and
+   `SUPABASE_REGION`, take the pooler `db_host` from the Management API, set the other eight keys
+   of `PRUDENT_SECRETS` (runbook step 2). The public values are not secrets: export `SUPABASE_URL` and
    `AUTH_REDIRECT_URIS` for the deploy, and `WEB_API_URL` is the origin you will build against
    (section 5), from which `SITE_URL`, `CORS_ORIGINS` and `AUTH_REDIRECT_URI` are derived.
 4. **Build and deploy** (section 5, steps 2-5, or the plain `run.app` route).
@@ -457,7 +469,9 @@ the deploy cleanup's dry run, real run and rerun: three old revisions deleted, f
 verification flow; Cloudflare's DNS-only meaning; liens; Supabase's backup policy and default mail
 sender; `--version-destroy-ttl`.
 
-**Never done:** a registry version deleted by the cleanup on this environment (none was due yet; section 4a); a notification fired on a device; the expiry and re-signing of a development build
+**Never done:** the move from nine secrets to `PRUDENT_SECRETS` on a real project (ADR-154 is proven by tests that stub `gcloud` and by SmallRye against
+Prudent's own `application.properties`; whether Cloud Run mounts the file where Quarkus reads it, whether the job's `APP_DB_*` references arrive
+unexpanded, and what `verify:deploy` reads back from a real service are all unseen); a registry version deleted by the cleanup on this environment (none was due yet; section 4a); a notification fired on a device; the expiry and re-signing of a development build
 (`docs/native-iphone-build.md`); reading back, on a second device, a record written on the first; whether the hourly Scheduler call keeps the Free
 Supabase project awake; a custom domain; a rotation on a live service; a restore of anything; a lien;
 an undelete; a deployer without Owner.

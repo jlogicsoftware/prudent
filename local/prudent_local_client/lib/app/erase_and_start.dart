@@ -4,6 +4,10 @@ import 'package:prudent_ui/log_failure.dart';
 import 'package:zen_core/zen_core.dart';
 import 'package:zen_store/zen_store.dart';
 
+/// The `internalData['code']` of a failure that came after the erase went through: this device's
+/// copy is gone, and the app could not open again. The page says that, not "could not be erased".
+const String startAfterEraseFailedCode = 'start_after_erase_failed';
+
 /// The person's own step after a store that cannot be opened (ADR-100 T9, T10): this device's copy
 /// is erased, never automatically, and the app opens again, empty, to sync back what the other
 /// devices hold. The key goes with the files, so a new one is made beside an empty directory only.
@@ -12,6 +16,12 @@ import 'package:zen_store/zen_store.dart';
 /// treated as done: starting again then would open whatever is left of the old files, and the
 /// person would be told nothing (jlogicsoftware/prudent#321). [directory] names the store's
 /// directory; failing to name it is a failed erase as well.
+///
+/// Anything [directory] or the erase throws is a failed erase, an `Error` too: this runs from a
+/// button, where an escaped throw is seen by no one, and what the person needs to know is only that
+/// nothing was erased. It is logged with its stack at the severe level, not swallowed. A throw from
+/// [start] comes after the erase and is a different failure ([startAfterEraseFailedCode]): the copy
+/// is gone, so it is never reported as an erase that failed.
 Future<ZenResult<void>> eraseAndStart({
   required Future<Directory> Function() directory,
   required Future<void> Function() start,
@@ -19,8 +29,9 @@ Future<ZenResult<void>> eraseAndStart({
   final ZenResult<void> erased;
   try {
     erased = await ZenStore.erase(await directory());
-  } on Exception catch (e, stack) {
-    // The platform could not say where the store is (no support directory): nothing was erased.
+  } on Object catch (e, stack) {
+    // The platform could not say where the store is (no support directory), or the erase threw:
+    // nothing is known to be erased.
     final error = ZenStorageError(
       'Cannot find the store to erase: $e',
       stackTrace: stack,
@@ -32,6 +43,16 @@ Future<ZenResult<void>> eraseAndStart({
     logFailure('Erasing this device\'s copy failed.', error);
     return erased;
   }
-  await start();
+  try {
+    await start();
+  } on Object catch (e, stack) {
+    final error = ZenUnknownError(
+      'This device\'s copy was erased, but the app could not start again: $e',
+      internalData: const {'code': startAfterEraseFailedCode},
+      stackTrace: stack,
+    );
+    logFailure('Starting again after the erase failed.', error);
+    return ZenResult.err(error);
+  }
   return const ZenResult.ok(null);
 }

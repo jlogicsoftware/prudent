@@ -61,7 +61,11 @@ env:
   # one candidate), and #282 and #281, whose two new gates run inside zen:test:client (ADR-142).
   # Includes jZen #315, whose admin/patches/query-string@7.1.3.patch admin/package.json applies (the
   # file exists since before this pin) beside the same advisory bumps.
-  JZEN_REF: d13951e641c5d26560c8bdc126ea5cd984535b72
+  # Includes jZen #318 (ADR-091), whose zen:secrets:* tasks and scripts/zen-secrets.py Prudent's
+  # scripts/secret_bundle.sh and its tests call (ADR-154).
+  # Includes jZen #318 (f1ecc9a, ADR-091): the zen:secrets:* tasks and scripts/zen-secrets.py that
+  # deploy:cloudrun's secrets bundle reads through scripts/secret_bundle.sh (ADR-154).
+  JZEN_REF: f1ecc9a7ffebabc8adcf662b578ed780cad4c061
 
 jobs:
   # Contract drift, the boundary gate, the Dart/Flutter suites, and the admin typecheck. Needs the

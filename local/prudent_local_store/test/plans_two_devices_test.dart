@@ -218,6 +218,49 @@ void main() {
     }
   });
 
+  test(
+    'an occurrence of any schedule in a delete conflict is refused as unsettled, not missing',
+    () async {
+      // A third device: the delete conflict then has two value sides (jZen ADR-089), each with its
+      // own schedule, and an occurrence id belongs to one of them only.
+      final trio = await TwoDevices.create(withTablet: true);
+      addTearDown(trio.dispose);
+      final laptopPlans = PlanLedger(trio.laptop.store);
+      final phonePlans = PlanLedger(trio.phone.store);
+      final tabletPlans = PlanLedger(trio.tablet!.store);
+      final world = await planWorld(Ledger(trio.laptop.store));
+      final plan = Device.ok(
+        await laptopPlans.createPlan(
+          planRequest(world, reminder: wire.Reminder(enabled: true, leadDays: 7)),
+        ),
+      );
+      await trio.sync();
+      wire.UpdatePlanRequest startingOn(String start) => updateOf(
+        planRequest(
+          world,
+          recurrence_: recurrence(start: start),
+          reminder: wire.Reminder(enabled: true, leadDays: 7),
+        ),
+      );
+      Device.ok(await laptopPlans.replacePlan(plan.id, startingOn('2026-11-22')));
+      Device.ok(await phonePlans.replacePlan(plan.id, startingOn('2026-11-24')));
+      Device.ok(await tabletPlans.deletePlan(plan.id));
+      await trio.sync();
+
+      for (final plans in [laptopPlans, phonePlans, tabletPlans]) {
+        for (final date in ['2026-11-22', '2026-11-24']) {
+          final refusal = await plans.skip(DerivedIds.occurrence(plan.id, date), asOf: noon);
+          expect(refusal, isA<ZenFailure<Object?>>(), reason: date);
+          expect(
+            LedgerErrors.statusOf((refusal as ZenFailure).error),
+            409,
+            reason: '$date is on one side\'s schedule and must be found, not answered as missing',
+          );
+        }
+      }
+    },
+  );
+
   test('a plan deleted on one device while the other confirmed leaves a detached record', () async {
     final s = await synced();
     Device.ok(await laptop.deletePlan(s.plan.id));
