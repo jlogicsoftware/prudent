@@ -1,14 +1,15 @@
 import 'package:fixnum/fixnum.dart';
 import 'package:prudent_local_store/prudent_local_store.dart'
-    show Ledger, LedgerGoals, StoreSnapshot, WireMapper;
+    show Ledger, LedgerGoals, PlanLedger, StoreSnapshot, WireMapper;
 import 'package:prudent_proto/generated/prudent/v1/privacy.pb.dart';
 import 'package:zen_core/zen_core.dart';
 
 /// The person's data copy: the local counterpart of ADR-071's export (plan unit 9, ADR-100 T14).
 ///
 /// It is the server's document (`DataExport`, format version 1), built from this device's store, so
-/// a copy saved here reads like one the server made — and could be read back by unit 10b the same
-/// way. What it holds, and why some parts are empty:
+/// a copy saved here reads like one the server made, and unit 10b's `MoveIn` reads it back: the ids are
+/// Local's own, which it accepts beside the server's (ADR-164). What it holds, and why some parts are
+/// empty:
 ///
 /// - **settings, accounts, categories, records** come from the [Ledger], exactly as the screens read
 ///   them: a transfer as its two legs, as the server lists it; balances derived, settled values only
@@ -17,10 +18,12 @@ import 'package:zen_core/zen_core.dart';
 /// - **record import keys** (ADR-110): each imported record's statement key beside it.
 /// - **plans, budgets, carry-over resets and goals** are mapped from the store as they are held
 ///   (units 6a and 6b); **goal allocations** come from the [Ledger], in the history's order.
-/// - **occurrences** stay empty: an occurrence is read from its plan's schedule and never stored
-///   (ADR-119). **Occurrence states** — skipped dates and reminder-read marks — are stored but not in
-///   this copy yet: the server's document carries them on its `occurrences` rows, which this copy
-///   leaves empty (jlogicsoftware/prudent#288).
+/// - **occurrences** are the dates Local stores something about, from [PlanLedger.storedOccurrences]
+///   (ADR-164): each skipped or read one and each one a record confirmed, as the `PlanOccurrence`
+///   rows the server's export lists, with the plan's fields and the status as of the device clock. An
+///   occurrence nobody has decided anything about is not listed: it is worked out from its plan's
+///   schedule and never stored (ADR-119). The moment a reminder was read has no field on
+///   `PlanOccurrence`, so it is `occurrence_reads` beside the rows.
 /// - **profile, import sessions and import rows** stay empty: there is no sign-in, and import
 ///   sessions are device-only and never leave the device (ADR-100 T12, ADR-114).
 ///
@@ -37,7 +40,7 @@ final class LocalDataExport {
 
   /// The document, or the store's error when something cannot be read — never a partial copy that
   /// reads as complete.
-  Future<ZenResult<DataExport>> build(Ledger ledger) async {
+  Future<ZenResult<DataExport>> build(Ledger ledger, PlanLedger plans) async {
     final out = DataExport(
       formatVersion: formatVersion,
       exportedAtMs: Int64(now().toUtc().millisecondsSinceEpoch),
@@ -96,6 +99,13 @@ final class LocalDataExport {
     switch (await ledger.listGoalAllocations()) {
       case ZenSuccess(:final data):
         out.goalAllocations.addAll(data.allocations);
+      case ZenFailure(:final error):
+        return ZenResult.err(error);
+    }
+    switch (await plans.storedOccurrences(asOf: now())) {
+      case ZenSuccess(:final data):
+        out.occurrences.addAll(data.occurrences);
+        out.occurrenceReads.addAll(data.reads);
       case ZenFailure(:final error):
         return ZenResult.err(error);
     }

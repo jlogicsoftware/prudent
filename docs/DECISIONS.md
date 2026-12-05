@@ -13,6 +13,56 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-164 — Prudent Local's data copy carries every occurrence it stores something about, and move-in reads it back
+
+**Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-071, ADR-119, ADR-123. Issue jlogicsoftware/prudent#288.
+
+*Numbered 164 because ADR-157 went to #356.*
+
+### Context
+
+`LocalDataExport.build` left `DataExport.occurrences` empty. Local stores a skipped date and a reminder-read time as an `OccurrenceState`
+(ADR-119), and a date a record confirmed as that record alone, so a ledger rebuilt from the copy would show skipped payments as due again, read
+reminders as unread, and — because `MoveIn` refuses a confirming record whose `plan_occurrence_id` names no row of `occurrences` — **could not be
+moved in at all** once it held one confirmation. Separately, `MoveIn` read only the server's id form (8-4-4-4-12), and a Local copy writes ids as the
+store holds them (32 hex characters), so no Local copy could be moved in whatever it held; the header of `LocalDataExport` claimed otherwise.
+
+### Decision
+
+- **Rows.** The copy lists one `PlanOccurrence` per date the store holds something about: a stored `OccurrenceState` (a skip, a read mark, or both) or a
+  confirming record. `PlanLedger.storedOccurrences(asOf:)` builds them through the same occurrence view every other answer uses, so each row carries the
+  plan's title, amount, currency, account and category and the status the screens show as of the device clock (completed, skipped, overdue or
+  planned). A date nobody decided anything about is not listed: it is read from the plan's schedule each time and never stored (ADR-119), so
+  "every occurrence in any state", which the server's export lists, is not what a Local copy holds. The row's id is the derived occurrence id.
+- **Read marks.** `PlanOccurrence` is the shape of every occurrence answer and has no field for them. As ADR-110 did for a statement key, they go
+  beside the row: a new `ExportOccurrenceRead` (`occurrence_id`, `reminder_read_at_ms`) listed as `DataExport.occurrence_reads` (field 17, added to
+  format version 1, which adding a field does not bump). One entry per occurrence that has a read time. The server's export leaves the list empty
+  (the server stores `reminder_read_at`; carrying it in the server's export is jlogicsoftware/prudent#357).
+- **Move-in.** `MoveIn` validates each entry (the occurrence is a row of the export, once, the time is positive; refusals are `unknown_reference`,
+  `duplicate_id`, `invalid_value` with `occurrence_reads` and no free text) and stores an `OccurrenceState` for every skipped row and every row with a
+  read time, with the id derived from plan and date. The summary gains `readReminders`. `MoveIn` also accepts an id in Local's own form beside the
+  server's (a `LocalIds.isValid` check ahead of `fromServerId`), because the copy writes it; the server's form is accepted as before and `LocalIds`
+  is unchanged.
+- **Contract.** `privacy.proto`, the Dart messages, `openapi.yaml`, the admin's `schema.generated.ts` and the native-image reflection list carry the new
+  message.
+
+### A skip that met a confirmation
+
+Two devices that skip and pay one date end with a state that is skipped and a confirming record. Completed wins everywhere (`_Occurrence.status`), so
+the row is **completed** and the skip is not in the copy; the `occurrence.skipped_and_paid` check lists the situation on screen. The server's document
+has one status per row and cannot say both. This case is not covered by a test. A confirmation two devices disagree about (one deleted it, the other edited it) may be listed as completed with no record that confirms it in the copy, which move-in refuses (`occurrence.unpaired`); suspected, not reproduced, jlogicsoftware/prudent#358.
+
+### Consequence
+
+Verified by `data_copy_occurrence_states_test` (a skip, a read, a confirmation and a read-then-skipped date, saved as the file's bytes and moved into an
+empty second device; the stored states, the confirming record, the overdue list and the reminder list agree; no integrity issue) and the store's
+`move_in_test` (reads kept, three refusals, a zero time). `task` cannot load `../jZen` from a worktree, so the suites were run with their native
+commands. **Not run:** `tools/prudent_parity_server/test/move_in_test.dart` and the server's tests, which need the live stack; the parity move-in
+exports come from the server, which writes no `occurrence_reads`. **Not verified:** a Local copy moved in whole beyond what that test builds (one
+account, one plan; nothing proves every collection's ids survive in Local form), and anything on a device.
+
+---
+
 ## ADR-161 — The framework install step retries Maven's download once, through jZen's task; Prudent's cache action still adds no retry
 
 **Date:** 2026-12-05. **Status:** accepted. **Refines:** ADR-136 (not edited). jlogicsoftware/prudent#355, jZenDev/jZen#334.
