@@ -111,6 +111,9 @@ beside the list said what it left out (ADR-121 listed this under "Not verified")
 languages, and no words once the plan is settled; `local_prudent_repository_test.dart` holds the repository's answers (which plans, and that a settled list names none);
 `client/test/planned_cash_flow_test.dart` holds the section's words over a left-out count, and `client/test/prudent_repository_test.dart` that the server leaves none out.
 **Not verified:** nothing has been seen on a device, and the Polish and Ukrainian sentences have not been read by a native speaker.
+
+---
+
 ## ADR-162 — Prudent Local's sync status says why sync is off in a sentence chosen by the kind of failure, never in the transport's English text
 
 **Date:** 2026-12-05. **Status:** accepted. **Answers:** jlogicsoftware/prudent#278 (the nit of #269 about `LocalSession._restartSync`). **Builds on:** ADR-121, ADR-147; jZenDev/jZen#337.
