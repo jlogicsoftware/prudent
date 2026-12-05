@@ -1,4 +1,6 @@
+import 'package:fixnum/fixnum.dart';
 import 'package:prudent_local_store/prudent_local_store.dart';
+import 'package:prudent_ui/money.dart';
 import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_store/zen_ui_store.dart';
 
@@ -66,7 +68,7 @@ ZenIssueAction _action(
   if (choices != null) {
     return ZenIssueAction.choose(
       label: _label(action.code, t),
-      choices: [for (final id in choices) (id, _nameOf(store, id))],
+      choices: [for (final id in choices) (id, _nameOf(store, id, t))],
       run: run,
     );
   }
@@ -101,17 +103,47 @@ ZenResult<Object?> _worded(ZenResult<Object?> result, LocalLocalizations t) {
 }
 
 /// What the person calls the record [id]: an account's or category's name, a record's title and
-/// date, a carry-over reset's month — never an amount or an account number (ADR-100 T22).
-String _nameOf(PrudentLocalStore store, String id) {
+/// date, a carry-over reset's month — and, where two choices would otherwise read alike, what
+/// differs between them. Never an account number (ADR-100 T22).
+///
+/// Two balance corrections made in the app on one date share the title "Balance correction" and the
+/// date, and two resets of one slot share its month and currency (jlogicsoftware/prudent#320), so a
+/// correction also says the balance it asked for and the change it made, and a reset the carry-over
+/// it discarded, when, and whether this device made it. A correction has no author in the store, so
+/// none is said; a device has no name, so a reset says only "this device" or "another".
+String _nameOf(PrudentLocalStore store, String id, LocalLocalizations t) {
   if (store.accounts.get(id).dataOrNull case final a?) return a.name;
   if (store.categories.get(id).dataOrNull case final c?) return c.title;
   if (store.records.get(id).dataOrNull case final r?) {
-    return '${r.title}, ${r.date}';
+    if (!r.hasCorrection()) return '${r.title}, ${r.date}';
+    final amount = r.posting.amountMinor;
+    return t.choiceCorrection(
+      r.title,
+      r.date,
+      // A balance of zero is stored as an unset target, and reads as zero here.
+      '${formatMinorUnits(r.correction.targetMinor)} ${r.posting.currency}',
+      '${amount > Int64.ZERO ? '+' : ''}${formatMinorUnits(amount)}',
+    );
   }
   if (store.budgetResets.get(id).dataOrNull case final reset?) {
-    return '${reset.month}, ${reset.currency}';
+    return t.choiceReset(
+      reset.month,
+      reset.currency,
+      '${formatMinorUnits(reset.discardedMinor)} ${reset.currency}',
+      _stamp(reset.createdAtMs),
+      reset.createdBy == store.deviceId
+          ? t.choiceMadeHere
+          : t.choiceMadeElsewhere,
+    );
   }
   return id;
+}
+
+/// A moment as the person's own clock reads it, `2026-11-05 14:30`: the dates beside it are ISO too.
+String _stamp(Int64 epochMs) {
+  final at = DateTime.fromMillisecondsSinceEpoch(epochMs.toInt());
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${at.year}-${two(at.month)}-${two(at.day)} ${two(at.hour)}:${two(at.minute)}';
 }
 
 String _label(String code, LocalLocalizations t) => switch (code) {
