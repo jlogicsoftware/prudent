@@ -13,7 +13,7 @@ own — ADR-001 is the first instance.
 
 ---
 
-## ADR-155 — Prudent Local's and the shared screens' suites are also compiled for ios and android, and `task test:client:mobile` runs them in CI
+## ADR-156 — Prudent Local's and the shared screens' suites are also compiled for ios and android, and `task test:client:mobile` runs them in CI
 
 **Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-099, ADR-121; jZenDev/jZen#301. Issue jlogicsoftware/prudent#324.
 
@@ -41,6 +41,34 @@ had been failing with the iOS and Android defines for several branches without a
 The unselected labels of `ZenNavigation`'s iOS tab bar were 2.71:1 (`0xFF999999` on `0xFFF9F9F9`, 10 pt) and failed the two phone-bar tests of
 `accessibility_test.dart` with `ZEN_PLATFORM=ios`. It is a framework control with no colour parameter, so it was filed as jZenDev/jZen#321 and the tests were left red,
 not skipped or narrowed. jZen PR #322 (`bc6256f`) fixed it, `JZEN_REF` moved to it, and the suite passes with the macOS, iOS and Android defines.
+
+---
+
+## ADR-155 — `test:native` finds a port's holder by three means, and a signal sent to its script alone stops its command
+
+*This was ADR-152 until the collision with the plans-screens ADR-152 was found; renumbered ADR-155 on 2026-12-05, ADR-154 having been taken meanwhile.*
+
+**Date:** 2026-12-04. **Status:** accepted. **Builds on:** ADR-150 (jlogicsoftware/prudent#327, findings 2 and 3 of its review).
+
+### Decision
+
+- **A held port is looked for with `lsof`, with `docker ps`, and with a connection to it.** `lsof` names a pid but sees only what the
+  user may read: on Linux that excludes a root-owned `docker-proxy`, and a published container port may have no listener process at
+  all, which is what another `test:native` run that is still serving looks like. `docker ps` names the containers that publish the
+  port on the host (matched as `:PORT->`, so port 1808 is not taken for 18085). A connection to `127.0.0.1` catches anything
+  neither names, and says so. A daemon that cannot be asked means the port is not called free.
+- **The command runs as a background job of `scripts/native_smoke.sh`, in its own process group, and the script waits for it.** Bash
+  runs no trap while it waits for a foreground command, so SIGTERM or SIGHUP sent to the script alone, as a CI timeout or a
+  cancelled task does, was held until the command ended by itself, after minutes, and only then was the cleanup run. Now a signal
+  is passed to the command's whole group, which has `SMOKE_STOP_SECONDS` (15) before it is killed, and then the cleanup runs. The
+  exit status is still 128 plus the signal for an interrupted run and the command's own otherwise.
+
+### Consequence
+
+- The check names a holder it can: pids, container names, or "a process that neither lsof nor docker can name".
+- `lsof`, `docker ps` and the connection probe were each exercised through stand-ins (a blind `lsof`, a container with nothing
+  listening, a port that is only a longer number's prefix). Not tried on Linux, where finding 2 was suspected and not seen.
+- Seen on macOS (bash 3.2) only; CI runs it on Ubuntu.
 
 ---
 
@@ -271,32 +299,6 @@ server. A plan's occurrences are listed from a 366-day window of the two existin
 - **Not verified:** removing a budget through the Local app (a widget test of it left the test's teardown waiting; the ledger's delete
   and the client's removal pass on their own), any device, and any Ukrainian or Polish sentence by a native speaker. There is still no
   screen for the reset history as a list, nor for who changed a budget (ADR-046, "Audit of budget edits").
-
----
-
-## ADR-152 — `test:native` finds a port's holder by three means, and a signal sent to its script alone stops its command
-
-**Date:** 2026-12-04. **Status:** accepted. **Builds on:** ADR-150 (jlogicsoftware/prudent#327, findings 2 and 3 of its review).
-
-### Decision
-
-- **A held port is looked for with `lsof`, with `docker ps`, and with a connection to it.** `lsof` names a pid but sees only what the
-  user may read: on Linux that excludes a root-owned `docker-proxy`, and a published container port may have no listener process at
-  all, which is what another `test:native` run that is still serving looks like. `docker ps` names the containers that publish the
-  port on the host (matched as `:PORT->`, so port 1808 is not taken for 18085). A connection to `127.0.0.1` catches anything
-  neither names, and says so. A daemon that cannot be asked means the port is not called free.
-- **The command runs as a background job of `scripts/native_smoke.sh`, in its own process group, and the script waits for it.** Bash
-  runs no trap while it waits for a foreground command, so SIGTERM or SIGHUP sent to the script alone, as a CI timeout or a
-  cancelled task does, was held until the command ended by itself, after minutes, and only then was the cleanup run. Now a signal
-  is passed to the command's whole group, which has `SMOKE_STOP_SECONDS` (15) before it is killed, and then the cleanup runs. The
-  exit status is still 128 plus the signal for an interrupted run and the command's own otherwise.
-
-### Consequence
-
-- The check names a holder it can: pids, container names, or "a process that neither lsof nor docker can name".
-- `lsof`, `docker ps` and the connection probe were each exercised through stand-ins (a blind `lsof`, a container with nothing
-  listening, a port that is only a longer number's prefix). Not tried on Linux, where finding 2 was suspected and not seen.
-- Seen on macOS (bash 3.2) only; CI runs it on Ubuntu.
 
 ---
 
