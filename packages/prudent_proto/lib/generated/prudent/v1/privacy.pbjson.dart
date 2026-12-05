@@ -151,6 +151,14 @@ const DataExport$json = {
       '6': '.prudent.v1.ExportImportKey',
       '10': 'recordImportKeys'
     },
+    {
+      '1': 'occurrence_reads',
+      '3': 17,
+      '4': 3,
+      '5': 11,
+      '6': '.prudent.v1.ExportOccurrenceRead',
+      '10': 'occurrenceReads'
+    },
   ],
 };
 
@@ -171,7 +179,29 @@ final $typed_data.Uint8List dataExportDescriptor = $convert.base64Decode(
     'bEFsbG9jYXRpb25zEkIKD2ltcG9ydF9zZXNzaW9ucxgOIAMoCzIZLnBydWRlbnQudjEuSW1wb3'
     'J0U2Vzc2lvblIOaW1wb3J0U2Vzc2lvbnMSNgoLaW1wb3J0X3Jvd3MYDyADKAsyFS5wcnVkZW50'
     'LnYxLkltcG9ydFJvd1IKaW1wb3J0Um93cxJJChJyZWNvcmRfaW1wb3J0X2tleXMYECADKAsyGy'
-    '5wcnVkZW50LnYxLkV4cG9ydEltcG9ydEtleVIQcmVjb3JkSW1wb3J0S2V5cw==');
+    '5wcnVkZW50LnYxLkV4cG9ydEltcG9ydEtleVIQcmVjb3JkSW1wb3J0S2V5cxJLChBvY2N1cnJl'
+    'bmNlX3JlYWRzGBEgAygLMiAucHJ1ZGVudC52MS5FeHBvcnRPY2N1cnJlbmNlUmVhZFIPb2NjdX'
+    'JyZW5jZVJlYWRz');
+
+@$core.Deprecated('Use exportOccurrenceReadDescriptor instead')
+const ExportOccurrenceRead$json = {
+  '1': 'ExportOccurrenceRead',
+  '2': [
+    {'1': 'occurrence_id', '3': 1, '4': 1, '5': 9, '10': 'occurrenceId'},
+    {
+      '1': 'reminder_read_at_ms',
+      '3': 2,
+      '4': 1,
+      '5': 3,
+      '10': 'reminderReadAtMs'
+    },
+  ],
+};
+
+/// Descriptor for `ExportOccurrenceRead`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List exportOccurrenceReadDescriptor = $convert.base64Decode(
+    'ChRFeHBvcnRPY2N1cnJlbmNlUmVhZBIjCg1vY2N1cnJlbmNlX2lkGAEgASgJUgxvY2N1cnJlbm'
+    'NlSWQSLQoTcmVtaW5kZXJfcmVhZF9hdF9tcxgCIAEoA1IQcmVtaW5kZXJSZWFkQXRNcw==');
 
 @$core.Deprecated('Use exportImportKeyDescriptor instead')
 const ExportImportKey$json = {

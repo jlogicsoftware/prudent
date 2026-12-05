@@ -24,6 +24,7 @@ import 'support/two_devices.dart' show TwoDevices;
 const _completed = wire.OccurrenceStatus.OCCURRENCE_STATUS_COMPLETED;
 const _skipped = wire.OccurrenceStatus.OCCURRENCE_STATUS_SKIPPED;
 const _planned = wire.OccurrenceStatus.OCCURRENCE_STATUS_PLANNED;
+const _readAtMs = 1795000000000;
 
 /// A whole ledger: two accounts in three currencies, records under categories, a cross-currency
 /// transfer, two corrections, a plan with a completed, a skipped and a planned occurrence, budgets
@@ -44,8 +45,11 @@ const _planned = wire.OccurrenceStatus.OCCURRENCE_STATUS_PLANNED;
   b.correction(wallet, 'PLN', -50, date: '2026-10-20');
   final plan = b.plan(bank, 'PLN', -180000, food, '2026-09-01');
   b.confirmation(b.occurrence(plan, '2026-09-01', _completed));
-  b.occurrence(plan, '2026-10-01', _skipped);
+  // A skip that was also read, a planned occurrence nobody touched, and one that was only read
+  // (the last two are what a Prudent Local copy can hold, ADR-164).
+  b.occurrenceRead(b.occurrence(plan, '2026-10-01', _skipped), _readAtMs);
   b.occurrence(plan, '2026-11-01', _planned);
+  b.occurrenceRead(b.occurrence(plan, '2026-12-01', _planned), _readAtMs + 1000);
   b.budget(food, '2026-09', 'PLN', 50000);
   b.budget(food, '2026-10', 'PLN', 40000);
   b.reset(food, '2026-10', 'PLN', revoked: true);
@@ -102,6 +106,7 @@ void main() {
       expect(summary.records, 7);
       expect(summary.plans, 1);
       expect(summary.skippedOccurrences, 1);
+      expect(summary.readReminders, 2);
       expect(summary.budgets, 2);
       expect(summary.carryOverResets, 2);
       expect(summary.goals, 2);
@@ -150,8 +155,13 @@ void main() {
 
       final skipped = ok(w.store.occurrences.get(DerivedIds.occurrence(plan, '2026-10-01')));
       expect(skipped.skipped, isTrue);
-      // A planned occurrence is read from the schedule, never stored (ADR-119).
-      expect(ok(w.store.occurrences.list()), hasLength(1));
+      expect(skipped.reminderReadAtMs, Int64(_readAtMs));
+      // A read reminder is stored, skipped or not (ADR-164), at the time the export says.
+      final read = ok(w.store.occurrences.get(DerivedIds.occurrence(plan, '2026-12-01')));
+      expect(read.skipped, isFalse);
+      expect(read.reminderReadAtMs, Int64(_readAtMs + 1000));
+      // A planned occurrence nobody read is read from the schedule, never stored (ADR-119).
+      expect(ok(w.store.occurrences.list()), hasLength(2));
 
       // Every other row keeps its server id in Local form.
       final categoryIds = {for (final c in ok(w.store.categories.list())) c.id};
@@ -311,6 +321,24 @@ void main() {
       await expectNothingWritten(export, MoveInRule.malformedId);
     });
 
+    test('a read mark for an occurrence the export does not list', () async {
+      final export = _ledger().b.build();
+      export.occurrenceReads.first.occurrenceId = '00000000-0000-4000-8000-999999999999';
+      await expectNothingWritten(export, MoveInRule.unknownReference);
+    });
+
+    test('two read marks for one occurrence', () async {
+      final export = _ledger().b.build();
+      export.occurrenceReads.add(export.occurrenceReads.first.deepCopy());
+      await expectNothingWritten(export, MoveInRule.duplicateId);
+    });
+
+    test('a read mark whose occurrence id is not an id', () async {
+      final export = _ledger().b.build();
+      export.occurrenceReads.first.occurrenceId = 'not-an-id';
+      await expectNothingWritten(export, MoveInRule.malformedId);
+    });
+
     test('two accounts marked default', () async {
       final export = _ledger().b.build();
       for (final a in export.accounts) {
@@ -444,6 +472,11 @@ void main() {
           'occurrences',
           'date',
           (e) => e.occurrences.last.occurrenceDate = '2026-11-31',
+        ),
+        'a reminder read at time zero': (
+          'occurrence_reads',
+          'reminder_read_at_ms',
+          (e) => e.occurrenceReads.first.reminderReadAtMs = Int64.ZERO,
         ),
         'a main currency in lower case': (
           'settings',

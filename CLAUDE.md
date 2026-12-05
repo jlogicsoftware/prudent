@@ -298,7 +298,7 @@ unit's PRs and ADRs in its status table; **unit 12 (real devices) is open and NO
 Prudent Local's privacy statement, `docs/privacy-policy-local.md` (#280), and brought the README, `docs/product-roadmap.md`, `docs/zen-architecture.md` and
 `docs/jzen/README.md` up to date; it found that iOS Data Protection, which ADR-100 T1 assumed, was not set on the store (#285; since ADR-137 the
 app sets `complete` on the store's directory before every open on iOS and opens nothing without it, seen on no iPhone). The plan's
-closing section lists what is owed and the follow-ups (jlogicsoftware/prudent#274 to #278, #282 (fixed, test only), #288, #296). What follows is the per-unit detail.
+closing section lists what is owed and the follow-ups (jlogicsoftware/prudent#274 to #278, #282 (fixed, test only), #296; #288 is built, ADR-164, and its own follow-ups #357 and #358 are below). What follows is the per-unit detail.
 
 Prudent Local (jlogicsoftware/prudent#245, `docs/implemented-plans/PRUDENT-LOCAL-PLAN.md`) has its phase-0 decisions (ADR-100 to ADR-103) and unit 3
 (ADR-107): `local/prudent_local_core` is pure Dart and reproduces the server's money, currency, account-number, date, month and text
@@ -399,6 +399,12 @@ by `record_import_keys`, so a statement imported on the server is a duplicate af
 `LedgerView.planned` matches the export to the cent. **Only balances are checked at run time**; budgets, carry-over, envelopes, free money,
 goal progress and occurrences are proven by `tools/prudent_parity_server/test/move_in_test.dart` (`parity/move_in/move_in.json`), which moves
 the live server's export in, expects no `IntegrityRunner` issue, and compares every answer. The Local app has "Move my data in" under Privacy and data (`MoveInScreen`, en/uk/pl).
+**Local's data copy carries occurrence states (ADR-164, jlogicsoftware/prudent#288).** `LocalDataExport.build` lists one `PlanOccurrence` row, with a derived id, for every date the store
+holds a skip, a read mark or a confirming record for (`PlanLedger.storedOccurrences`); read times go in `ExportOccurrenceRead` (`occurrence_reads`, `privacy.proto` field 17) beside them, and `MoveIn` reads
+them back (a read must name an exported row, once, with a positive time; refusals carry no free text; a file with no `occurrence_reads` still reads, and a Local copy's 32-hex ids are accepted beside the server's form). A deleted plan's states are left out; a date where a
+skip met a confirmation is exported as completed and the skip dropped (documented, not tested); a date skipped and then restored is exported as an ordinary planned or overdue row, which move-in ignores.
+The round trip is `data_copy_occurrence_states_test`. Open: the server's `PrudentDataExporter` writes no `occurrence_reads`, so a move from the server still loses read marks (jlogicsoftware/prudent#357), and a disputed
+confirmation may leave a completed row with no record, which makes move-in refuse with `occurrence.unpaired` (jlogicsoftware/prudent#358, suspected, not reproduced).
 No real export and no device has been tried.
 Unit 11 (ADR-124) is the Taskfile and CI: `task run:local DEVICE=<native>`, `task build:local:runners` and `build:local:runners:release` delegate to a
 third include of jZen's `Taskfile.app.yml` (`zenlocal`, with a server module that must stay nonexistent at `local/no_server`), so jZen's own Local

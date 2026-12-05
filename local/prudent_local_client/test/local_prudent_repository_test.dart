@@ -342,7 +342,7 @@ void main() {
           ),
         ).id,
     ];
-    final copy = ok(await const LocalDataExport().build(ledger));
+    final copy = ok(await const LocalDataExport().build(ledger, devices.phone.plans));
     expect(copy.goalAllocations.map((e) => e.id), ids.reversed);
   });
 
