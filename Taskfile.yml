@@ -193,8 +193,29 @@ tasks:
   # The server: build and test. The contract loop's OpenAPI half is `task generate` (delegated).
   # ---------------------------------------------------------------------------------------------
 
+  mvnw:warm:server:
+    desc: Download Maven through server/mvnw, retrying once if the download fails (ADR-165)
+    silent: true
+    run: once
+    summary: |
+      `server/mvnw` fetches Maven 3.9.9 from repo.maven.apache.org on its FIRST call, whichever task
+      makes it, and a refused download says nothing about the change under test. jZen's
+      `zen:mvnw:warm` does this for jZen's own wrapper only (ADR-161), so this runs the same script,
+      `scripts/mvnw-warm.sh` of the sibling checkout, on Prudent's wrapper: `mvnw --version`, once
+      more after `ZEN_MVN_RETRY_DELAY` seconds (default 5) when it fails, the retry announced in the
+      log, and a non-zero exit when the second attempt fails too. Only the download is retried; a
+      Maven build that fails is reported once, by the task that ran it.
+
+      Every task that calls `{{.SERVER_DIR}}/mvnw` depends on this (`deps: [mvnw:warm:server]`), and a
+      new one does the same: `scripts/test_mvnw_warm.py` fails when a task that calls `mvnw` does not.
+      The script is jZen's and is not copied here; the `../jZen/` path is the include's own, which
+      is why this task does not load from a git worktree either (ADR-065).
+    cmds:
+      - sh ../jZen/scripts/mvnw-warm.sh "{{.SERVER_DIR}}/mvnw"
+
   build:server:
     desc: Build the Quarkus backend
+    deps: [mvnw:warm:server]
     dir: "{{.SERVER_DIR}}"
     summary: |
       Needs the framework artifacts in the local Maven repository first (`task
@@ -209,6 +230,7 @@ tasks:
 
   test:server:
     desc: Run the backend suites against a throwaway Postgres
+    deps: [mvnw:warm:server]
     dir: "{{.SERVER_DIR}}"
     summary: |
       @QuarkusTest with Dev Services, which provisions a throwaway Postgres per run and therefore
@@ -387,6 +409,18 @@ tasks:
     cmds:
       - python3 -m unittest discover -s scripts -p 'test_local_tasks.py'
 
+  test:mvnw-warm:
+    desc: Prove server/mvnw's Maven download is retried exactly once, through task itself (ADR-165)
+    summary: |
+      scripts/test_mvnw_warm.py runs the real `task` and jZen's real `scripts/mvnw-warm.sh` against a
+      stub `server/mvnw` that fails where the real one would fail to download Maven. It requires, for
+      each task that calls the wrapper: no retry when the download works; one retry, logged, with the
+      first failure kept, when it fails once; a non-zero exit after exactly one retry, with nothing
+      run after it, when it fails twice; a failing build not retried; and no task that calls `mvnw`
+      without depending on `mvnw:warm:server`. No network.
+    cmds:
+      - python3 -m unittest discover -s scripts -p 'test_mvnw_warm.py'
+
   test:local-release-refusal:
     desc: Build Prudent Local as a release build with ZEN_SYNC set and require the build to refuse it (T18)
     summary: |
@@ -432,6 +466,7 @@ tasks:
 
   golden:generate:
     desc: Regenerate prudent_local_core's golden vectors from the server's own rule methods
+    deps: [mvnw:warm:server]
     summary: |
       Writes local/prudent_local_core/test/golden/*.json from GoldenVectorsTest (ADR-107). Read the
       diff afterwards and change the Dart port until `task test:local-core` passes; the files are
@@ -442,6 +477,7 @@ tasks:
 
   verify:golden:
     desc: Fail when the committed golden vectors are not what the server's rules answer today
+    deps: [mvnw:warm:server]
     summary: |
       The drift gate of ADR-107, alone and in seconds (no Docker). The same test also runs inside
       test:server, so CI's backend job enforces it.
@@ -851,6 +887,7 @@ tasks:
 
   build:server:native:
     desc: Build Prudent's server as a native executable (what a deploy would ship)
+    deps: [mvnw:warm:server]
     dir: "{{.SERVER_DIR}}"
     summary: |
       Container build, pinned to linux/amd64 so the image matches Cloud Run regardless of the
@@ -953,6 +990,7 @@ tasks:
 
   audit:server:
     desc: Check every shipped Java dependency against the OSV database (needs network)
+    deps: [mvnw:warm:server]
     summary: |
       Maven resolves the dependency tree (the only thing that can, for zen-* SNAPSHOT modules
       resolved from the local repository); scripts/audit_maven.py understands the result and
@@ -1288,6 +1326,7 @@ tasks:
 
   test:e2e:
     desc: The release gate — drive client/integration_test against the LIVE Quarkus + Supabase stack
+    deps: [mvnw:warm:server]
     summary: |
       NO MOCKS. Brings up Prudent's own local Supabase project (supabase/config.toml, ports
       shifted +10 from jZen's — ADR-010), builds and starts the packaged server (%dev profile) on

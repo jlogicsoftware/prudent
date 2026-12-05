@@ -13,6 +13,47 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-165 — Prudent's own Maven wrapper is retried once too: a Prudent task runs jZen's warm-up script on `server/mvnw`
+
+**Date:** 2026-12-05. **Status:** accepted. **Refines:** ADR-161 and ADR-136 (neither edited). Issue jlogicsoftware/prudent#366, follow-up to #355.
+
+*Numbered 165 because ADR-163 is held by #365 and ADR-164 is on `main`.*
+
+### Context
+
+ADR-161 put jZen's wrapper behind a one-time retry and listed, under "Not covered", that `server/mvnw` is not behind it: it downloads Maven 3.9.9 (a different distribution from jZen's, so
+warming jZen's wrapper warms nothing here) from repo.maven.apache.org on its first call, and a single refused download fails whichever Prudent task made that call. Prudent's own tasks that
+call it are in the required `backend`, `e2e` and `audit` jobs.
+
+### Decision
+
+- **`mvnw:warm:server`** (`run: once`, `silent`) runs `sh ../jZen/scripts/mvnw-warm.sh server/mvnw`. The script is jZen's and takes the wrapper's path as its argument, so nothing is copied here and
+  nothing is missing upstream (no jZen issue is owed). It runs `mvnw --version` (the call that makes the wrapper download Maven), and on failure keeps that output in the log, says
+  `>> retrying the Maven wrapper once`, waits `ZEN_MVN_RETRY_DELAY` seconds (5) and tries once more; a second failure exits non-zero and so fails the step. There is no `|| true`. Only the download is
+  retried: a Maven build that fails is reported once, by the task that ran it.
+- **Every Prudent task that calls `server/mvnw` depends on it** (`deps: [mvnw:warm:server]`): `build:server`, `test:server`, `golden:generate`, `verify:golden`, `build:server:native`, `audit:server` and
+  `test:e2e`. `run: once` makes several of them in one `task` call download once. Tasks that reach Maven another way are unchanged: `zen:*` tasks use jZen's wrapper behind `zen:mvnw:warm` (ADR-161), and
+  `test:native`, `deploy:cloudrun` and the like call `build:server:native` as a task, so they inherit its dependency.
+- **The `../jZen/` path is the include's own.** go-task loads the include relative to Prudent's Taskfile, so this task resolves the script the same way and, like every task of this file, does not load from a
+  git worktree (ADR-065). The test below runs from one by pointing the path at the checkout, as `test:local-tasks` does.
+- **Looked at and not changed.** No workflow step calls `mvnw` (CI runs `task ...`; `ci.yml` mentions it only in comments). No script in `scripts/` runs it: `test_with_server.py` writes a stub one.
+  `server/src/main/docker/Dockerfile.native-micro` mentions the command in a comment and builds from the artifact. A `./mvnw` typed by hand, and the `.claude` and `.agents` skills that name one, are the
+  developer's own call and get no retry.
+- **The `maven-cache` action's header** said Prudent's own `server/mvnw` "is not behind it"; that is now false and the sentence says where the retry is. The action still adds no retry and no mirror (ADR-136).
+- **No job or step is renamed**, so the required checks keep their names. `scripts/test_mvnw_warm.py` is run by `task test:mvnw-warm`, a new step of the `gates` job.
+
+### Consequence
+
+`scripts/test_mvnw_warm.py` runs the real `task` against a stub `server/mvnw`, with no network. For each of the seven tasks: a healthy wrapper is called with `--version` once and not retried; one failure is
+retried exactly once, the retry and the first failure's output are in the log and the task goes on to its Maven call; two failures exit non-zero after one retry and nothing after them runs; a Maven build that
+fails is not mistaken for a download failure and not retried; the warm-up runs once when several tasks depend on it. It also fails when a task of `Taskfile.yml` calls `mvnw` without depending on the warm-up, so a
+new call cannot return to the old shape.
+
+Not shown: that the retry fires on a CI runner, because a download has to fail for that to happen (as in ADR-161). Artifacts Maven fetches after the wrapper's own download are not retried; the cache and
+`save-partial-of` (ADR-136) soften those.
+
+---
+
 ## ADR-164 — Prudent Local's data copy carries every occurrence it stores something about, and move-in reads it back
 
 **Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-071, ADR-119, ADR-123. Issue jlogicsoftware/prudent#288.
