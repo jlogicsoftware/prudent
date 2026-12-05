@@ -67,7 +67,11 @@ env:
   # deploy:cloudrun's secrets bundle reads through scripts/secret_bundle.sh (ADR-154).
   # Includes jZen #322 (bc6256f, jZenDev/jZen#321): the iOS tab bar's unselected labels reach 4.5:1, which
   # Prudent Local's accessibility suite compiled for ios needs (jlogicsoftware/prudent#324, ADR-156).
-  JZEN_REF: bc6256f950b88b3f3743af83a1fdd77090d611dc
+  # Includes jZen #335 (jZenDev/jZen#334, ADR-161): every task that calls the framework's `mvnw`, `zen:framework:install`
+  # included, first makes the wrapper download Maven on its own and retries that download once (`scripts/mvnw-warm.sh`).
+  # Also in this bump: #323 (the app tasks follow CLIENT_DIR and SERVER_DIR), #324 and #328 (Cupertino outline and notch),
+  # #325, #327, #330 (store-test and choice-prompt fixes), #326 and #331 (jZen's own CI) and #333 (two_devices helper).
+  JZEN_REF: 738c9ee847207b30e30055d9f4bf3ea029b25961
 
 jobs:
   # Contract drift, the boundary gate, the Dart/Flutter suites, and the admin typecheck. Needs the

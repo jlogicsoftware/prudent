@@ -12,8 +12,12 @@
 # Both live here so that the cached paths are written in one file: `actions/cache` finds an entry only
 # when the path list it was saved with is identical.
 #
-# It caches third-party downloads and nothing this build produces. It adds no retry and no mirror: a
-# download that is still needed goes to the same host and fails the same way.
+# It caches third-party downloads and nothing this build produces. It adds no retry and no mirror
+# itself: a download that is still needed goes to the same host. The one retry there is lives in jZen's
+# task, not here: `zen:framework:install` (and every other jZen task that calls its `mvnw`) first runs
+# `mvnw --version` through `scripts/mvnw-warm.sh`, which tries the wrapper's Maven download a second
+# time, logs that it did and fails if that fails too (ADR-161). Prudent's own `server/mvnw` is not
+# behind it.
 name: Cache Maven downloads
 description: Restore the Maven wrapper distributions and local repository, and save them on success or failure
 
