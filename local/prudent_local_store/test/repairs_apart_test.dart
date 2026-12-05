@@ -4,7 +4,9 @@
 // ADR-149 refuses a repair whose issue another device settled, over what the device holds. Two
 // devices that each pick before either hears of the other both pass, and without more the merge
 // deleted the payment and cleared the skip of one occurrence, or left no account with a number.
+import 'package:fixnum/fixnum.dart';
 import 'package:prudent_local_store/prudent_local_store.dart';
+import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart' as wire;
 import 'package:test/test.dart';
 
@@ -190,5 +192,72 @@ void main() {
         }
       },
     );
+  });
+
+  group('a number no account holds, then an ordinary edit of an account waiting for it', () {
+    wire.CreateAccountRequest create(String name) => wire.CreateAccountRequest(
+      name: name,
+      type: wire.AccountType.ACCOUNT_TYPE_CASH,
+      accountNumber: '61109010140000000000000000',
+      balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100))],
+    );
+
+    test('renaming it keeps the issue, because the trace stays', () async {
+      final a = Device.ok(await Ledger(laptop).createAccount(create('Wallet'))).value;
+      final b = Device.ok(await Ledger(phone).createAccount(create('Bank'))).value;
+      await devices.sync();
+      await pick(devices.laptop, 'account.number_duplicate', 'clear_account_number', b.id);
+      await pick(devices.phone, 'account.number_duplicate', 'clear_account_number', a.id);
+      await devices.sync();
+      expect(issuesOn(devices.phone).map((i) => i.code), ['account.number_lost']);
+
+      // The person renames the account on the phone: nothing about the number changes.
+      final current = Device.ok(await Ledger(phone).getAccount(a.id)).value;
+      Device.ok(
+        await Ledger(phone).updateAccount(
+          a.id,
+          wire.UpdateAccountRequest(
+            name: 'Wallet renamed',
+            type: current.type,
+            isActive: current.isActive,
+            balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100))],
+          ),
+        ),
+      );
+      await devices.sync();
+
+      for (final device in devices.both) {
+        expect(issuesOn(device).map((i) => i.code), ['account.number_lost'], reason: device.name);
+      }
+    });
+
+    test('giving it a number on purpose drops its trace', () async {
+      final a = Device.ok(await Ledger(laptop).createAccount(create('Wallet'))).value;
+      final b = Device.ok(await Ledger(phone).createAccount(create('Bank'))).value;
+      await devices.sync();
+      await pick(devices.laptop, 'account.number_duplicate', 'clear_account_number', b.id);
+      await pick(devices.phone, 'account.number_duplicate', 'clear_account_number', a.id);
+      await devices.sync();
+
+      final current = Device.ok(await Ledger(phone).getAccount(a.id)).value;
+      Device.ok(
+        await Ledger(phone).updateAccount(
+          a.id,
+          wire.UpdateAccountRequest(
+            name: current.name,
+            type: current.type,
+            isActive: current.isActive,
+            accountNumber: '61109010140000000000000001',
+            balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100))],
+          ),
+        ),
+      );
+      await devices.sync();
+
+      for (final device in devices.both) {
+        expect(Device.ok(device.store.accounts.get(a.id)).clearedAccountNumber, isEmpty);
+        expect(issuesOn(device), isEmpty, reason: device.name);
+      }
+    });
   });
 }

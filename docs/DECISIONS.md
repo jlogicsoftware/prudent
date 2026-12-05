@@ -49,8 +49,10 @@ The two pairs are different harm, so each gets the answer that fits it. Neither 
   in conflict and out of every balance for a loss the person can put right in one tap from the trace.
 - **Why not a check for the payment too.** The merged state (planned, no record, no skip) is the same as an occurrence nobody
   touched, and a deleted payment cannot be restored; the issue would arrive after the loss.
-- **A person's own edit drops the trace.** `Ledger.updateAccount` writes the account afresh, so a number given or cleared on
-  purpose leaves no trace behind; the same edit of a payment drops its count, as before.
+- **An edit that gives the account a number drops the trace; any other edit keeps it.** `Ledger.updateAccount` writes the account
+  afresh, so it carries the trace over unless the request names a number: a rename must not make `account.number_lost` disappear
+  while no account holds the number (found in review). Editing a payment still drops its count, as before; the edit is itself
+  the write a delete is set against.
 
 ### Not taken
 
