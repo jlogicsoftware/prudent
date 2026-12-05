@@ -296,7 +296,7 @@ unit's PRs and ADRs in its status table; **unit 12 (real devices) is open and NO
 Prudent Local's privacy statement, `docs/privacy-policy-local.md` (#280), and brought the README, `docs/product-roadmap.md`, `docs/zen-architecture.md` and
 `docs/jzen/README.md` up to date; it found that iOS Data Protection, which ADR-100 T1 assumed, was not set on the store (#285; since ADR-137 the
 app sets `complete` on the store's directory before every open on iOS and opens nothing without it, seen on no iPhone). The plan's
-closing section lists what is owed and the follow-ups (jlogicsoftware/prudent#274 to #278, #282, #288, #296). What follows is the per-unit detail.
+closing section lists what is owed and the follow-ups (jlogicsoftware/prudent#274 to #278, #282 (fixed, test only), #288, #296). What follows is the per-unit detail.
 
 Prudent Local (jlogicsoftware/prudent#245, `docs/implemented-plans/PRUDENT-LOCAL-PLAN.md`) has its phase-0 decisions (ADR-100 to ADR-103) and unit 3
 (ADR-107): `local/prudent_local_core` is pure Dart and reproduces the server's money, currency, account-number, date, month and text
@@ -353,11 +353,11 @@ rows 6.1–6.28, 6.46–6.50, 6.54 in the server's order; the summary, carry-ove
 write rechecking its rule inside the store's turn through jZen's `expect` (#251), edits against the exact version read;
 `EnvelopeBelowZeroCheck` and `ArchivedGoalMoneyCheck`, whose repair entry's id derives from the entries it compensates, so
 two devices applying one repair write one record, and `RepairsMadeApartCheck` undoes two made from different reads (ADR-120); `GoalArithmetic` held to `golden/goal_progress.json`; ten parity scenarios (`budget_*`, `carry_over*`, `goal*`, `free_money`) agree with the live server.
-`JZEN_REF` is `738c9ee` (jZen #335, which retries Maven's wrapper download once before every Maven task, ADR-157, jlogicsoftware/prudent#355; `audit.yml` has the same pin; before it `bc6256f`, jZen #322, the iOS tab bar's contrast, ADR-156; the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142, to `d13951e` for admin advisory fixes alone and to `f1ecc9a` in ADR-154 for jZen's `zen:secrets:*` tasks (jZen #318) and on to `bc6256f`: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
+`JZEN_REF` is `738c9ee` (jZen #335, which retries Maven's wrapper download once before every Maven task, ADR-161, jlogicsoftware/prudent#355; `audit.yml` has the same pin; before it `bc6256f`, jZen #322, the iOS tab bar's contrast, ADR-156; the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142, to `d13951e` for admin advisory fixes alone and to `f1ecc9a` in ADR-154 for jZen's `zen:secrets:*` tasks (jZen #318) and on to `bc6256f`: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
 Unit 7 (ADR-118) is analytics: `Analytics` in `local/prudent_local_store/lib/src/analytics/` answers spend by category and by period with
 `AnalyticsResource`'s semantics (expenses only; a transfer, a correction, income and a refund are not spend; one currency, never
 inferred; whole-month windows; the UTC anchor), as `Settled`, leaving out of a figure only a record whose dispute changes *that* figure
-(amount, account, currency, date, existence — and category for the category figure). `SpendWindow` (core) holds the window rules.
+(amount, currency, date, existence — and category for the category figure; a dispute about a record's account alone leaves it in, ADR-160). `SpendWindow` (core) holds the window rules.
 `analytics.json` and the generated `AnalyticsScenarios.large` (about 4 000 operations, reserved currencies THB/TRY/ILS and
 CAD/NZD/SGD/HKD) agree with the live server to the cent; `tools/prudent_parity_server/test/analytics_large_test.dart` runs the generated one.
 On the Dart VM on an M4 Pro an analytics question takes about 100 ms at 50 000 records; **no Android figure exists** (no device or

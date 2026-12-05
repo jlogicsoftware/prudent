@@ -261,22 +261,53 @@ void main() {
       },
     );
 
+    // Why the crash point is not a fixed number of files (jlogicsoftware/prudent#282): the batch
+    // replaces `meta.zen` and then one file per *shard* its keys fall in (jZen's `ZenStore._persist`:
+    // 64 shards, an FNV-1a hash of the key). The commit's batch is one record and the completed session,
+    // and their ids differ on every run — the account id is minted at random, and the occurrence of
+    // the included duplicate differs per round — so the two keys share a shard about one time in 64.
+    // That batch replaces 2 files, not 3, and a hook that throws "once more than 2 files were replaced"
+    // never fires: the commit succeeds, the test proves nothing for that round, and it failed once in
+    // seven full runs. So each round learns the batch's file count from the hook's own `total`, crashes
+    // at a point that exists in it, and fails if the hook did not fire or the batch was not the one
+    // journaled `writeAll` the test claims.
     test('a crash inside the batch leaves the records and the completed session together, and '
         'an included duplicate is written once', () async {
       ok(await w.commit((await previewed()).id, 5));
-      for (var stopAfter = 0; stopAfter < 3; stopAfter++) {
+      for (var round = 0; round < 3; round++) {
         final s = await previewed();
         ok(await w.row(s.id, 1, include: true));
         final before = w.records().length;
-        // jZen's test hook: the batch stops after `stopAfter` files are replaced, as power loss
-        // would. Reopening finishes the journaled batch.
+        // jZen's test hook: the batch stops after the `round + 1`-th file is replaced (the last one,
+        // when the batch has fewer), as power loss would. Reopening finishes the journaled batch.
+        final calls = <(int, int)>[];
+        int crashAt(int total) => round + 1 < total ? round + 1 : total;
         await w.reopen(
           afterFileReplaced: (replaced, total) async {
-            if (replaced > stopAfter) throw StateError('power lost after $replaced of $total');
+            calls.add((replaced, total));
+            if (replaced == crashAt(total)) {
+              throw StateError('power lost after $replaced of $total');
+            }
           },
         );
         final crashed = await w.commit(s.id, 1).then<Object?>((r) => r, onError: (Object e) => e);
-        expect(crashed, isNot(isA<ZenSuccess<Object?>>()));
+        expect(
+          crashed,
+          isNot(isA<ZenSuccess<Object?>>()),
+          reason: 'the crash hook must fire in every round; calls: $calls',
+        );
+        // The commit went through exactly one journaled batch: one run of calls over one total, the
+        // last of which crashed. A write that bypassed the batch would leave `calls` empty.
+        expect(calls, isNotEmpty, reason: 'the commit never reached a journaled writeAll');
+        final total = calls.first.$2;
+        expect(
+          total,
+          inInclusiveRange(2, 3),
+          reason: 'meta.zen plus the shard of the record and of the session — one or two',
+        );
+        expect(calls.map((c) => c.$1).toList(), [for (var i = 1; i <= calls.length; i++) i]);
+        expect(calls.every((c) => c.$2 == total), isTrue);
+        expect(calls.last.$1, crashAt(total));
         await w.reopen();
         final read = ok(await w.imports.get(s.id));
         expect(read.state, wire.ImportSessionState.IMPORT_SESSION_STATE_COMMITTED);
