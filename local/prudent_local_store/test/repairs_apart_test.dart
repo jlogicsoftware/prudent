@@ -95,6 +95,38 @@ void main() {
       }
     });
 
+    test('the payment is in conflict: taking the skip back is refused by a code, and nothing is '
+        'written', () async {
+      // Each device edits the payment's title on its own; the sync leaves it in conflict.
+      Device.ok(
+        await laptop.putRecord(Device.ok(laptop.records.get(confirming)).deepCopy()..title = 'A'),
+      );
+      Device.ok(
+        await phone.putRecord(Device.ok(phone.records.get(confirming)).deepCopy()..title = 'B'),
+      );
+      await devices.sync();
+
+      for (final device in devices.both) {
+        expect(
+          Device.ok(device.store.records.conflicts()).map((c) => c.id),
+          [confirming],
+          reason: device.name,
+        );
+        final issue = issuesOn(device).firstWhere((i) => i.code == 'occurrence.skipped_and_paid');
+        final result = await issue.actions.firstWhere((a) => a.code == 'clear_skip').run();
+        final error = result.errorOrNull;
+        expect(error, isNotNull, reason: device.name);
+        // A code the screen words, never the store's own sentence (ADR-147).
+        expect(error!.internalData?['code'], IntegrityRefusals.unsettled, reason: device.name);
+        expect(Device.ok(device.store.occurrences.get(occurrence)).skipped, isTrue);
+        expect(
+          Device.ok(device.store.records.conflicts()).map((c) => c.id),
+          [confirming],
+          reason: device.name,
+        );
+      }
+    });
+
     test('deleting the payment on both devices is not a question', () async {
       await pick(devices.laptop, 'occurrence.skipped_and_paid', 'delete_record');
       await pick(devices.phone, 'occurrence.skipped_and_paid', 'delete_record');
@@ -194,7 +226,7 @@ void main() {
     );
   });
 
-  group('a number no account holds, then an ordinary edit of an account waiting for it', () {
+  group('a number no account holds, then an edit of an account that carries its trace', () {
     wire.CreateAccountRequest create(String name) => wire.CreateAccountRequest(
       name: name,
       type: wire.AccountType.ACCOUNT_TYPE_CASH,
@@ -231,7 +263,33 @@ void main() {
       }
     });
 
-    test('giving it a number on purpose drops its trace', () async {
+    /// Gives the account [id] the number [to] through the ledger on [device], as the person does.
+    Future<void> giveNumber(Device device, String id, String to) async {
+      final current = Device.ok(await Ledger(device.store).getAccount(id)).value;
+      Device.ok(
+        await Ledger(device.store).updateAccount(
+          id,
+          wire.UpdateAccountRequest(
+            name: current.name,
+            type: current.type,
+            isActive: current.isActive,
+            accountNumber: to,
+            balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100))],
+          ),
+        ),
+      );
+    }
+
+    const other = '61109010140000000000000001';
+
+    IntegrityAction restoreOn(Device device) => issuesOn(
+      device,
+    ).firstWhere((i) => i.code == 'account.number_lost').actions.firstWhere(
+      (a) => a.code == 'restore_account_number',
+    );
+
+    test('giving a traced account another number on purpose still tells the person, and the '
+        'restore is offered only to the account with no number', () async {
       final a = Device.ok(await Ledger(laptop).createAccount(create('Wallet'))).value;
       final b = Device.ok(await Ledger(phone).createAccount(create('Bank'))).value;
       await devices.sync();
@@ -239,23 +297,82 @@ void main() {
       await pick(devices.phone, 'account.number_duplicate', 'clear_account_number', a.id);
       await devices.sync();
 
-      final current = Device.ok(await Ledger(phone).getAccount(a.id)).value;
-      Device.ok(
-        await Ledger(phone).updateAccount(
-          a.id,
-          wire.UpdateAccountRequest(
-            name: current.name,
-            type: current.type,
-            isActive: current.isActive,
-            accountNumber: '61109010140000000000000001',
-            balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100))],
-          ),
-        ),
-      );
+      await giveNumber(devices.phone, a.id, other);
       await devices.sync();
 
       for (final device in devices.both) {
-        expect(Device.ok(device.store.accounts.get(a.id)).clearedAccountNumber, isEmpty);
+        expect(
+          Device.ok(device.store.accounts.get(a.id)).clearedAccountNumber,
+          isNotEmpty,
+          reason: device.name,
+        );
+        expect(issuesOn(device).map((i) => i.code), ['account.number_lost'], reason: device.name);
+        expect(restoreOn(device).choices, [b.id], reason: device.name);
+      }
+
+      await pick(devices.laptop, 'account.number_lost', 'restore_account_number', b.id);
+      await devices.sync();
+
+      // The restore leaves no trace on either account, so nothing is raised again.
+      for (final device in devices.both) {
+        for (final id in [a.id, b.id]) {
+          expect(
+            Device.ok(device.store.accounts.get(id)).clearedAccountNumber,
+            isEmpty,
+            reason: '${device.name} $id',
+          );
+        }
+        expect(Device.ok(device.store.accounts.get(a.id)).accountNumber, other);
+        expect(issuesOn(device), isEmpty, reason: device.name);
+      }
+    });
+
+    test('one device clears A and then gives it a number of its own while the other, offline, '
+        'clears B: the person is told', () async {
+      final a = Device.ok(await Ledger(laptop).createAccount(create('Wallet'))).value;
+      final b = Device.ok(await Ledger(phone).createAccount(create('Bank'))).value;
+      await devices.sync();
+
+      // The laptop clears the number from A and gives A another; the phone, which has heard of
+      // neither, clears it from B.
+      await pick(devices.laptop, 'account.number_duplicate', 'clear_account_number', a.id);
+      await giveNumber(devices.laptop, a.id, other);
+      await pick(devices.phone, 'account.number_duplicate', 'clear_account_number', b.id);
+      await devices.sync();
+
+      for (final device in devices.both) {
+        expect(
+          [for (final id in [a.id, b.id]) Device.ok(device.store.accounts.get(id)).accountNumber],
+          [other, ''],
+          reason: device.name,
+        );
+        expect(issuesOn(device).map((i) => i.code), ['account.number_lost'], reason: device.name);
+        expect(restoreOn(device).choices, [b.id], reason: device.name);
+      }
+
+      await pick(devices.phone, 'account.number_lost', 'forget_account_number');
+      await devices.sync();
+      for (final device in devices.both) {
+        for (final id in [a.id, b.id]) {
+          expect(Device.ok(device.store.accounts.get(id)).clearedAccountNumber, isEmpty);
+        }
+        expect(issuesOn(device), isEmpty, reason: device.name);
+      }
+    });
+
+    test('each traced account is given a number of its own: nobody is waiting, so nothing is '
+        'raised', () async {
+      final a = Device.ok(await Ledger(laptop).createAccount(create('Wallet'))).value;
+      final b = Device.ok(await Ledger(phone).createAccount(create('Bank'))).value;
+      await devices.sync();
+      await pick(devices.laptop, 'account.number_duplicate', 'clear_account_number', a.id);
+      await pick(devices.phone, 'account.number_duplicate', 'clear_account_number', b.id);
+      await devices.sync();
+      await giveNumber(devices.laptop, a.id, other);
+      await giveNumber(devices.laptop, b.id, '61109010140000000000000002');
+      await devices.sync();
+
+      for (final device in devices.both) {
         expect(issuesOn(device), isEmpty, reason: device.name);
       }
     });

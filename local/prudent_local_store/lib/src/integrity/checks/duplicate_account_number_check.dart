@@ -46,6 +46,8 @@ final class DuplicateAccountNumberCheck implements IntegrityCheck {
                 data.deepCopy()
                   ..clearAccountNumber()
                   ..clearedAccountNumber = number
+                  // An account that kept an older trace through an edit (ADR-166) takes a new one.
+                  ..clearedWhileHeldBy.clear()
                   ..clearedWhileHeldBy.addAll(_holders(store, ids, id, number)),
                 // Another account must still hold the number, or clearing this one would leave no
                 // account with it (ADR-149); and this one must still hold the number being cleared.
