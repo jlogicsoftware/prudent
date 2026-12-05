@@ -6734,10 +6734,10 @@ export interface components {
             importRows?: components["schemas"]["ImportRow"][];
             /** @description The statement-import key of every record a statement import wrote, none for any other (ADR-091, ADR-103). Beside the record, not on it: `Record` never carries the key. */
             recordImportKeys?: components["schemas"]["ExportImportKey"][];
-            /** @description The moment a reminder was read, for every occurrence that has one (ADR-157). Beside the occurrence, not on it. Prudent Local writes it; the server's export leaves it empty. */
+            /** @description The moment a reminder was read, for every occurrence that has one (ADR-164). Beside the occurrence, not on it. Prudent Local writes it; the server's export leaves it empty. */
             occurrenceReads?: components["schemas"]["ExportOccurrenceRead"][];
         };
-        /** @description The moment a person marked one occurrence's reminder as read (ADR-157). */
+        /** @description The moment a person marked one occurrence's reminder as read (ADR-164). */
         ExportOccurrenceRead: {
             /** @description `PlanOccurrence.id` of a row in the export's `occurrences`. */
             occurrenceId?: string;

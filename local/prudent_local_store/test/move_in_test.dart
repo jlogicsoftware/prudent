@@ -46,7 +46,7 @@ const _readAtMs = 1795000000000;
   final plan = b.plan(bank, 'PLN', -180000, food, '2026-09-01');
   b.confirmation(b.occurrence(plan, '2026-09-01', _completed));
   // A skip that was also read, a planned occurrence nobody touched, and one that was only read
-  // (the last two are what a Prudent Local copy can hold, ADR-157).
+  // (the last two are what a Prudent Local copy can hold, ADR-164).
   b.occurrenceRead(b.occurrence(plan, '2026-10-01', _skipped), _readAtMs);
   b.occurrence(plan, '2026-11-01', _planned);
   b.occurrenceRead(b.occurrence(plan, '2026-12-01', _planned), _readAtMs + 1000);
@@ -156,7 +156,7 @@ void main() {
       final skipped = ok(w.store.occurrences.get(DerivedIds.occurrence(plan, '2026-10-01')));
       expect(skipped.skipped, isTrue);
       expect(skipped.reminderReadAtMs, Int64(_readAtMs));
-      // A read reminder is stored, skipped or not (ADR-157), at the time the export says.
+      // A read reminder is stored, skipped or not (ADR-164), at the time the export says.
       final read = ok(w.store.occurrences.get(DerivedIds.occurrence(plan, '2026-12-01')));
       expect(read.skipped, isFalse);
       expect(read.reminderReadAtMs, Int64(_readAtMs + 1000));

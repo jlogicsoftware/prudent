@@ -8,7 +8,7 @@ import 'package:zen_core/zen_core.dart';
 ///
 /// It is the server's document (`DataExport`, format version 1), built from this device's store, so
 /// a copy saved here reads like one the server made, and unit 10b's `MoveIn` reads it back: the ids are
-/// Local's own, which it accepts beside the server's (ADR-157). What it holds, and why some parts are
+/// Local's own, which it accepts beside the server's (ADR-164). What it holds, and why some parts are
 /// empty:
 ///
 /// - **settings, accounts, categories, records** come from the [Ledger], exactly as the screens read
@@ -19,7 +19,7 @@ import 'package:zen_core/zen_core.dart';
 /// - **plans, budgets, carry-over resets and goals** are mapped from the store as they are held
 ///   (units 6a and 6b); **goal allocations** come from the [Ledger], in the history's order.
 /// - **occurrences** are the dates Local stores something about, from [PlanLedger.storedOccurrences]
-///   (ADR-157): each skipped or read one and each one a record confirmed, as the `PlanOccurrence`
+///   (ADR-164): each skipped or read one and each one a record confirmed, as the `PlanOccurrence`
 ///   rows the server's export lists, with the plan's fields and the status as of the device clock. An
 ///   occurrence nobody has decided anything about is not listed: it is worked out from its plan's
 ///   schedule and never stored (ADR-119). The moment a reminder was read has no field on

@@ -2042,7 +2042,7 @@ components:
         occurrenceReads:
           type: array
           description: >-
-            The moment a reminder was read, for every occurrence that has one (ADR-157). Beside the
+            The moment a reminder was read, for every occurrence that has one (ADR-164). Beside the
             occurrence, not on it. Prudent Local writes it; the server's export leaves it empty.
           items:
             $ref: '#/components/schemas/ExportOccurrenceRead'
@@ -2050,7 +2050,7 @@ components:
     ExportOccurrenceRead:
       type: object
       description: >-
-        The moment a person marked one occurrence's reminder as read (ADR-157).
+        The moment a person marked one occurrence's reminder as read (ADR-164).
       properties:
         occurrenceId:
           type: string

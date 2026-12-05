@@ -13,9 +13,11 @@ own — ADR-001 is the first instance.
 
 ---
 
-## ADR-157 — Prudent Local's data copy carries every occurrence it stores something about, and move-in reads it back
+## ADR-164 — Prudent Local's data copy carries every occurrence it stores something about, and move-in reads it back
 
 **Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-071, ADR-119, ADR-123. Issue jlogicsoftware/prudent#288.
+
+*Numbered 164 because ADR-157 went to #356.*
 
 ### Context
 

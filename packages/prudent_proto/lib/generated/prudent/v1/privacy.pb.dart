@@ -349,7 +349,7 @@ class DataExport extends $pb.GeneratedMessage {
   $pb.PbList<ExportImportKey> get recordImportKeys => $_getList(15);
 
   /// The reminder-read mark of every occurrence that has one, so a reminder read before the data moved
-  /// elsewhere is still read afterwards (ADR-157, jlogicsoftware/prudent#288). Prudent Local writes it;
+  /// elsewhere is still read afterwards (ADR-164, jlogicsoftware/prudent#288). Prudent Local writes it;
   /// the server-connected app's export leaves it empty. Added in format_version 1: adding a field does
   /// not bump it.
   @$pb.TagNumber(17)
@@ -358,7 +358,7 @@ class DataExport extends $pb.GeneratedMessage {
 
 /// The moment a person marked one occurrence's reminder as read, handed back beside the occurrence
 /// rather than on `PlanOccurrence`: `PlanOccurrence` is the shape of every occurrence answer, and a
-/// read mark is the person's own bookkeeping, not part of what an occurrence is (ADR-157).
+/// read mark is the person's own bookkeeping, not part of what an occurrence is (ADR-164).
 class ExportOccurrenceRead extends $pb.GeneratedMessage {
   factory ExportOccurrenceRead({
     $core.String? occurrenceId,

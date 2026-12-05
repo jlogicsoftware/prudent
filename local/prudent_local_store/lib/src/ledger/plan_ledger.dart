@@ -301,7 +301,7 @@ final class PlanLedger {
   Future<ZenResult<Settled<wire.ListRemindersResponse>>> reminders({required DateTime asOf}) =>
       _run(() async => _reminderList(_View.read(store), asOf));
 
-  /// The occurrences the person's data copy must carry (ADR-157): every date the store holds
+  /// The occurrences the person's data copy must carry (ADR-164): every date the store holds
   /// something about — a stored [OccurrenceState] (a skip, a reminder read) or a record that
   /// confirmed it — as the rows of the server's export, with the plan's fields and the status as of
   /// [asOf]; and, beside them, the reminder-read time of each row that has one. A date nobody has

@@ -50,7 +50,7 @@ import 'move_in_refusal.dart';
 /// **Dropped on purpose:** the profile (Prudent Local has no account), import sessions and their rows
 /// (a session is device-only and short-lived, ADR-114), and every planned or overdue occurrence (Local
 /// reads them from the plan's schedule, ADR-119). **Kept:** a skipped occurrence, and the reminder-read
-/// time of any occurrence the export lists in `occurrence_reads` (ADR-157; only a Prudent Local copy
+/// time of any occurrence the export lists in `occurrence_reads` (ADR-164; only a Prudent Local copy
 /// has them), because those two are what Local stores about a date.
 final class MoveIn {
   MoveIn(this.store, {@visibleForTesting this.fault});
@@ -259,7 +259,7 @@ final class MoveInSummary {
   final int plans;
   final int skippedOccurrences;
 
-  /// Occurrences whose reminder was marked read, which stay read (ADR-157).
+  /// Occurrences whose reminder was marked read, which stay read (ADR-164).
   final int readReminders;
   final int budgets;
   final int carryOverResets;
@@ -463,7 +463,7 @@ final class _Planner {
       occurrenceSlots.add(slot);
       occurrences[id] = (plan, value.occurrenceDate, value.status);
     }
-    // The moment a reminder was read, by the row of the occurrence it belongs to (ADR-157). Only
+    // The moment a reminder was read, by the row of the occurrence it belongs to (ADR-164). Only
     // Prudent Local's copy writes them; the server's export has none.
     final readAt = <String, int>{};
     for (final value in export.occurrenceReads) {
@@ -893,7 +893,7 @@ final class _Planner {
   // ── Checks ────────────────────────────────────────────────────────────────────────────────
 
   /// The Local id of an id in the export: the server's form (8-4-4-4-12), or Local's own (32 hex)
-  /// when the file is a Prudent Local copy, which writes ids as the store holds them (ADR-157).
+  /// when the file is a Prudent Local copy, which writes ids as the store holds them (ADR-164).
   static String _id(String serverId, String collection) {
     if (LocalIds.isValid(serverId)) return serverId;
     try {

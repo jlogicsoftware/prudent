@@ -1,5 +1,5 @@
 // The data copy carries what Local stores about an occurrence — a skipped date, a reminder-read mark
-// and the confirmation of a date — and Move my data in reads it back (ADR-157, jlogicsoftware/prudent#288).
+// and the confirmation of a date — and Move my data in reads it back (ADR-164, jlogicsoftware/prudent#288).
 // Two real devices: the phone makes the ledger, the laptop is the empty store the copy moves into.
 import 'dart:convert';
 
