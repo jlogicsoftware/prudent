@@ -107,7 +107,16 @@ def strip_dart_comments(text: str, blank_strings: bool = False) -> str:
     expression (`${…}`) is code and stays.
 
     A small Dart scanner, not a pattern: the one thing it must never do is read code as a comment or
-    a comment as code. String literals are skipped whole, so a `//` or `/*` inside one
+    a comment as code.
+
+    **This gate is a lexical tripwire, not a proof.** It catches the plain ways to read the define or to
+    reach a transport, and what a careless edit produces; it does not evaluate Dart. Still getting
+    through: `'ZEN_' + 'SYNC'`, `'${p}SYNC'`, escapes such as `'ZEN\\x5fSYNC'`, adjacent raw strings,
+    `typedef M = ZenFolderCloud; M.start(...)` and `(ZenFolderCloud).start`. The real refusal is jZen's
+    `ZenSyncPlan` in a release build, which `task test:local-release-refusal` proves on a built app;
+    this gate only keeps a second reader from appearing by accident.
+
+    String literals are skipped whole, so a `//` or `/*` inside one
     (`'https://…'`) hides nothing, and a define named inside a string is still seen. It handles ', ",
     raw strings (no escapes, no interpolation) and the triple-quoted forms, and it parses
     `$name` and `${ expression }` interpolation: the expression is code again, with strings and
@@ -227,7 +236,8 @@ def check_zen_sync_reader(root: Path) -> "list[str]":
 
 
 def check_transport_construction(root: Path) -> "list[str]":
-    """A transport built anywhere but the one starter would skip jZen's release refusal (T18)."""
+    """A transport built anywhere but the one starter would skip jZen's release refusal (T18). A lexical
+    tripwire like [strip_dart_comments]: an alias or a parenthesised name gets past it."""
     problems = []
     for path in app_dart_files(root):
         rel = path.relative_to(root).as_posix()

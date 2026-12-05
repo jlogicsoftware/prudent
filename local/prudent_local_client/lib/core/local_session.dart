@@ -433,7 +433,9 @@ final class LocalSession extends ChangeNotifier {
       case ZenFailure(:final error):
         _transport = null;
         // The error's text is English and for whoever builds the app: it goes to the log, and the
-        // person is told by the kind (ADR-147).
+        // person is told by the kind (ADR-161, ADR-147). The kind is the error's class because jZen
+        // gives no code (jZenDev/jZen#337): a `ZenValidationError` is also a damaged sync key, and a
+        // CloudKit failure is a `ZenUnknownError`, so neither sentence is always the right advice.
         logFailure('Sync could not be started.', error);
         _syncProblem = error is ZenValidationError
             ? SyncProblem.refusedByBuild
