@@ -153,6 +153,27 @@
   "actionKeepOneCorrection": "Keep one correction",
   "actionClearOneAccountNumber": "Clear the number on one account",
   "actionRevokeOneReset": "Take back one reset",
+  "choiceCorrection": "{title}, {date}: balance {balance} (change {change})",
+  "@choiceCorrection": {
+    "placeholders": {
+      "title": {"type": "String"},
+      "date": {"type": "String"},
+      "balance": {"type": "String"},
+      "change": {"type": "String"}
+    }
+  },
+  "choiceReset": "{month}, {currency}: {amount} discarded, {when}, {device}",
+  "@choiceReset": {
+    "placeholders": {
+      "month": {"type": "String"},
+      "currency": {"type": "String"},
+      "amount": {"type": "String"},
+      "when": {"type": "String"},
+      "device": {"type": "String"}
+    }
+  },
+  "choiceMadeHere": "on this device",
+  "choiceMadeElsewhere": "on another device",
   "repairGroupGone": "The others offered with it are gone, so nothing was changed. Go back and look at the issues again.",
   "repairIssueGone": "This was settled or changed on another device, so nothing was changed. Go back and look at the issues again.",
   "repairTargetGone": "What you chose is gone or can no longer take this, so nothing was changed. Go back and look at the issues again.",
