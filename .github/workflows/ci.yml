@@ -199,6 +199,12 @@ jobs:
         working-directory: prudent
         run: task test:local-tasks
 
+      # `server/mvnw`'s Maven download is retried once and a second failure fails the step (ADR-165,
+      # #366): the real task and jZen's script against a stub wrapper, no network.
+      - name: Server Maven wrapper retry
+        working-directory: prudent
+        run: task test:mvnw-warm
+
       # GoTrue renders an unknown placeholder as nothing, so a mistyped one sends a mail with an empty
       # link and nothing else notices. The mail is also where a foreign host once read as phishing
       # (ADR-079, #187).

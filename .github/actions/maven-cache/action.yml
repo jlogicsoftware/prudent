@@ -16,8 +16,8 @@
 # itself: a download that is still needed goes to the same host. The one retry there is lives in jZen's
 # task, not here: `zen:framework:install` (and every other jZen task that calls its `mvnw`) first runs
 # `mvnw --version` through `scripts/mvnw-warm.sh`, which tries the wrapper's Maven download a second
-# time, logs that it did and fails if that fails too (ADR-161). Prudent's own `server/mvnw` is not
-# behind it.
+# time, logs that it did and fails if that fails too (ADR-161). Prudent's own `server/mvnw` goes through
+# the same script by `mvnw:warm:server`, which every Prudent task that calls it depends on (ADR-165).
 name: Cache Maven downloads
 description: Restore the Maven wrapper distributions and local repository, and save them on success or failure
 
