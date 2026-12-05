@@ -181,6 +181,11 @@ final class ExportBuilder {
     return out;
   }
 
+  /// A reminder read at [atMs] on [occurrence], as a Prudent Local copy writes it (ADR-157).
+  void occurrenceRead(wire.PlanOccurrence occurrence, int atMs) => _export.occurrenceReads.add(
+    wire.ExportOccurrenceRead(occurrenceId: occurrence.id, reminderReadAtMs: Int64(atMs)),
+  );
+
   /// The record that confirmed [occurrence], as the server writes it.
   wire.Record confirmation(wire.PlanOccurrence occurrence) {
     final out = record(

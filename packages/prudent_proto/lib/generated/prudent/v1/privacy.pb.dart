@@ -169,6 +169,7 @@ class DataExport extends $pb.GeneratedMessage {
     $core.Iterable<$8.ImportSession>? importSessions,
     $core.Iterable<$8.ImportRow>? importRows,
     $core.Iterable<ExportImportKey>? recordImportKeys,
+    $core.Iterable<ExportOccurrenceRead>? occurrenceReads,
   }) {
     final result = create();
     if (formatVersion != null) result.formatVersion = formatVersion;
@@ -188,6 +189,7 @@ class DataExport extends $pb.GeneratedMessage {
     if (importRows != null) result.importRows.addAll(importRows);
     if (recordImportKeys != null)
       result.recordImportKeys.addAll(recordImportKeys);
+    if (occurrenceReads != null) result.occurrenceReads.addAll(occurrenceReads);
     return result;
   }
 
@@ -234,6 +236,8 @@ class DataExport extends $pb.GeneratedMessage {
         subBuilder: $8.ImportRow.create)
     ..pPM<ExportImportKey>(16, _omitFieldNames ? '' : 'recordImportKeys',
         subBuilder: ExportImportKey.create)
+    ..pPM<ExportOccurrenceRead>(17, _omitFieldNames ? '' : 'occurrenceReads',
+        subBuilder: ExportOccurrenceRead.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -343,6 +347,84 @@ class DataExport extends $pb.GeneratedMessage {
   /// statement has an empty list. Added in format_version 1: adding a field does not bump it.
   @$pb.TagNumber(16)
   $pb.PbList<ExportImportKey> get recordImportKeys => $_getList(15);
+
+  /// The reminder-read mark of every occurrence that has one, so a reminder read before the data moved
+  /// elsewhere is still read afterwards (ADR-157, jlogicsoftware/prudent#288). Prudent Local writes it;
+  /// the server-connected app's export leaves it empty. Added in format_version 1: adding a field does
+  /// not bump it.
+  @$pb.TagNumber(17)
+  $pb.PbList<ExportOccurrenceRead> get occurrenceReads => $_getList(16);
+}
+
+/// The moment a person marked one occurrence's reminder as read, handed back beside the occurrence
+/// rather than on `PlanOccurrence`: `PlanOccurrence` is the shape of every occurrence answer, and a
+/// read mark is the person's own bookkeeping, not part of what an occurrence is (ADR-157).
+class ExportOccurrenceRead extends $pb.GeneratedMessage {
+  factory ExportOccurrenceRead({
+    $core.String? occurrenceId,
+    $fixnum.Int64? reminderReadAtMs,
+  }) {
+    final result = create();
+    if (occurrenceId != null) result.occurrenceId = occurrenceId;
+    if (reminderReadAtMs != null) result.reminderReadAtMs = reminderReadAtMs;
+    return result;
+  }
+
+  ExportOccurrenceRead._();
+
+  factory ExportOccurrenceRead.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory ExportOccurrenceRead.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ExportOccurrenceRead',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'prudent.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'occurrenceId')
+    ..aInt64(2, _omitFieldNames ? '' : 'reminderReadAtMs')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ExportOccurrenceRead clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ExportOccurrenceRead copyWith(void Function(ExportOccurrenceRead) updates) =>
+      super.copyWith((message) => updates(message as ExportOccurrenceRead))
+          as ExportOccurrenceRead;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ExportOccurrenceRead create() => ExportOccurrenceRead._();
+  @$core.override
+  ExportOccurrenceRead createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static ExportOccurrenceRead getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ExportOccurrenceRead>(create);
+  static ExportOccurrenceRead? _defaultInstance;
+
+  /// `PlanOccurrence.id` of a row in this export's `occurrences`.
+  @$pb.TagNumber(1)
+  $core.String get occurrenceId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set occurrenceId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasOccurrenceId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearOccurrenceId() => $_clearField(1);
+
+  /// When the reminder was read, Unix epoch milliseconds; always greater than zero.
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get reminderReadAtMs => $_getI64(1);
+  @$pb.TagNumber(2)
+  set reminderReadAtMs($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasReminderReadAtMs() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearReminderReadAtMs() => $_clearField(2);
 }
 
 /// The `(fingerprint, occurrence)` key ADR-091 stores on a record a statement import wrote, handed

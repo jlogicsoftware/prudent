@@ -48,8 +48,10 @@ import 'move_in_refusal.dart';
 ///   cannot be compared here; the parity suite proves them against the server instead (ADR-123).
 ///
 /// **Dropped on purpose:** the profile (Prudent Local has no account), import sessions and their rows
-/// (a session is device-only and short-lived, ADR-114), and every planned occurrence (Local reads
-/// them from the plan's schedule, ADR-119; only a skip is stored).
+/// (a session is device-only and short-lived, ADR-114), and every planned or overdue occurrence (Local
+/// reads them from the plan's schedule, ADR-119). **Kept:** a skipped occurrence, and the reminder-read
+/// time of any occurrence the export lists in `occurrence_reads` (ADR-157; only a Prudent Local copy
+/// has them), because those two are what Local stores about a date.
 final class MoveIn {
   MoveIn(this.store, {@visibleForTesting this.fault});
 
@@ -239,6 +241,7 @@ final class MoveInSummary {
     required this.transfers,
     required this.plans,
     required this.skippedOccurrences,
+    required this.readReminders,
     required this.budgets,
     required this.carryOverResets,
     required this.goals,
@@ -255,6 +258,9 @@ final class MoveInSummary {
   final int transfers;
   final int plans;
   final int skippedOccurrences;
+
+  /// Occurrences whose reminder was marked read, which stay read (ADR-157).
+  final int readReminders;
   final int budgets;
   final int carryOverResets;
   final int goals;
@@ -456,6 +462,16 @@ final class _Planner {
       _unique(occurrenceSlots, slot, 'occurrences');
       occurrenceSlots.add(slot);
       occurrences[id] = (plan, value.occurrenceDate, value.status);
+    }
+    // The moment a reminder was read, by the row of the occurrence it belongs to (ADR-157). Only
+    // Prudent Local's copy writes them; the server's export has none.
+    final readAt = <String, int>{};
+    for (final value in export.occurrenceReads) {
+      final id = _id(value.occurrenceId, 'occurrence_reads');
+      _ref(value.occurrenceId, 'occurrence_reads', id, 'occurrences', occurrences.keys);
+      _unique(readAt.keys, id, 'occurrence_reads');
+      _value(value.reminderReadAtMs > Int64.ZERO, 'occurrence_reads', id, 'reminder_read_at_ms');
+      readAt[id] = value.reminderReadAtMs.toInt();
     }
 
     // ── Records: transfers joined, everything else one by one ─────────────────────────────────
@@ -772,14 +788,14 @@ final class _Planner {
       }
     }
 
-    final skipped = [
-      for (final (plan, date, status) in occurrences.values)
-        if (status == wire.OccurrenceStatus.OCCURRENCE_STATUS_SKIPPED)
-          OccurrenceState(
-            id: DerivedIds.occurrence(plan, date),
-            planId: plan,
-            occurrenceDate: date,
-            skipped: true,
+    // A skip and a read mark are the stored part of an occurrence; every other row is read from its
+    // plan's schedule (ADR-119) and a completed one is its confirming record.
+    final stored = [
+      for (final MapEntry(key: id, value: (plan, date, status)) in occurrences.entries)
+        if (status == wire.OccurrenceStatus.OCCURRENCE_STATUS_SKIPPED || readAt.containsKey(id))
+          WireMapper.occurrenceFromWire(
+            wire.PlanOccurrence(planId: plan, occurrenceDate: date, status: status),
+            reminderReadAtMs: readAt[id],
           ),
     ];
 
@@ -790,7 +806,8 @@ final class _Planner {
         records: records.length,
         transfers: transfers.length,
         plans: plans.length,
-        skippedOccurrences: skipped.length,
+        skippedOccurrences: stored.where((o) => o.skipped).length,
+        readReminders: readAt.length,
         budgets: budgets.length,
         carryOverResets: resets.length,
         goals: goals.length,
@@ -809,7 +826,7 @@ final class _Planner {
     out.records.addAll(sorted(records.values));
     out.transfers.addAll(sorted(transfers.values));
     out.plans.addAll(sorted(plans.values));
-    out.occurrences.addAll(sorted(skipped));
+    out.occurrences.addAll(sorted(stored));
     out.budgets.addAll(sorted(budgets.values));
     out.resets.addAll(sorted(resets.values));
     out.goals.addAll(sorted(goals.values));
@@ -875,7 +892,10 @@ final class _Planner {
 
   // ── Checks ────────────────────────────────────────────────────────────────────────────────
 
+  /// The Local id of an id in the export: the server's form (8-4-4-4-12), or Local's own (32 hex)
+  /// when the file is a Prudent Local copy, which writes ids as the store holds them (ADR-157).
   static String _id(String serverId, String collection) {
+    if (LocalIds.isValid(serverId)) return serverId;
     try {
       return LocalIds.fromServerId(serverId);
     } on Refusal {

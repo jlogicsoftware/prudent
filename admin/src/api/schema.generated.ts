@@ -6734,6 +6734,18 @@ export interface components {
             importRows?: components["schemas"]["ImportRow"][];
             /** @description The statement-import key of every record a statement import wrote, none for any other (ADR-091, ADR-103). Beside the record, not on it: `Record` never carries the key. */
             recordImportKeys?: components["schemas"]["ExportImportKey"][];
+            /** @description The moment a reminder was read, for every occurrence that has one (ADR-157). Beside the occurrence, not on it. Prudent Local writes it; the server's export leaves it empty. */
+            occurrenceReads?: components["schemas"]["ExportOccurrenceRead"][];
+        };
+        /** @description The moment a person marked one occurrence's reminder as read (ADR-157). */
+        ExportOccurrenceRead: {
+            /** @description `PlanOccurrence.id` of a row in the export's `occurrences`. */
+            occurrenceId?: string;
+            /**
+             * Format: int64
+             * @description When the reminder was read, Unix epoch milliseconds; always greater than zero.
+             */
+            reminderReadAtMs?: number;
         };
         /** @description The `(fingerprint, occurrence)` key a statement import stored on one record. A digest, not statement text. */
         ExportImportKey: {

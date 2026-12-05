@@ -201,19 +201,18 @@ It holds:
 
 - your main-currency setting;
 - accounts, categories and records, as the screens show them (a transfer as its two legs; a record
-  that confirmed a planned payment carries its plan and an occurrence id, a one-way digest; the
-  occurrence itself, and so its date, is not in the copy, jlogicsoftware/prudent#288);
+  that confirmed a planned payment carries its plan and an occurrence id, a one-way digest);
 - each imported record's statement key: a fingerprint and a number, never the statement's text;
 - plans (with their reminder settings), budgets, carry-over resets, goals, and the history of money
-  set aside for goals.
+  set aside for goals;
+- **the dates of your plans that you decided something about**: each date you skipped, each date
+  whose reminder you marked as read (with the moment you read it), and each date a record confirmed,
+  one row per date, with the plan's title, amount, account and category beside it.[^occurrences]
 
 It leaves out:
 
-- **the dates you skipped** in a plan and **which reminders you marked as read** (they are kept in
-  the store, but the copy does not carry them yet, so a ledger rebuilt from the copy would show
-  skipped payments as due again and read reminders as unread; jlogicsoftware/prudent#288);
-- occurrences themselves, which are worked out from each plan's schedule (what the store keeps
-  about a particular date, such as a skip, is the item above);
+- the dates of a plan that nobody decided anything about, which the app works out from the plan's
+  schedule each time and never stores (a ledger rebuilt from the copy works them out again);
 - an import you have not finished (its rows never leave the device);
 - the device names written into records (above), and any disagreement between devices that has not
   been settled: a disputed record is copied as this device shows it;
@@ -368,7 +367,8 @@ server-connected app's policy are separate on purpose (ADR-128).*
 [^cloudkit-unverified]: ADR-121 ("Not verified"); plan unit 12, item 2; jZenDev/jZen#270.
 [^cloudkit]: jZen ADR-065 (records in `encryptedValues`), jZen ADR-083 (HMAC record names, jZenDev/jZen#236; "Apple still sees how many records exist, their sizes and times"); `client/zen_store_cloudkit/darwin/.../ZenCloudKitBridge.swift` (one record type, the data zone and the marker zone); ADR-100 T7.
 [^loss]: ADR-100 T5; ADR-121 (`threat_model_test`, `settings_test`); `local/prudent_local_client/lib/l10n/local_en.arb` (`firstRunLoss`, `syncLossWarning`).
-[^export]: ADR-071 (the `DataExport` document), ADR-110 (import keys), ADR-117 (`zen_save_file`), ADR-121 (the data copy; `data_copy_test` records platform calls and finds no clipboard); ADR-100 T14. What it holds and leaves out: `LocalDataExport.build` in `local/prudent_local_client/lib/repository/local_data_export.dart` (no occurrence states, no occurrences, no import sessions, no profile).
+[^export]: ADR-071 (the `DataExport` document), ADR-110 (import keys), ADR-117 (`zen_save_file`), ADR-121 (the data copy; `data_copy_test` records platform calls and finds no clipboard); ADR-100 T14. What it holds and leaves out: `LocalDataExport.build` in `local/prudent_local_client/lib/repository/local_data_export.dart` (no import sessions, no profile). The occurrence rows are `PlanLedger.storedOccurrences` and `ExportOccurrenceRead` in `proto/prudent/v1/privacy.proto`.
+[^occurrences]: ADR-157 (the rows, the read marks beside them, and why a skip that met a confirmation is listed as confirmed); ADR-119 (what Local stores about a date); `data_copy_occurrence_states_test`.
 [^movein]: ADR-103, ADR-123 (`MoveIn`, an empty store only, refused unless every balance matches); `local/prudent_local_client/lib/l10n/local_en.arb` (`moveInServerNote`).
 [^erase]: jZen ADR-078 (erase this device's copy, "Forgot PIN?"), jZen ADR-085 (`eraseEverywhere`); ADR-100 T24; ADR-121 (`erase_test`); the wording is `dataEraseHint`, `dataEverywhereHint`, `dataEverywhereNoSync` in `local_en.arb`.
 [^erase-leaves]: jZen ADR-085 ("Erasing leaves markers, not data"); ADR-121.
