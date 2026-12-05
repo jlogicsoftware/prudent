@@ -15,6 +15,9 @@ arguments; nothing is built.
     rests on one fact of the tree, and the gate `verify:local-release` and this case keep it true.
   * the release build carries no ZEN_SYNC unless one is given; given one, it is passed through
     unchanged (the refusal is jZen's, at run time: `task test:local-release-refusal`).
+  * the release build refuses to start, before any `flutter build`, when the Android release keystore
+    is not configured and no unsigned probe was asked for by name (ADR-158); it starts with a complete
+    configuration or with the probe. The other release cases below run as the probe, which is what CI does.
 
 A throwaway copy of the Taskfile points `../jZen` at the framework checkout by absolute path, so the
 suite also runs from a git worktree (where the relative include does not resolve, ADR-065).
@@ -66,7 +69,11 @@ class LocalTasks(unittest.TestCase):
             stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
         self.log = self.tmp / "calls.log"
         self.log.write_text("")
-        self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", STUB_LOG=str(self.log))
+        # No signing variable leaks in from the caller's shell; the release cases build as the unsigned
+        # probe (what CI does) and the signing cases below set their own.
+        inherited = {k: v for k, v in os.environ.items() if not k.startswith("PRUDENT_ANDROID_")}
+        self.env = dict(inherited, PATH=f"{bin_dir}:{os.environ['PATH']}", STUB_LOG=str(self.log),
+                        PRUDENT_ANDROID_UNSIGNED_PROBE="1")
 
     def task(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(["task", "-t", str(self.tmp / "Taskfile.yml"), "-d", str(ROOT), *args],
@@ -158,6 +165,49 @@ class LocalTasks(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         builds = [l for l in self.calls().splitlines() if l.startswith("flutter build")]
         self.assertTrue(any(re.search(r"--dart-define=ZEN_SYNC=folder", l) for l in builds), self.calls())
+
+    def test_release_build_without_a_keystore_or_probe_fails_before_building(self):
+        del self.env["PRUDENT_ANDROID_UNSIGNED_PROBE"]
+        r = self.task("build:local:runners:release")
+        self.assertNotEqual(r.returncode, 0)
+        out = r.stdout + r.stderr
+        for name in ("PRUDENT_ANDROID_KEYSTORE", "PRUDENT_ANDROID_UNSIGNED_PROBE"):
+            self.assertIn(name, out)
+        self.assertNotIn("flutter build", self.calls(), "a missing keystore must stop the task before any build")
+
+    def test_release_build_with_an_incomplete_keystore_fails_before_building(self):
+        del self.env["PRUDENT_ANDROID_UNSIGNED_PROBE"]
+        keystore = self.tmp / "release.jks"
+        keystore.write_bytes(b"x")
+        self.env["PRUDENT_ANDROID_KEYSTORE"] = str(keystore)
+        r = self.task("build:local:runners:release")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("PRUDENT_ANDROID_KEY_ALIAS", r.stdout + r.stderr)
+        self.assertNotIn("flutter build", self.calls())
+
+    def test_release_build_with_a_complete_keystore_configuration_builds(self):
+        del self.env["PRUDENT_ANDROID_UNSIGNED_PROBE"]
+        keystore = self.tmp / "release.jks"
+        keystore.write_bytes(b"x")
+        self.env.update(PRUDENT_ANDROID_KEYSTORE=str(keystore), PRUDENT_ANDROID_KEY_ALIAS="upload",
+                        PRUDENT_ANDROID_KEYSTORE_PASSWORD="s3cr3t-value", PRUDENT_ANDROID_KEY_PASSWORD="s3cr3t-value")
+        r = self.task("build:local:runners:release")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("flutter build", self.calls())
+        self.assertNotIn("s3cr3t-value", r.stdout + r.stderr + self.calls(), "a password reached a log")
+
+    def test_release_build_never_gets_the_signing_variables_as_arguments(self):
+        # They reach Gradle through the environment; a --dart-define would bake a password into the app.
+        self.env.update(PRUDENT_ANDROID_UNSIGNED_PROBE="1")
+        r = self.task("build:local:runners:release")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("PRUDENT_ANDROID", self.calls())
+
+    def test_a_debug_build_needs_no_keystore(self):
+        del self.env["PRUDENT_ANDROID_UNSIGNED_PROBE"]
+        r = self.task("build:local:runners")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("flutter build", self.calls())
 
     def test_release_build_refuses_an_unknown_zen_sync(self):
         r = self.task("build:local:runners:release", "ZEN_SYNC=bogus")

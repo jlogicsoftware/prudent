@@ -327,7 +327,27 @@ tasks:
       ZEN_ENV=prd, not the include's default `dev`: jZen keeps the store key and the PIN hash of a
       non-release dev build in the macOS login keychain (jZen ADR-087, `zenIsDevBuild`), and a release
       build must never be taken for one even if `--release` were ever dropped (ADR-127).
+
+      THE ANDROID LEG IS NEVER SIGNED WITH THE DEBUG KEY (ADR-158, #275). On a host that builds Android
+      (macOS, Linux) the task first runs scripts/android_release_signing.py and FAILS, naming the
+      variables and never a value, unless the release keystore is configured in the environment
+      (PRUDENT_ANDROID_KEYSTORE, PRUDENT_ANDROID_KEY_ALIAS, PRUDENT_ANDROID_KEYSTORE_PASSWORD,
+      PRUDENT_ANDROID_KEY_PASSWORD; the keystore file outside this repository) or an UNSIGNED probe is
+      asked for by name (PRUDENT_ANDROID_UNSIGNED_PROBE=1, what CI does: it compiles the release code,
+      leaves no signature and so cannot be installed or shipped). Gradle repeats the check, since
+      `flutter build apk --release` runs without this task. A Windows host builds no Android and
+      needs neither.
+
+        PRUDENT_ANDROID_KEYSTORE=/abs/outside/repo/release.jks PRUDENT_ANDROID_KEY_ALIAS=… \
+          PRUDENT_ANDROID_KEYSTORE_PASSWORD=… PRUDENT_ANDROID_KEY_PASSWORD=… task build:local:runners:release
+        PRUDENT_ANDROID_UNSIGNED_PROBE=1 task build:local:runners:release
     cmds:
+      - |
+        set -eu
+        case "$(uname -s)" in
+          MINGW*|MSYS*|CYGWIN*) echo ">> Android is not built on a Windows host: no release keystore is needed here." ;;
+          *) python3 scripts/android_release_signing.py check ;;
+        esac
       - task: zenlocal:build:runners:release
         vars: {ZEN_ENV: prd}
 
@@ -340,9 +360,11 @@ tasks:
       source reads ZEN_SYNC but jZen's ZenSyncPlan, so its release refusal is the only one; no
       workflow or repository action sets ZEN_SYNC; no web runner exists. The server-free and Local-free-client rules are
       `verify:boundaries` (checks F and H), the CocoaPods rule is `verify:swiftpm`.
-      scripts/test_verify_local_release.py runs first and plants each violation.
+      scripts/test_verify_local_release.py runs first and plants each violation, and
+      scripts/test_android_release_signing.py plants each way the signing preflight must refuse.
     cmds:
       - python3 -m unittest discover -s scripts -p 'test_verify_local_release.py'
+      - python3 -m unittest discover -s scripts -p 'test_android_release_signing.py'
       - python3 scripts/verify_local_release.py {{.CLI_ARGS}}
 
   test:local-tasks:

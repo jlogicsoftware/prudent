@@ -2,7 +2,7 @@
 """Fail when Prudent Local's release rules (ADR-100 T10, T18; plan unit 11) are broken.
 Run by `task verify:local-release`.
 
-Five checks over the tree, each failing on a real violation and on a scope that matches nothing:
+Six checks over the tree, each failing on a real violation and on a scope that matches nothing:
 
   A. Android refuses Auto Backup of the store (T10). The app's manifest sets
      `android:allowBackup="false"` and `android:fullBackupContent="false"`, names no
@@ -19,13 +19,32 @@ Five checks over the tree, each failing on a real violation and on a scope that 
      baked it in would build the unencrypted development transport on the runner that makes the
      release artifacts.
   D. Prudent Local has no web runner (jZen ADR-073): no `web/` directory beside its other runners.
+  E. The Android release build is never signed with the debug key and never carries a secret
+     (ADR-158, jlogicsoftware/prudent#275). `android/app/build.gradle.kts` does not name the debug
+     signing config, assigns no literal keystore, alias or password, and still holds the whole
+     fail-loud mechanism (the variables, `verifyPrudentReleaseSigning`, its hook on `preReleaseBuild`);
+     no keystore or `key.properties` file, and no password in `gradle.properties`, sits under
+     `android/`; `task build:local:runners:release` runs `scripts/android_release_signing.py` before
+     jZen's release task; and a workflow gives a signing password only from `secrets`. Pass the
+     release APK a build produced (`--apk PATH`, repeatable) and it is held to the same rule: it is
+     either unsigned (a probe) or signed with a key that is not Android's debug key, and a signature
+     that cannot be read is a failure. `--unsigned-apk PATH` (CI's probe build) additionally requires
+     that it carries no signature at all.
 
-Usage: verify_local_release.py [--merged MANIFEST]... [REPO_ROOT]
+Usage: verify_local_release.py [--merged MANIFEST]... [--apk APK]... [--unsigned-apk APK]... [REPO_ROOT]
 Stdlib only, 3.9 floor.
 """
+import os
 import re
+import shutil
+import struct
+import subprocess
 import sys
+import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import android_release_signing as signing  # noqa: E402  (the one list of variable names)
 
 APP = "local/prudent_local_client"
 MANIFESTS = (
@@ -49,6 +68,25 @@ TRANSPORT_USE = re.compile(
     r"\b(?:ZenFolderCloud|ZenSharedFolderSync|ZenCloudKitSync|ZenSyncPlan)\s*(?:<[^>()]*>)?\s*(?:\.\s*\w+)?\s*\("
     r"|\bZenSync\s*\.\s*(?:start|startFor)\s*\(")
 STARTER = "local/prudent_local_client/lib/core/sync_starter.dart"
+
+ANDROID_DIR = f"{APP}/android"
+GRADLE_FILE = f"{ANDROID_DIR}/app/build.gradle.kts"
+GRADLE_PROPERTIES = f"{ANDROID_DIR}/gradle.properties"
+RELEASE_TASK = "build:local:runners:release"
+SIGNING_SCRIPT = "scripts/android_release_signing.py"
+# The debug signing config under any spelling Gradle's Kotlin DSL offers, and `initWith`, which copies
+# another build type's signing config along with the rest.
+DEBUG_SIGNING = re.compile(
+    r"signingConfigs\s*(?:\.\s*(?:getByName|named|findByName|maybeCreate)\s*\(\s*[\"']debug[\"']\s*\)"
+    r"|\[\s*[\"']debug[\"']\s*\]|\.\s*debug\b)")
+INIT_WITH = re.compile(r"\binitWith\s*\(")
+# A keystore, alias or password written into the build file instead of read from the environment.
+LITERAL_SECRET = re.compile(r"\b(?:storePassword|keyPassword|keyAlias|storeFile)\s*=\s*(?:[Ff]ile\s*\(\s*)?[\"']")
+KEYSTORE_FILES = ("*.jks", "*.keystore", "*.p12", "*.pfx", "key.properties", "keystore.properties")
+SIGNING_PASSWORD_ENV = re.compile(r"PRUDENT_ANDROID_(?:KEYSTORE|KEY)_PASSWORD\s*:\s*(?!\$\{\{\s*secrets\.)\S")
+V1_SIGNATURE = re.compile(r"^META-INF/[^/]+\.(?:RSA|DSA|EC)$", re.IGNORECASE)
+SIGNING_BLOCK_MAGIC = b"APK Sig Block 42"
+DEBUG_SUBJECT = re.compile(r"CN\s*=\s*Android Debug", re.IGNORECASE)
 
 
 def attribute(text: str, name: str):
@@ -201,13 +239,202 @@ def check_no_web(root: Path) -> "list[str]":
     return [f"{APP}/web exists — a Local application has no web target (jZen ADR-073)"] if (app / "web").exists() else []
 
 
+def strip_kotlin_comments(text: str) -> str:
+    """Blank `//` and `/* */` comments of a Gradle Kotlin script, keeping line numbers and strings
+    (a `//` inside a string literal does not start a comment)."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c, two = text[i], text[i:i + 2]
+        if two == "//":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif two == "/*":
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        elif c == '"':
+            quote = '"""' if text.startswith('"""', i) else '"'
+            j = i + len(quote)
+            while j < n and not text.startswith(quote, j):
+                j += 2 if text[j] == "\\" and quote == '"' else 1
+            j = min(n, j + len(quote))
+            out.append(text[i:j])
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def check_gradle_signing(root: Path) -> "list[str]":
+    path = root / GRADLE_FILE
+    if not path.is_file():
+        return [f"{GRADLE_FILE} does not exist — the scope matches nothing"]
+    raw = path.read_text()
+    code = strip_kotlin_comments(raw)
+    problems = []
+    for number, line in enumerate(code.splitlines(), 1):
+        if DEBUG_SIGNING.search(line):
+            problems.append(f"{GRADLE_FILE}:{number} names the debug signing config — a release build must "
+                            "never be signed with the debug key (ADR-158)")
+        if INIT_WITH.search(line):
+            problems.append(f"{GRADLE_FILE}:{number} uses initWith, which copies another build type's signing "
+                            "config, the debug one included (ADR-158)")
+        if LITERAL_SECRET.search(line):
+            problems.append(f"{GRADLE_FILE}:{number} writes a keystore, alias or password into the build file — "
+                            "they come from the environment only (ADR-158)")
+    # The fail-loud mechanism must still be there: a build file with no check and no signing would
+    # silently produce an unsigned "release" that nothing asked for.
+    for needle in signing.ALL_VARIABLES + ("verifyPrudentReleaseSigning", "preReleaseBuild"):
+        if needle not in code:
+            problems.append(f"{GRADLE_FILE} no longer mentions {needle} — the release signing check is incomplete (ADR-158)")
+    if not re.search(r"tasks\s*\.\s*matching\s*\{[^}]*preReleaseBuild[^}]*\}\s*\.\s*configureEach\s*\{[^}]*dependsOn\s*\(\s*verifyPrudentReleaseSigning",
+                     code, re.DOTALL):
+        problems.append(f"{GRADLE_FILE} does not make preReleaseBuild depend on verifyPrudentReleaseSigning — "
+                        "a release build could start with no keystore (ADR-158)")
+    return problems
+
+
+def check_no_keystore_in_tree(root: Path) -> "list[str]":
+    android = root / ANDROID_DIR
+    if not android.is_dir():
+        return [f"{ANDROID_DIR} does not exist — the scope matches nothing"]
+    problems = []
+    for pattern in KEYSTORE_FILES:
+        for found in sorted(android.rglob(pattern)):
+            if "build" in found.relative_to(android).parts[:1] or ".gradle" in found.parts:
+                continue
+            problems.append(f"{found.relative_to(root)} is a keystore or signing file inside the repository — "
+                            "a release keystore lives outside it and is named by the environment (ADR-158)")
+    props = root / GRADLE_PROPERTIES
+    if props.is_file():
+        for number, line in enumerate(props.read_text().splitlines(), 1):
+            if not line.lstrip().startswith("#") and re.search(r"password|storeFile|keyAlias|keystore", line, re.IGNORECASE):
+                problems.append(f"{GRADLE_PROPERTIES}:{number} holds a signing setting — the environment is the only source (ADR-158)")
+    return problems
+
+
+def check_release_task(root: Path) -> "list[str]":
+    """`build:local:runners:release` runs the preflight BEFORE jZen's release task, so a missing keystore
+    stops it at once. Read from the Taskfile text: the task is a few lines."""
+    taskfile = root / "Taskfile.yml"
+    if not taskfile.is_file():
+        return ["Taskfile.yml does not exist — the scope matches nothing"]
+    text = taskfile.read_text()
+    m = re.search(rf"^  {re.escape(RELEASE_TASK)}:\n(.*?)(?=^  \S|\Z)", text, re.DOTALL | re.MULTILINE)
+    if not m:
+        return [f"Taskfile.yml has no {RELEASE_TASK} — the scope matches nothing"]
+    # Only the commands count: the summary above them names both, in prose.
+    _, sep, commands = m.group(1).partition("\n    cmds:\n")
+    if not sep:
+        return [f"{RELEASE_TASK} has no cmds — the scope matches nothing"]
+    body = "\n".join(l for l in commands.splitlines() if not l.lstrip().startswith("#"))
+    check, build = body.find(SIGNING_SCRIPT), body.find("zenlocal:build:runners:release")
+    if build < 0:
+        return [f"{RELEASE_TASK} no longer calls zenlocal:build:runners:release — the scope matches nothing"]
+    if check < 0 or check > build:
+        return [f"{RELEASE_TASK} does not run {SIGNING_SCRIPT} before the release build — a missing "
+                "keystore would not stop it at once (ADR-158)"]
+    return []
+
+
+def check_workflow_secrets(root: Path) -> "list[str]":
+    flows = sorted((root / WORKFLOWS).glob("*.yml"))
+    actions = sorted((root / ACTIONS).rglob("*.yml")) + sorted((root / ACTIONS).rglob("*.yaml"))
+    if not flows:
+        return [f"{WORKFLOWS} has no workflow — the scope matches nothing"]
+    return [f"{f.relative_to(root)}:{n} gives a signing password a value that is not a secret — a password "
+            "comes from `${{ secrets.… }}` only (ADR-158)"
+            for f in flows + actions
+            for n, line in enumerate(f.read_text().splitlines(), 1)
+            if SIGNING_PASSWORD_ENV.search(line) and not line.lstrip().startswith("#")]
+
+
+def apk_signature(path: Path) -> str:
+    """'unsigned' when the APK has neither a v1 signature file nor a v2/v3 signing block, else 'signed'."""
+    with zipfile.ZipFile(path) as z:
+        if any(V1_SIGNATURE.match(name) for name in z.namelist()):
+            return "signed"
+    data = path.read_bytes()
+    eocd = data.rfind(b"PK\x05\x06")
+    if eocd < 0:
+        raise ValueError("no end-of-central-directory record")
+    (central_directory,) = struct.unpack("<I", data[eocd + 16:eocd + 20])
+    if data[max(0, central_directory - 16):central_directory] == SIGNING_BLOCK_MAGIC:
+        return "signed"
+    return "unsigned"
+
+
+def find_apksigner() -> "str | None":
+    if os.environ.get("APKSIGNER"):
+        return os.environ["APKSIGNER"]
+    for var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        sdk = os.environ.get(var)
+        if sdk:
+            tools = sorted((Path(sdk) / "build-tools").glob("*/apksigner"),
+                           key=lambda p: [int(x) if x.isdigit() else 0 for x in re.split(r"[.-]", p.parent.name)])
+            if tools:
+                return str(tools[-1])
+    return shutil.which("apksigner")
+
+
+def check_apks(apks: "list[Path]", unsigned: "list[Path]" = ()) -> "list[str]":
+    problems = []
+    for apk in unsigned:
+        if not apk.is_file():
+            problems.append(f"release APK {apk} does not exist — a build did not produce it")
+            continue
+        try:
+            if apk_signature(apk) != "unsigned":
+                problems.append(f"release APK {apk} carries a signature, and a probe build must be left UNSIGNED "
+                                "so that it can never be installed or shipped (ADR-158)")
+        except (zipfile.BadZipFile, ValueError) as e:
+            problems.append(f"release APK {apk} could not be read ({e})")
+    for apk in apks:
+        if not apk.is_file():
+            problems.append(f"release APK {apk} does not exist — a build did not produce it")
+            continue
+        try:
+            kind = apk_signature(apk)
+        except (zipfile.BadZipFile, ValueError) as e:
+            problems.append(f"release APK {apk} could not be read ({e})")
+            continue
+        if kind == "unsigned":
+            continue
+        tool = find_apksigner()
+        if tool is None:
+            problems.append(f"release APK {apk} is signed and apksigner was not found (set APKSIGNER, ANDROID_HOME "
+                            "or put it on PATH), so its signer cannot be shown not to be the debug key")
+            continue
+        r = subprocess.run([tool, "verify", "--print-certs", str(apk)], capture_output=True, text=True)
+        subjects = re.findall(r"certificate DN:\s*(.*)", r.stdout)
+        if r.returncode != 0 or not subjects:
+            problems.append(f"release APK {apk}: apksigner could not verify its signature (exit {r.returncode})")
+        elif any(DEBUG_SUBJECT.search(s) for s in subjects):
+            problems.append(f"release APK {apk} is signed with Android's debug key — a release build must never be (ADR-158)")
+    return problems
+
+
+def check_android_signing(root: Path, apks: "list[Path]", unsigned: "list[Path]") -> "list[str]":
+    return (check_gradle_signing(root) + check_no_keystore_in_tree(root) + check_release_task(root)
+            + check_workflow_secrets(root) + check_apks(apks, unsigned))
+
+
 def main(argv: "list[str]") -> int:
     merged: "list[Path]" = []
+    apks: "list[Path]" = []
+    unsigned: "list[Path]" = []
     positional = []
     it = iter(argv)
     for arg in it:
         if arg == "--merged":
             merged.append(Path(next(it)))
+        elif arg == "--apk":
+            apks.append(Path(next(it)))
+        elif arg == "--unsigned-apk":
+            unsigned.append(Path(next(it)))
         else:
             positional.append(arg)
     root = Path(positional[0]) if positional else Path(__file__).resolve().parent.parent
@@ -217,6 +444,8 @@ def main(argv: "list[str]") -> int:
         ("no sync transport is built outside the one starter (T18)", check_transport_construction(root)),
         ("no workflow or repository action sets ZEN_SYNC (T18)", check_workflows(root)),
         ("no web runner", check_no_web(root)),
+        ("the Android release build is signed with a release key from outside the repository, or left unsigned, "
+         "never with the debug key (ADR-158)", check_android_signing(root, apks, unsigned)),
     )
     failed = False
     for title, problems in checks:

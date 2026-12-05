@@ -4,14 +4,37 @@
 Each test builds a throwaway tree and plants one violation of one rule; the gate must go red and
 name it. A gate that stopped matching would read green forever.
 """
+import io
+import os
+import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "verify_local_release.py"
+REAL_ROOT = Path(__file__).resolve().parent.parent
 APP = "local/prudent_local_client"
+GRADLE = f"{APP}/android/app/build.gradle.kts"
+# The real build file is the clean fixture, so the gate is proven to accept what ships and each test
+# below breaks one thing in a copy of it.
+REAL_GRADLE = (REAL_ROOT / GRADLE).read_text()
+GOOD_TASKFILE = (
+    "tasks:\n"
+    "  build:local:runners:release:\n"
+    "    summary: |\n"
+    "      Delegated to zenlocal:build:runners:release; scripts/android_release_signing.py is named here in prose.\n"
+    "    cmds:\n"
+    "      - python3 scripts/android_release_signing.py check\n"
+    "      - task: zenlocal:build:runners:release\n"
+    "        vars: {ZEN_ENV: prd}\n"
+    "\n"
+    "  verify:local-release:\n"
+    "    cmds: []\n"
+)
 GOOD_MANIFEST = (
     '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
     '  <application android:allowBackup="false" android:fullBackupContent="false"/>\n'
@@ -30,6 +53,8 @@ def tree(root: Path) -> None:
         ("client/lib/main.dart", "void main() {}\n"),
         ("packages/prudent_ui/lib/a.dart", "const a = 1;\n"),
         (".github/workflows/ci.yml", "name: CI\n# ZEN_SYNC is a comment here\n"),
+        (GRADLE, REAL_GRADLE),
+        ("Taskfile.yml", GOOD_TASKFILE),
     ):
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -207,6 +232,168 @@ class Gate(unittest.TestCase):
         r = run(write(f"{APP}/web/index.html", "<html/>\n"))
         self.assertEqual(r.returncode, 1)
         self.assertIn("no web target", r.stdout)
+
+
+def stub_apksigner(directory: Path, subject: str, exit_code: int = 0) -> Path:
+    tool = directory / "apksigner"
+    tool.write_text("#!/bin/sh\n" + (f'echo "Signer #1 certificate DN: {subject}"\n' if subject else "") + f"exit {exit_code}\n")
+    tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+    return tool
+
+
+def make_apk(path: Path, v1: bool = False, block: bool = False) -> Path:
+    """A zip shaped like an APK: optionally with a v1 signature file, optionally with an APK Signing
+    Block (its magic just before the central directory, where a v2/v3 signature sits)."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("classes.dex", b"dex")
+        if v1:
+            z.writestr("META-INF/CERT.RSA", b"cert")
+    data = buf.getvalue()
+    if block:
+        eocd = data.rfind(b"PK\x05\x06")
+        (cd,) = struct.unpack("<I", data[eocd + 16:eocd + 20])
+        inserted = b"\0" * 8 + b"APK Sig Block 42"
+        data = (data[:cd] + inserted + data[cd:eocd] + data[eocd:eocd + 16]
+                + struct.pack("<I", cd + len(inserted)) + data[eocd + 20:])
+    path.write_bytes(data)
+    return path
+
+
+class AndroidSigning(unittest.TestCase):
+    """ADR-158: the Android release build is never signed with the debug key and holds no secret."""
+
+    def fails(self, mutate, fragment, *extra):
+        r = run(mutate, *extra)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(fragment, r.stdout)
+
+    def test_the_real_build_file_passes(self):
+        self.assertEqual(run().returncode, 0)
+
+    def test_the_debug_signing_config_fails_in_every_spelling(self):
+        for spelling in ('signingConfigs.getByName("debug")', 'signingConfigs.named("debug")',
+                         'signingConfigs.findByName( "debug" )', 'signingConfigs["debug"]', "signingConfigs.debug"):
+            planted = REAL_GRADLE.replace('signingConfig = signingConfigs.getByName("release")',
+                                          f"signingConfig = {spelling}")
+            self.assertNotEqual(planted, REAL_GRADLE)
+            self.fails(write(GRADLE, planted), "debug signing config")
+
+    def test_the_templates_original_line_fails(self):
+        planted = REAL_GRADLE.replace("buildTypes {\n        release {", 'buildTypes {\n        release {\n            signingConfig = signingConfigs.getByName("debug")')
+        self.assertNotEqual(planted, REAL_GRADLE)
+        self.fails(write(GRADLE, planted), "debug signing config")
+
+    def test_init_with_fails(self):
+        planted = REAL_GRADLE.replace("buildTypes {\n        release {", 'buildTypes {\n        release {\n            initWith(getByName("debug"))')
+        self.fails(write(GRADLE, planted), "initWith")
+
+    def test_a_commented_debug_mention_passes(self):
+        planted = REAL_GRADLE.replace("buildTypes {", '// never signingConfigs.getByName("debug")\n    buildTypes {', 1)
+        self.assertEqual(run(write(GRADLE, planted)).returncode, 0)
+
+    def test_a_literal_password_or_keystore_fails(self):
+        for literal in ('storePassword = "hunter2"', 'keyPassword = "x"', 'keyAlias = "upload"',
+                        'storeFile = File("/keys/a.jks")', 'storeFile = file("a.jks")'):
+            planted = REAL_GRADLE.replace("signingConfigs {", f"signingConfigs {{\n        {literal}", 1)
+            self.fails(write(GRADLE, planted), "writes a keystore, alias or password")
+
+    def test_dropping_the_check_fails(self):
+        self.fails(write(GRADLE, REAL_GRADLE.replace("verifyPrudentReleaseSigning", "somethingElse")),
+                   "verifyPrudentReleaseSigning")
+
+    def test_unhooking_the_check_from_the_release_build_fails(self):
+        planted = REAL_GRADLE.replace("dependsOn(verifyPrudentReleaseSigning)", "dependsOn(tasks.named(\"clean\"))")
+        self.fails(write(GRADLE, planted), "does not make preReleaseBuild depend")
+
+    def test_a_missing_build_file_is_a_failure_not_a_pass(self):
+        def drop(root: Path) -> None:
+            (root / GRADLE).unlink()
+        self.fails(drop, "does not exist")
+
+    def test_a_keystore_file_in_the_tree_fails(self):
+        for name in ("release.jks", "upload.keystore", "key.properties", "app/release.p12"):
+            self.fails(write(f"{APP}/android/{name}", "x"), "inside the repository")
+
+    def test_a_password_in_gradle_properties_fails(self):
+        self.fails(write(f"{APP}/android/gradle.properties", "org.gradle.jvmargs=-Xmx4G\nRELEASE_STORE_PASSWORD=x\n"),
+                   "gradle.properties:2")
+
+    def test_the_release_task_must_run_the_preflight_first(self):
+        planted = GOOD_TASKFILE.replace("      - python3 scripts/android_release_signing.py check\n", "")
+        self.fails(write("Taskfile.yml", planted), "does not run scripts/android_release_signing.py")
+        reordered = GOOD_TASKFILE.replace(
+            "      - python3 scripts/android_release_signing.py check\n      - task: zenlocal:build:runners:release\n",
+            "      - task: zenlocal:build:runners:release\n      - python3 scripts/android_release_signing.py check\n")
+        self.fails(write("Taskfile.yml", reordered), "does not run scripts/android_release_signing.py")
+
+    def test_a_missing_release_task_is_a_failure(self):
+        self.fails(write("Taskfile.yml", "tasks:\n  other:\n    cmds: []\n"), "has no build:local:runners:release")
+
+    def test_a_workflow_with_a_literal_signing_password_fails(self):
+        planted = "jobs:\n  b:\n    env:\n      PRUDENT_ANDROID_KEYSTORE_PASSWORD: hunter2\n"
+        self.fails(write(".github/workflows/ci.yml", planted), "ci.yml:4")
+
+    def test_a_workflow_taking_passwords_from_secrets_or_probing_passes(self):
+        text = ("jobs:\n  b:\n    env:\n      PRUDENT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_STORE }}\n"
+                "      PRUDENT_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY }}\n      PRUDENT_ANDROID_UNSIGNED_PROBE: \"1\"\n")
+        self.assertEqual(run(write(".github/workflows/ci.yml", text)).returncode, 0)
+
+    # The artefact a build produced (`--apk`).
+    def apk_run(self, make, subject=None, exit_code=0, with_tool=True, flag="--apk"):
+        with tempfile.TemporaryDirectory() as d:
+            apk = make(Path(d) / "app-release.apk")
+            env = dict(os.environ, PATH="/usr/bin:/bin")
+            env.pop("ANDROID_HOME", None)
+            env.pop("ANDROID_SDK_ROOT", None)
+            if with_tool and subject is not None:
+                env["APKSIGNER"] = str(stub_apksigner(Path(d), subject, exit_code))
+            else:
+                env.pop("APKSIGNER", None)
+            with tempfile.TemporaryDirectory() as r:
+                tree(Path(r))
+                return subprocess.run([sys.executable, "-I", str(SCRIPT), flag, str(apk), r],
+                                      capture_output=True, text=True, env=env)
+
+    def test_an_unsigned_apk_passes(self):
+        self.assertEqual(self.apk_run(make_apk).returncode, 0)
+
+    def test_a_probe_apk_must_carry_no_signature_at_all(self):
+        self.assertEqual(self.apk_run(make_apk, flag="--unsigned-apk").returncode, 0)
+        for kwargs in ({"v1": True}, {"block": True}):
+            r = self.apk_run(lambda p: make_apk(p, **kwargs), "CN=Prudent Release", flag="--unsigned-apk")
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("must be left UNSIGNED", r.stdout)
+
+    def test_an_apk_signed_with_a_release_key_passes(self):
+        for kwargs in ({"v1": True}, {"block": True}):
+            r = self.apk_run(lambda p: make_apk(p, **kwargs), "CN=Prudent Release, O=Prudent")
+            self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_an_apk_signed_with_the_debug_key_fails_for_v1_and_v2(self):
+        for kwargs in ({"v1": True}, {"block": True}):
+            r = self.apk_run(lambda p: make_apk(p, **kwargs), "C=US, O=Android, CN=Android Debug")
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("debug key", r.stdout)
+
+    def test_a_signed_apk_whose_signer_cannot_be_read_fails(self):
+        self.assertEqual(self.apk_run(lambda p: make_apk(p, v1=True), "", with_tool=True).returncode, 1)
+        r = self.apk_run(lambda p: make_apk(p, v1=True), "CN=Whoever", exit_code=1)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not verify", r.stdout)
+
+    def test_a_signed_apk_with_no_apksigner_fails_rather_than_passes(self):
+        r = self.apk_run(lambda p: make_apk(p, block=True), subject=None)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("apksigner was not found", r.stdout)
+
+    def test_a_missing_or_unreadable_apk_fails(self):
+        r = self.apk_run(lambda p: p)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("does not exist", r.stdout)
+        r = self.apk_run(lambda p: (p.write_bytes(b"not a zip"), p)[1])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not be read", r.stdout)
 
 
 if __name__ == "__main__":
