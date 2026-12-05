@@ -6,6 +6,8 @@ import 'package:prudent_proto/generated/prudent/v1/reminders.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../notification/notification_notice.dart';
+import '../plan/settled_planned.dart';
+import '../plan/unsettled_plans_note.dart';
 import '../providers.dart';
 import 'reminder_figures.dart';
 import 'reminder_section.dart';
@@ -59,7 +61,7 @@ class RemindersScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     PrudentLocalizations t,
-    AsyncValue<List<DueReminder>> remindersAsync,
+    AsyncValue<SettledPlanned<List<DueReminder>>> remindersAsync,
   ) {
     return remindersAsync.when(
       loading: () => const Center(child: ZenProgressIndicator()),
@@ -69,34 +71,55 @@ class RemindersScreen extends ConsumerWidget {
         stackTrace: stack,
         onRetry: () => ref.invalidate(remindersProvider),
       ),
-      data: (reminders) {
+      data: (answer) {
+        final reminders = answer.value;
+        // What the list leaves out is said above it, whether or not anything is listed: an empty
+        // list that leaves a plan out is not "nothing is due" (ADR-163).
+        final note = Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: UnsettledPlansNote(count: answer.leftOut),
+        );
         if (reminders.isEmpty) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                t.remindersEmpty,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyLarge,
+          return Column(
+            children: [
+              note,
+              Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      t.remindersEmpty,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                  ),
+                ),
               ),
-            ),
+            ],
           );
         }
         final overdue = overdueReminders(reminders);
         final due = dueReminders(reminders);
-        return RefreshIndicator(
-          onRefresh: () async => ref.refresh(remindersProvider.future),
-          child: ListView(
-            children: [
-              if (overdue.isNotEmpty)
-                ReminderSection(
-                  title: t.remindersSectionOverdue,
-                  reminders: overdue,
+        return Column(
+          children: [
+            note,
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () async => ref.refresh(remindersProvider.future),
+                child: ListView(
+                  children: [
+                    if (overdue.isNotEmpty)
+                      ReminderSection(
+                        title: t.remindersSectionOverdue,
+                        reminders: overdue,
+                      ),
+                    if (due.isNotEmpty)
+                      ReminderSection(title: t.remindersSectionDue, reminders: due),
+                  ],
                 ),
-              if (due.isNotEmpty)
-                ReminderSection(title: t.remindersSectionDue, reminders: due),
-            ],
-          ),
+              ),
+            ),
+          ],
         );
       },
     );

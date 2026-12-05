@@ -14,6 +14,7 @@ import 'plan_delete_error.dart';
 import 'plan_figures.dart';
 import 'plan_form.dart';
 import 'plan_occurrence_tile.dart';
+import 'unsettled_plan_note.dart';
 
 /// How many of a plan's occurrences its detail lists. A daily plan has 366 within the window the
 /// list reads, and a page of them is for scanning, not for scrolling; the rest are counted.
@@ -181,12 +182,22 @@ class _PlanDetailScreenState extends ConsumerState<PlanDetailScreen> {
             onRetry: () => ref.invalidate(planOccurrencesProvider(plan.id)),
             compact: true,
           ),
-          data: (occurrences) {
-            if (occurrences.isEmpty) return Text(t.planOccurrencesEmpty);
+          data: (answer) {
+            final occurrences = answer.value;
+            // A plan its devices disagree about has no occurrence to list; say why, beside the
+            // list, instead of leaving "nothing is planned" to stand (ADR-163).
+            final note = UnsettledPlanNote(leftOut: answer.leavesOut(plan.id));
+            if (occurrences.isEmpty) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [note, Text(t.planOccurrencesEmpty)],
+              );
+            }
             final shown = occurrences.take(planOccurrencesShown).toList();
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                note,
                 for (final occurrence in shown)
                   PlanOccurrenceTile(
                     occurrence: occurrence,

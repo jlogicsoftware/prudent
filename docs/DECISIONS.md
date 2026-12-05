@@ -13,6 +13,51 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-163 — The occurrence and reminder lists answer the plans they leave out, and the screens that show them say so
+
+**Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-113, ADR-116, ADR-119, ADR-121. Issue jlogicsoftware/prudent#274 (nit 3 of the review of #269).
+
+*The number is 163 because 155 and 156 were taken on `main` and 157 to 162 were reserved for other changes of the same batch.*
+
+### Context
+
+`PlanLedger.upcoming`, `overdue`, `reminders` and `markAllRead` answer `Settled<…>`: a plan two devices disagree about (its amounts, schedule or
+reminder, or whether it exists) — and an occurrence in conflict about its skip or its payment — has no occurrence in any list and no reminder, and
+`Settled.unsettled` names it, keyed by plan id. `LocalPrudentRepository` unwrapped the answer with `_value(…)`, so the overview's planned cash flow, the reminder centre and a
+plan's page read as "nothing is planned" when they meant "nothing is planned that the devices agree on". The conflict banner counted the dispute but nothing
+beside the list said what it left out (ADR-121 listed this under "Not verified").
+
+### Decision
+
+- **`SettledPlanned<T>`** (`packages/prudent_ui/lib/plan/settled_planned.dart`) is a list with `leftOutPlans`, the distinct sorted ids of the plans it leaves out. It
+  names plans, not occurrences, because that is what the ledger keys its answer by and what a person settles. `listUpcomingOccurrences`, `listOverdueOccurrences`,
+  `listReminders` and `markAllRemindersRead` of `PrudentRepository` answer `ZenResult<SettledPlanned<…>>`, as `listAccounts` answers `SettledAccounts` (ADR-113) and the
+  figures answer `SettledFigures` (ADR-116). `ServerPrudentRepository` answers it with no plan left out: the server holds one copy of the ledger.
+  `LocalPrudentRepository` answers `Settled.unsettled.keys`.
+- **The providers keep the caveat.** `plannedOccurrencesProvider` and `remindersProvider` hold a `SettledPlanned`; the overdue and upcoming answers of one screen are joined, so a
+  plan either leaves out is counted once. `planOccurrencesProvider` keeps only its own plan, so a plan's page says whether *this* plan is left out. A reminder changed one at a
+  time keeps the list's caveat.
+- **The screens say so, beside the list, in `en`, `uk` and `pl`:** `UnsettledPlansNote` (`unsettledPlansNote`, a count of plans) above the overview's planned cash flow and the reminder
+  centre's list — empty or not, because an empty list that leaves a plan out is not "nothing is due" — and `UnsettledPlanNote` (`unsettledPlanNote`) on the plan's own page, where its list of occurrences is empty because of the dispute. Both draw
+  nothing for zero. The line itself is `UnsettledNote`, which `UnsettledBalanceNote` now uses too, so every caveat looks alike.
+- **The notification reconciliation** (`reminderNotificationSyncProvider`) reads the list's value only: a plan in dispute gets no notification until it is settled. The pass runs again on every
+  store change (`local_root.dart`), so the notification is scheduled when the dispute is settled; the reminder centre says why it is missing meanwhile.
+- No `ZenError` message is shown (ADR-147): the notes are fixed sentences.
+
+### What this supersedes, and why
+
+- **"The planned cash flow is expected money, not a balance, and does not yet carry the count beside it (ADR-121, "Not verified")"** (comment in `local_prudent_repository.dart`) → **reversed.** *Why:* the
+  figure is a sum of the occurrences in the list, so a plan left out changes it exactly as a record left out changes a balance, and ADR-113's rule — never a bare figure — applies to it.
+
+### Consequence
+
+`local/prudent_local_client/test/disputed_plan_test.dart` syncs a plan two real devices changed apart and finds the words on the overview, in the reminder centre and on the plan's page in all three
+languages, and no words once the plan is settled; `local_prudent_repository_test.dart` holds the repository's answers (which plans, and that a settled list names none);
+`client/test/planned_cash_flow_test.dart` holds the section's words over a left-out count, and `client/test/prudent_repository_test.dart` that the server leaves none out.
+**Not verified:** nothing has been seen on a device, and the Polish and Ukrainian sentences have not been read by a native speaker.
+
+---
+
 ## ADR-156 — Prudent Local's and the shared screens' suites are also compiled for ios and android, and `task test:client:mobile` runs them in CI
 
 **Date:** 2026-12-05. **Status:** accepted. **Builds on:** ADR-099, ADR-121; jZenDev/jZen#301. Issue jlogicsoftware/prudent#324.

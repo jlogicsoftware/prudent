@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prudent_local_client/core/local_session.dart';
 import 'package:prudent_local_client/repository/local_data_export.dart';
 import 'package:prudent_local_client/repository/local_prudent_repository.dart';
 import 'package:prudent_local_store/prudent_local_store.dart' show Ledger, LedgerGoals;
@@ -374,14 +375,99 @@ void main() {
       ),
     );
     expect(ok(await dated.listPlans()).plans.single.id, plan.id);
-    final upcoming = ok(await dated.listUpcomingOccurrences(days: 30));
+    final upcoming = ok(await dated.listUpcomingOccurrences(days: 30)).value;
     expect(upcoming.occurrences.first.occurrenceDate, '2026-11-20');
     final confirmed = ok(
       await dated.confirmOccurrence(upcoming.occurrences.first.id),
     );
     expect(confirmed.record.amountMinor, Int64(-2000));
-    expect(ok(await dated.listOverdueOccurrences()).occurrences, isEmpty);
-    expect(ok(await dated.listReminders()).reminders, isEmpty);
+    expect(ok(await dated.listOverdueOccurrences()).value.occurrences, isEmpty);
+    expect(ok(await dated.listReminders()).value.reminders, isEmpty);
     expect(ok(await dated.deletePlan(plan.id)).id, isEmpty);
   });
+
+  test(
+    'the occurrence and reminder lists name the plans they leave out, from the same answer (ADR-163)',
+    () async {
+      final books = await openBooks(devices.laptop.ledger);
+      final now = DateTime.utc(2026, 11, 16, 9);
+      LocalPrudentRepository on(LocalSession device) => LocalPrudentRepository(
+        ledger: () => device.ledger,
+        imports: () => device.imports,
+        plans: () => device.plans,
+        analytics: () => device.analytics,
+        export: const LocalDataExport(),
+        now: () => now,
+      );
+      CreatePlanRequest request(int amount, {String title = 'Rent'}) =>
+          CreatePlanRequest(
+            title: title,
+            amountMinor: Int64(amount),
+            currency: 'PLN',
+            accountId: books.account,
+            categoryId: books.category,
+            recurrence: Recurrence(
+              frequency: RecurrenceFrequency.RECURRENCE_FREQUENCY_ONCE,
+              startDate: '2026-11-20',
+              timeZone: 'UTC',
+            ),
+            reminder: Reminder(enabled: true, leadDays: 7),
+          );
+      UpdatePlanRequest update(int amount) {
+        final r = request(amount);
+        return UpdatePlanRequest(
+          title: r.title,
+          amountMinor: r.amountMinor,
+          currency: r.currency,
+          accountId: r.accountId,
+          categoryId: r.categoryId,
+          recurrence: r.recurrence,
+          reminder: r.reminder,
+        );
+      }
+
+      final laptop = on(devices.laptop);
+      final phone = on(devices.phone);
+      final settled = ok(await laptop.createPlan(request(-100)));
+      final other = ok(await laptop.createPlan(request(-300, title: 'Gym')));
+      await devices.sync();
+
+      // Settled: both lists answer their entries and leave nothing out.
+      for (final answer in [
+        ok(await phone.listUpcomingOccurrences(days: 30)),
+        ok(await phone.listReminders()),
+      ]) {
+        expect(answer.leftOutPlans, isEmpty);
+        expect(answer.leftOut, 0);
+      }
+
+      // Two devices change one plan's amount apart: its entries are in no list, and each list says so.
+      ok(await laptop.updatePlan(settled.id, update(-200)));
+      ok(await phone.updatePlan(settled.id, update(-250)));
+      await devices.sync();
+
+      for (final repository in [laptop, phone]) {
+        final upcoming = ok(await repository.listUpcomingOccurrences(days: 30));
+        expect(upcoming.value.occurrences.map((o) => o.planId), [other.id]);
+        expect(upcoming.leftOutPlans, [settled.id]);
+        expect(upcoming.leavesOut(settled.id), isTrue);
+        expect(upcoming.leavesOut(other.id), isFalse);
+
+        final reminders = ok(await repository.listReminders());
+        expect(
+          reminders.value.reminders.map((r) => r.occurrence.planId),
+          [other.id],
+        );
+        expect(reminders.leftOutPlans, [settled.id]);
+
+        final read = ok(await repository.markAllRemindersRead());
+        expect(read.leftOutPlans, [settled.id]);
+        expect(read.value.reminders.map((r) => r.occurrence.planId), [other.id]);
+
+        final overdue = ok(await repository.listOverdueOccurrences());
+        expect(overdue.value.occurrences, isEmpty);
+        expect(overdue.leftOutPlans, [settled.id]);
+      }
+    },
+  );
 }

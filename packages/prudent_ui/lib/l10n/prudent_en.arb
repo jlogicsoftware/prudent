@@ -989,6 +989,19 @@
       }
     }
   },
+  "unsettledPlansNote": "{count, plural, =1{Leaves out the planned transactions of 1 plan your devices disagree about, until you settle it.} other{Leaves out the planned transactions of {count} plans your devices disagree about, until you settle them.}}",
+  "@unsettledPlansNote": {
+    "description": "Beside a list of planned occurrences or reminders that leaves out plans two devices disagree about (Prudent Local, ADR-113, ADR-163).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unsettledPlanNote": "Your devices disagree about this plan, so its planned transactions are left out until you settle it.",
+  "@unsettledPlanNote": {
+    "description": "On one plan's page, where its occurrences are left out because two devices disagree about the plan (Prudent Local, ADR-113, ADR-163)."
+  },
   "importStatementFileKept": "Prudent did not keep the statement file, and deletes any temporary copy your device made when you picked it. The original is still where you picked it from — delete it if you no longer need it.",
   "@importStatementFileKept": {
     "description": "After an import is committed or ended (ADR-100 T11, ADR-138): the app keeps no copy of the statement — it deletes the one a phone's file dialog makes — and never deletes the person's own file."

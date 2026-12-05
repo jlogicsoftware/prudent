@@ -13,6 +13,7 @@ import 'package:prudent_proto/generated/prudent/v1/settings.pb.dart';
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
 import 'package:prudent_ui/overview/overview.dart';
 import 'package:prudent_ui/overview/planned_cash_flow.dart';
+import 'package:prudent_ui/plan/settled_planned.dart';
 import 'package:prudent_ui/providers.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
@@ -123,6 +124,7 @@ void main() {
     Future<void> pump(
       WidgetTester tester, {
       Future<List<PlanOccurrence>> Function()? planned,
+      List<String> leftOutPlans = const [],
       List<Account>? accounts,
     }) {
       return tester.pumpWidget(
@@ -134,12 +136,14 @@ void main() {
             settingsProvider.overrideWith(() => _FixedSettings()),
             categoriesProvider.overrideWith(() => _FixedCategories()),
             plannedOccurrencesProvider.overrideWith(
-              (ref) =>
-                  (planned ??
-                      () async => [
-                        _occurrence(500000),
-                        _occurrence(-120000),
-                      ])(),
+              (ref) async => SettledPlanned(
+                await (planned ??
+                    () async => [
+                      _occurrence(500000),
+                      _occurrence(-120000),
+                    ])(),
+                leftOutPlans,
+              ),
             ),
           ],
           child: const MaterialApp(
@@ -232,6 +236,33 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Nothing planned in the next 30 days.'), findsOneWidget);
+    });
+
+    const leftOutWords =
+        'Leaves out the planned transactions of 2 plans your devices disagree about, until you settle them.';
+
+    testWidgets('says which plans it leaves out beside the figures it still shows', (
+      tester,
+    ) async {
+      await pump(tester, leftOutPlans: ['p1', 'p2']);
+      await tester.pumpAndSettle();
+      expect(find.text(leftOutWords), findsOneWidget);
+      expect(find.text('3800.00 PLN'), findsOneWidget);
+    });
+
+    testWidgets('says which plans it leaves out when nothing else is planned', (
+      tester,
+    ) async {
+      await pump(tester, planned: () async => const [], leftOutPlans: ['p1', 'p2']);
+      await tester.pumpAndSettle();
+      expect(find.text(leftOutWords), findsOneWidget);
+      expect(find.text('Nothing planned in the next 30 days.'), findsOneWidget);
+    });
+
+    testWidgets('says nothing when no plan is left out', (tester) async {
+      await pump(tester);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('disagree about'), findsNothing);
     });
   });
 }
