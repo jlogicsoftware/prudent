@@ -31,11 +31,14 @@ import '../prudent_local_store.dart';
 /// spend is absent, not zero, and an empty window is an empty list.
 ///
 /// **A figure never reads a disputed value (ADR-113).** A record two devices disagree about, in a
-/// way that changes this figure — its amount, currency or account (one grouped `posting`), its date,
-/// its category (for the category figure only), or its very existence — counts in no figure on any
-/// device until the person settles it; and the answer is a [Settled] that names it, under the
-/// account(s) it touches, so the screen can say that the figure leaves something out. A conflict
-/// about a title, payee or note leaves the money agreed and the record is counted.
+/// way that changes this figure — its amount or currency, its date, its category (for the category
+/// figure only), or its very existence — counts in no figure on any device until the person
+/// settles it; and the answer is a [Settled] that names it, under the account(s) it touches, so the
+/// screen can say that the figure leaves something out. A conflict about a title, payee or note
+/// leaves the money agreed and the record is counted, and so does one about the account alone:
+/// the store groups the amount, the currency and the account into one `posting` field, so a
+/// conflict on it is told apart by comparing what every disputed version holds (`_postingDisputed`),
+/// and neither figure reads the account (jlogicsoftware/prudent#276).
 ///
 /// Money is exact: a sum that leaves the 64-bit range is an error, never a wrapped figure. (The
 /// server's `Long::sum` wraps silently there; that is a defect of the server's, not a rule to
@@ -145,9 +148,19 @@ final class Analytics {
     };
     final all = readOrThrow(store.records.list());
     final spends = <_Spend>[];
+    // The record the store shows for each conflict, which can hold any of the disputed versions.
+    final shown = conflicts.isEmpty
+        ? const <String, Record>{}
+        : {
+            for (final record in all)
+              if (conflicts.containsKey(record.id)) record.id: record,
+          };
+    final disputed = {
+      for (final MapEntry(:key, :value) in conflicts.entries)
+        if (_disputes(value, shown[key], readsCategory)) key,
+    };
     for (final record in all) {
-      final conflict = conflicts[record.id];
-      if (conflict != null && _disputes(conflict, readsCategory)) continue;
+      if (disputed.contains(record.id)) continue;
       if (record.hasCorrection()) continue;
       final amount = record.posting.amountMinor.toInt();
       if (amount >= 0 || record.posting.currency != currency) continue;
@@ -170,14 +183,8 @@ final class Analytics {
     }
 
     final unsettled = <String, Set<String>>{};
-    final shown = conflicts.isEmpty
-        ? const <String, Record>{}
-        : {
-            for (final record in all)
-              if (conflicts.containsKey(record.id)) record.id: record,
-          };
     for (final conflict in conflicts.values) {
-      if (!_disputes(conflict, readsCategory)) continue;
+      if (!disputed.contains(conflict.id)) continue;
       // Every value any device holds, the one shown included; the deleting side has none.
       final values = <Record>[?shown[conflict.id], for (final side in conflict.sides) ?side.value];
       for (final value in values) {
@@ -191,12 +198,31 @@ final class Analytics {
     });
   }
 
-  /// Whether the conflict is about something this figure reads (see the class comment).
-  static bool _disputes(ZenConflict<Record> conflict, bool readsCategory) =>
+  /// Whether the conflict is about something this figure reads (see the class comment). [shown] is
+  /// the record the store shows for it, if it shows one.
+  static bool _disputes(ZenConflict<Record> conflict, Record? shown, bool readsCategory) =>
       conflict.isDeleteConflict ||
-      conflict.fields.contains(_postingTag) ||
+      (conflict.fields.contains(_postingTag) && _postingDisputed(conflict, shown)) ||
       conflict.fields.contains(_dateTag) ||
       (readsCategory && conflict.fields.contains(_categoryTag));
+
+  /// Whether the disputed versions of `posting` differ in the amount or the currency, which both
+  /// figures read — and not merely in the account, which neither does. A conflict's sides hold every
+  /// surviving version, a device with several among them (jZenDev/jZen#286), so comparing them all
+  /// is the whole question; the shown record is compared too, so a version no side holds still
+  /// counts. A side with no value is a delete, which [ZenConflict.isDeleteConflict] has already
+  /// named.
+  static bool _postingDisputed(ZenConflict<Record> conflict, Record? shown) {
+    final versions = <Posting>[
+      ?shown?.posting,
+      for (final side in conflict.sides) ?side.value?.posting,
+    ];
+    if (versions.isEmpty) return true;
+    final first = versions.first;
+    return versions.any(
+      (version) => version.amountMinor != first.amountMinor || version.currency != first.currency,
+    );
+  }
 
   /// Whether [value], read as one device holds it, would have been spend in this figure — so a
   /// disputed record that is nowhere near it does not make the figure say it left something out.
