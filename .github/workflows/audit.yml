@@ -18,7 +18,7 @@ permissions:
 env:
   # Same pin as ci.yml's — see that file's header for why jZen is pinned rather than checked out
   # at main. Bump both together.
-  JZEN_REF: f1ecc9a7ffebabc8adcf662b578ed780cad4c061
+  JZEN_REF: 738c9ee847207b30e30055d9f4bf3ea029b25961
 
 jobs:
   audit:
