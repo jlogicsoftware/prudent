@@ -1,5 +1,5 @@
 /// Why sync is off when no transport could be started, kept as a kind and not as the error's text:
-/// the text is English and meant for whoever builds the app (ADR-161, ADR-147), and the person
+/// the text is English and meant for whoever builds the app (ADR-162, ADR-147), and the person
 /// reads a sentence in their own language chosen by this kind (`SyncStatusSlot`, `SyncScreen`). The
 /// kind is only the error's class, an approximation until jZen gives a code (jZenDev/jZen#337).
 enum SyncProblem {

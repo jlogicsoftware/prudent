@@ -13,7 +13,7 @@ own — ADR-001 is the first instance.
 
 ---
 
-## ADR-161 — Prudent Local's sync status says why sync is off in a sentence chosen by the kind of failure, never in the transport's English text
+## ADR-162 — Prudent Local's sync status says why sync is off in a sentence chosen by the kind of failure, never in the transport's English text
 
 **Date:** 2026-12-05. **Status:** accepted. **Answers:** jlogicsoftware/prudent#278 (the nit of #269 about `LocalSession._restartSync`). **Builds on:** ADR-121, ADR-147; jZenDev/jZen#337.
 
@@ -45,6 +45,44 @@ own — ADR-001 is the first instance.
 - Local's start-failure page still shows an error's message; that is not changed here.
 - Verified on 2026-12-05: `sync_problem_test.dart` and the Local client suite (macOS, iOS and Android defines), `task verify:analyze`. The Ukrainian and Polish
   sentences have had no native-speaker review. Not seen on a device.
+
+---
+
+## ADR-161 — The framework install step retries Maven's download once, through jZen's task; Prudent's cache action still adds no retry
+
+**Date:** 2026-12-05. **Status:** accepted. **Refines:** ADR-136 (not edited). jlogicsoftware/prudent#355, jZenDev/jZen#334.
+
+### Context
+
+ADR-136 keeps what Maven downloads between runs and says CI "adds no retry or mirror". A cache covers a warm run; it does not cover one that still has
+to download, which is every run whose key changed (a `JZEN_REF` bump or a dependency change hashes differently), every new job and every new runner image.
+jZen met that three times on 2026-12-05, when `wget` could not fetch `apache-maven-3.9.12-bin.zip` on three pull requests.
+
+### Decision
+
+- **The retry lives in jZen's task and Prudent's workflow adds none.** `JZEN_REF` moves to `738c9ee`, which contains jZen PR #335: `scripts/mvnw-warm.sh` runs
+  `mvnw --version` (which makes the wrapper download Maven and does nothing else), and on failure logs the first failure's output, says
+  `>> retrying the Maven wrapper once`, waits `ZEN_MVN_RETRY_DELAY` seconds (5) and tries once more. A second failure exits non-zero, so the step fails; there is no `|| true`.
+  `zen:framework:install`, which is how `Install jZen framework libraries` puts the framework in the local repository in `gates`, `backend`, `e2e` and `audit`, depends on the
+  `zen:mvnw:warm` task that calls it, as does every other jZen task that calls its `mvnw`. Only the download is retried: a Maven build that fails is reported once.
+- **The `maven-cache` action's header is corrected** to say where the retry is. The action itself still adds no retry and no mirror, and ADR-136's reasoning stands: a mirror changes who supplies the build's
+  dependencies, which is a supply-chain decision of its own.
+- **`audit.yml` takes the same pin.** Its comment has always said to bump both files together; it had fallen behind (`f1ecc9a`) and also runs `zen:framework:install`.
+- **Names are unchanged:** no job or step is renamed, so the required checks keep theirs.
+
+### Not covered
+
+- **Prudent's own wrapper.** `server/mvnw` downloads Maven 3.9.9 (no `distributionSha256Sum` in its properties, unlike jZen's), and the `mvnw` calls in Prudent's `Taskfile.yml` (`test:server`, `build:server`, `golden:*`, the native build) do not go through
+  `zen:mvnw:warm`, which warms jZen's wrapper only. A cold run that has to fetch that distribution can still fail on one refusal. Closing it means a Prudent task that calls the same script on `server/mvnw`; it is not part of this decision.
+- **Dependency downloads.** The retry is for the wrapper's Maven distribution only. Artifacts Maven then fetches from Maven Central are not retried by it; the cache and `save-partial-of` (ADR-136) are what soften those.
+
+### Consequence
+
+The retry has been shown by jZen's own test (`scripts/tests/test_app_taskfile_tiers.py`: a stub wrapper, no network, exactly one retry, a second failure exits non-zero, and `framework:install` and
+`deps:server` go through it), and in Prudent by `task zen:mvnw:warm` resolving from this repository's root. It has not been seen to fire in a Prudent CI run, because a download has to fail for that to happen.
+
+The pin brings in more than the retry. jZen commits between `bc6256f` and `738c9ee`: #323 (the app tasks follow `CLIENT_DIR` and `SERVER_DIR`), #324 and #328 (Cupertino outline and notch), #325, #327 and #330 (a device-numbering fix, a scrolling choice prompt and a
+`const` removed), #326 and #331 (jZen's own CI), #333 (the `two_devices` helper) and documentation.
 
 ---
 

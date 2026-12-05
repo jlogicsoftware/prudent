@@ -27,7 +27,7 @@ class SyncStatusSlot extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         child: Text(
           // Worded by the kind of problem, in the person's language; the error's own English text is
-          // logged by the session and never shown (ADR-161, ADR-147).
+          // logged by the session and never shown (ADR-162, ADR-147).
           syncProblemText(LocalLocalizations.of(context), problem),
           style: TextStyle(color: scheme.onErrorContainer),
         ),

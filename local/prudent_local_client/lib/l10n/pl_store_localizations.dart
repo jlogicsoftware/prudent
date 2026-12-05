@@ -84,6 +84,8 @@ class PlStoreLocalizations extends StoreLocalizations {
   String get resolveFailed =>
       'Nie udało się zapisać Twojego wyboru. Spróbuj ponownie.';
   @override
+  String deviceNumbered(String device, int number) => '$device nr $number';
+  @override
   String bulkRowTitle(int count, String first, String second) =>
       'Rozstrzygnij wszystkie $count zmienione na $first i $second';
   @override

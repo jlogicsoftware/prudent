@@ -1,5 +1,5 @@
 // Why sync is off is told in the person's language and never in the error's own English text
-// (ADR-161, ADR-147; jlogicsoftware/prudent#278, the nit of #269 about `LocalSession._restartSync`). The
+// (ADR-162, ADR-147; jlogicsoftware/prudent#278, the nit of #269 about `LocalSession._restartSync`). The
 // transport's and jZen's refusals are English and written for whoever builds the app; the session
 // keeps only their kind and logs the rest.
 import 'dart:io';
