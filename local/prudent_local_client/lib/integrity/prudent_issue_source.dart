@@ -31,7 +31,8 @@ ZenIssueSource prudentIssueSource(
         actions: [
           // "Try again" writes nothing: `ZenIssueScreen` closes on success and the banner and the list
           // call [issues] again, which reads the store afresh. That re-evaluation is the retry, and the
-          // issue stays for as long as the store still cannot be read.
+          // issue stays for as long as the store still cannot be read. `unreadable_store_issue_test.dart`
+          // pins both (jlogicsoftware/prudent#278).
           ZenIssueAction(
             label: t.startFailedRetry,
             run: () async => const ZenResult.ok(null),

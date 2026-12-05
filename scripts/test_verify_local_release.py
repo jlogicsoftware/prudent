@@ -213,6 +213,85 @@ class Gate(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("w.dart:1", r.stdout)
 
+    # T18: the comment stripper reads Dart, not lines (jlogicsoftware/prudent#278)
+    def test_a_comment_marker_in_an_interpolated_string_does_not_hide_the_define(self):
+        # `'${'//'}'` holds a string inside an interpolation; a scanner that ends the outer string at the
+        # inner quote reads `//'}'; …` as a comment and never sees the define on the same line.
+        for name, code in (
+            ("i1", "const a = '${'//'}'; const k = 'ZEN_SYNC';\n"),
+            ("i2", "const a = '${'/*'}'; const k = 'ZEN_SYNC';\n"),
+            ("i3", 'const a = "${"//"}"; const k = "ZEN_SYNC";\n'),
+            ("i4", "const a = '${f('${'//'}')}'; const k = 'ZEN_SYNC';\n"),
+            ("i5", "const a = '''${'//'} //''' + 'ZEN_SYNC';\n"),
+        ):
+            r = run(write(f"{APP}/lib/{name}.dart", code))
+            self.assertEqual(r.returncode, 1, f"{name}: {r.stdout}")
+            self.assertIn("names ZEN_SYNC in code", r.stdout, name)
+
+    def test_triple_quoted_and_raw_strings_do_not_hide_the_define(self):
+        for name, code in (
+            ("t1", "const a = '''https://x // y /* z'''; const k = 'ZEN_SYNC';\n"),
+            ("t2", "const a = r'\\'; const k = 'ZEN_SYNC';\n"),
+            ("t3", "const a = r'${//}'; const k = 'ZEN_SYNC';\n"),
+            ("t4", 'const a = "it\\"s // not a comment"; const k = "ZEN_SYNC";\n'),
+        ):
+            r = run(write(f"{APP}/lib/{name}.dart", code))
+            self.assertEqual(r.returncode, 1, f"{name}: {r.stdout}")
+
+    def test_a_comment_inside_an_interpolation_is_still_a_comment(self):
+        r = run(write(f"{APP}/lib/ic.dart", "const a = '${1 /* ZEN_SYNC */}';\nconst b = '${2 // ZEN_SYNC\n}';\n"))
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_the_define_split_into_adjacent_literals_is_seen(self):
+        for name, code in (
+            ("a1", "const s = String.fromEnvironment('ZEN_' 'SYNC');\n"),
+            ("a2", "const s = String.fromEnvironment(\n  'ZEN_'\n  'SYNC',\n);\n"),
+            ("a3", 'const s = bool.hasEnvironment("ZEN_SY" "NC");\n'),
+        ):
+            r = run(write(f"{APP}/lib/{name}.dart", code))
+            self.assertEqual(r.returncode, 1, f"{name}: {r.stdout}")
+            self.assertIn("names ZEN_SYNC in code", r.stdout, name)
+
+    # T18: one starter, whichever way a transport is reached
+    def test_every_way_of_reaching_a_transport_outside_the_starter_fails(self):
+        for name, code in (
+            ("s1", "final t = ZenSync.start<Object>(store);\n"),
+            ("s2", "final t = ZenSync\n    .start\n    <Object>(\n  store,\n);\n"),
+            ("s3", "final t = ZenSync.startFor<List<int>>(plan, store);\n"),
+            ("s4", "final t = ZenFolderCloud<List<int>>(store);\n"),
+            ("s5", "final t = ZenFolderCloud\n    .start(store, dir);\n"),
+            ("s6", "final make = ZenFolderCloud.new;\n"),
+            ("s7", "final make = ZenSharedFolderSync.start;\n"),
+            ("s8", "final go = ZenSync.start;\n"),
+            ("s9", "final go = ZenSync.startFor;\n"),
+            ("s10", "final make = ZenFolderCloud<Object>.new;\n"),
+            ("s11", "final make = ZenCloudKitSync .start;\n"),
+            ("s12", "final p = ZenSyncPlan.new;\n"),
+            ("s13", "final t = prefix.ZenSync.start(store);\n"),
+        ):
+            r = run(write(f"{APP}/lib/{name}.dart", code))
+            self.assertEqual(r.returncode, 1, f"{name}: {r.stdout}")
+            self.assertIn(f"{name}.dart:1", r.stdout, name)
+
+    def test_a_transport_reached_after_a_string_with_a_comment_marker_fails(self):
+        r = run(write(f"{APP}/lib/sc.dart", "const u = 'https://x'; final t = ZenFolderCloud.new;\n"))
+        self.assertEqual(r.returncode, 1)
+
+    def test_a_transport_inside_an_interpolation_is_code_and_fails(self):
+        r = run(write(f"{APP}/lib/ip.dart", "final s = 'sync: ${ZenFolderCloud.new}';\n"))
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+    def test_names_that_are_not_a_way_to_a_transport_pass(self):
+        r = run(write(f"{APP}/lib/ok.dart", (
+            "import 'package:zen_store_sync/zen_store_sync.dart';\n"
+            "final plan = ZenSync.plan;\n"
+            "bool a(Object t) => t is ZenFolderCloud;\n"
+            "ZenSharedFolderSync? b;\n"
+            "final k = ZenSyncKind.cloudKit;\n"
+            "// ZenFolderCloud.new and ZenSync.start are named in a comment\n"
+            "const s = 'ZenFolderCloud.new in a string';\n")))
+        self.assertEqual(r.returncode, 0, r.stdout)
+
     def test_a_commented_mention_passes(self):
         r = run(write(f"{APP}/lib/doc.dart", "// String.fromEnvironment('ZEN_SYNC') is jZen's\n"))
         self.assertEqual(r.returncode, 0, r.stdout)

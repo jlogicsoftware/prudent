@@ -63,6 +63,41 @@ account, one plan; nothing proves every collection's ids survive in Local form),
 
 ---
 
+## ADR-162 — Prudent Local's sync status says why sync is off in a sentence chosen by the kind of failure, never in the transport's English text
+
+**Date:** 2026-12-05. **Status:** accepted. **Answers:** jlogicsoftware/prudent#278 (the nit of #269 about `LocalSession._restartSync`). **Builds on:** ADR-121, ADR-147; jZenDev/jZen#337.
+
+### Decision
+
+- **`LocalSession.syncProblem` is a `SyncProblem`, not a string.** A failed sync start is `refusedByBuild` when the starter answers a `ZenValidationError` and
+  `couldNotStart` for any other error. The session logs the error (`logFailure`); nothing on a screen shows its message.
+- **Two sentences, in `{en, uk, pl}`, replace `syncRefused(reason)`.** `syncRefusedByBuild` ("this build of the app cannot sync on this device") and
+  `syncCouldNotStart` ("it could not be started … restart the app to try again"); both say the data on the device is not affected. They are shown by the
+  sync banner (`SyncStatusSlot`) and, for a build `ZenSyncPlan` refuses, by the Sync and devices screen.
+- **Held by** `local/prudent_local_client/test/sync_problem_test.dart` (both kinds, three languages, the error text never on screen).
+- jZen gives no code to choose the sentence by, so the kind is the error's class. That is filed as jZenDev/jZen#337 (`docs/jzen/README.md`), and this stands
+  until a code exists.
+
+### What this supersedes, and why
+
+- **"The sync status's reason is the transport's English detail after the localized 'Sync is off:', never alone; jZen gives no code to word it by."**
+  (ADR-121, the secret-storage bullet) → **reversed.** *Why:* ADR-147 settled that no screen of the shared package shows a failure's words and
+  left Prudent Local's sync status out of its scope (its Consequence names #278). An English sentence after a Polish or Ukrainian one is still
+  an English sentence only an English reader can act on, and the reason can name a class or a file. ADR-147's rule is now Local's too.
+
+### Consequence
+
+- **What it costs, said plainly.** The class is a poor stand-in for a cause. jZen raises `ZenValidationError` for a stored sync key that is not 32 bytes
+  as well as for a refused build, so damaged data reads "this build cannot sync"; and a CloudKit start failure (no entitlement, no iCloud account) is a
+  `ZenUnknownError`, so it reads "restart the app to try again", which will not help. Someone building the app no longer sees the English reason on the
+  screen, only in the log (a release build with `ZEN_SYNC` set is refused by jZen's `ZenSyncPlan`, and its text is in the log). jZenDev/jZen#337 asks
+  for a code on every start failure; with it each cause gets its own sentence and this ADR's two kinds are replaced.
+- Local's start-failure page still shows an error's message; that is not changed here.
+- Verified on 2026-12-05: `sync_problem_test.dart` and the Local client suite (macOS, iOS and Android defines), `task verify:analyze`. The Ukrainian and Polish
+  sentences have had no native-speaker review. Not seen on a device.
+
+---
+
 ## ADR-161 — The framework install step retries Maven's download once, through jZen's task; Prudent's cache action still adds no retry
 
 **Date:** 2026-12-05. **Status:** accepted. **Refines:** ADR-136 (not edited). jlogicsoftware/prudent#355, jZenDev/jZen#334.
