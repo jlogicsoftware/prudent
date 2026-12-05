@@ -45,6 +45,13 @@ message Account {
   bool eligible_for_goals = 7;
   // Normalised (ADR-090). Unique per person across records: an integrity check, not a store rule.
   string account_number = 8;
+  // Local-only, not on the wire (ADR-157): the number a repair cleared from this account while
+  // other accounts still held it, and those accounts' ids. It is the trace that tells two devices
+  // that each cleared a different account of one group (and so left no account with the number)
+  // from one that cleared it and was never contradicted. A plain field: two devices that cleared
+  // this account differently are asked.
+  string cleared_account_number = 9;
+  repeated string cleared_while_held_by = 10;
 }
 
 // Collection `account_currencies`, id H("account_currency", account_id, currency): one record per

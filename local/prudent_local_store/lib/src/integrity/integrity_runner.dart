@@ -2,6 +2,7 @@ import 'package:prudent_local_core/prudent_local_core.dart';
 import 'package:zen_core/zen_core.dart';
 
 import '../prudent_local_store.dart';
+import 'checks/account_number_lost_check.dart';
 import 'checks/archived_goal_money_check.dart';
 import 'checks/category_kind_check.dart';
 import 'checks/correction_intent_check.dart';
@@ -51,6 +52,7 @@ final class IntegrityRunner {
     const HeldCurrencyCheck(),
     const CategoryKindCheck(),
     const DuplicateAccountNumberCheck(),
+    const AccountNumberLostCheck(),
     const LiveResetSlotCheck(),
   ]);
 

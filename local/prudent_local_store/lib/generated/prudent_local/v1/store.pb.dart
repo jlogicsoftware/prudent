@@ -34,6 +34,8 @@ class Account extends $pb.GeneratedMessage {
     $core.bool? includeInOverview,
     $core.bool? eligibleForGoals,
     $core.String? accountNumber,
+    $core.String? clearedAccountNumber,
+    $core.Iterable<$core.String>? clearedWhileHeldBy,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -44,6 +46,10 @@ class Account extends $pb.GeneratedMessage {
     if (includeInOverview != null) result.includeInOverview = includeInOverview;
     if (eligibleForGoals != null) result.eligibleForGoals = eligibleForGoals;
     if (accountNumber != null) result.accountNumber = accountNumber;
+    if (clearedAccountNumber != null)
+      result.clearedAccountNumber = clearedAccountNumber;
+    if (clearedWhileHeldBy != null)
+      result.clearedWhileHeldBy.addAll(clearedWhileHeldBy);
     return result;
   }
 
@@ -70,6 +76,8 @@ class Account extends $pb.GeneratedMessage {
     ..aOB(6, _omitFieldNames ? '' : 'includeInOverview')
     ..aOB(7, _omitFieldNames ? '' : 'eligibleForGoals')
     ..aOS(8, _omitFieldNames ? '' : 'accountNumber')
+    ..aOS(9, _omitFieldNames ? '' : 'clearedAccountNumber')
+    ..pPS(10, _omitFieldNames ? '' : 'clearedWhileHeldBy')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -162,6 +170,23 @@ class Account extends $pb.GeneratedMessage {
   $core.bool hasAccountNumber() => $_has(7);
   @$pb.TagNumber(8)
   void clearAccountNumber() => $_clearField(8);
+
+  /// Local-only, not on the wire (ADR-157): the number a repair cleared from this account while
+  /// other accounts still held it, and those accounts' ids. It is the trace that tells two devices
+  /// that each cleared a different account of one group (and so left no account with the number)
+  /// from one that cleared it and was never contradicted. A plain field: two devices that cleared
+  /// this account differently are asked.
+  @$pb.TagNumber(9)
+  $core.String get clearedAccountNumber => $_getSZ(8);
+  @$pb.TagNumber(9)
+  set clearedAccountNumber($core.String value) => $_setString(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasClearedAccountNumber() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearClearedAccountNumber() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $pb.PbList<$core.String> get clearedWhileHeldBy => $_getList(9);
 }
 
 /// Collection `account_currencies`, id H("account_currency", account_id, currency): one record per
