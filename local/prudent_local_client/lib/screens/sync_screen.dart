@@ -21,7 +21,6 @@ class SyncScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = LocalLocalizations.of(context);
     final session = ref.watch(localSessionProvider);
-    final plan = ZenSync.plan;
     final kind = ref.watch(syncKindProvider);
     return ZenPageScaffold(
       title: t.syncTitle,
@@ -40,10 +39,9 @@ class SyncScreen extends ConsumerWidget {
                 t.syncDevelopmentFolder,
                 warning: true,
               ),
-              null => SettingsParagraph(
-                t.syncRefused(plan.refusal ?? ''),
-                warning: true,
-              ),
+              // The build's combination is refused (jZen's `ZenSyncPlan`): its English reason is for
+              // whoever builds the app, and the session logs the refusal when it tries to start.
+              null => SettingsParagraph(t.syncRefusedByBuild, warning: true),
             },
             RemoveDeviceSection(
               session: session,

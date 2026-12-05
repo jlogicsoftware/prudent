@@ -223,6 +223,15 @@ class ReleaseRefusalTask(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("did not name ZEN_SYNC", r.stdout + r.stderr)
 
+    def test_the_define_named_without_the_probe_ok_marker_fails(self):
+        # The task needs both, in order: PROBE-OK, then the define. A line that names the define with no
+        # marker (or before it) is not the probe's report of a refusal.
+        for out in ("ZEN_SYNC='folder' is set in a release build.", "ZEN_SYNC was seen\nPROBE-OK refused: a release build refuses it"):
+            self.stub(f"#!/bin/sh\ncat <<'EOT'\n{out}\nEOT\nexit 0")
+            r = self.run_task()
+            self.assertNotEqual(r.returncode, 0, out)
+            self.assertIn("did not name ZEN_SYNC", r.stdout + r.stderr, out)
+
     def test_a_probe_that_fails_fails_the_task(self):
         self.stub("#!/bin/sh\necho PROBE-FAIL nope\nexit 1")
         r = self.run_task()
