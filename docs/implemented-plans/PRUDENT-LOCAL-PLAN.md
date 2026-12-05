@@ -513,4 +513,7 @@ Known work left by the plan, each with its issue:
   fixed by ADR-142. A probe build on a Mac put up a panel for each of the three calls; no file was written or read through one,
   which is unit 12's.
 - Main's push run at `f858dbf` was red on a two-device test-harness flaw, fixed by jlogicsoftware/prudent#281 (ADR-126), green from `8447f8f` (see unit 11); the reference helper's same flaw is jZenDev/jZen#263, open.
-- The import crash test once saw the commit succeed — jlogicsoftware/prudent#282.
+- The import crash test once saw the commit succeed — jlogicsoftware/prudent#282, fixed in the test alone (`import_commit_failure_test.dart`). A journaled batch
+  replaces `meta.zen` plus one file per shard its keys fall in (64 shards), and the commit's record and session ids differ on every run, so about one run in 64
+  they shared a shard, the batch was two files and the hook that threw at the third never fired. Each round now crashes at a point taken from the hook's own total and
+  fails if the hook did not fire; the commit did go through the journaled batch, no write bypassed it.
