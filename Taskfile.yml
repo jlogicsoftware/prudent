@@ -654,19 +654,25 @@ tasks:
       the link in the first mail naming the Supabase project's host is what read as phishing.
 
       Runs scripts/verify_mail_templates.py over supabase/config.toml's [auth.email.template.*] and
-      supabase/templates/ and fails on a placeholder other than .ConfirmationURL and .Email, an href
-      that is not the .ConfirmationURL placeholder, any literal http(s):// or // address, a remote image, a
-      script, `url(` or `src`, a body missing its en / uk / pl block, its plain link or the name
-      Prudent, a subject that is empty, takes a placeholder or does not name three languages, and a
-      template that is wired by nothing or whose file is missing. Until #188 points the link at
-      Prudent's own origin the set is deliberately this narrow; #188 widens it.
+      supabase/templates/ and fails on a placeholder other than .SiteURL, .TokenHash, .RedirectTo
+      (piped through urlquery) and .Email (GoTrue's own .ConfirmationURL, which names the Supabase
+      project's host, is refused by name), an href that is not exactly the link of its mail (ADR-170,
+      jlogicsoftware/prudent#188): the Site URL, then /auth/confirm?token_hash=, the token hash,
+      &type=signup or &type=recovery, and &next= the escaped return address; `supabase.co` anywhere, any literal
+      http(s):// or // address, a remote image, a script, `url(` or `src`, a body missing its
+      en / uk / pl block, its plain link or the name Prudent, a subject that is empty, takes a
+      placeholder or does not name three languages, a local allowlist without prudent://auth-callback,
+      and a template that is wired by nothing or whose file is missing.
 
       scripts/test_verify_mail_templates.py runs first and is what proves the gate can fail: it plants
       each defect in a copy of the real templates and requires the gate to go red.
-      scripts/test_hosted_mail_templates.py also runs here, so CI proves the hosted check below can
-      fail. This task does NOT check the hosted project: that needs a token (verify:mail-templates:hosted).
+      scripts/test_hosted_mail_templates.py and scripts/test_check_auth_confirm.py also run here, so CI
+      proves the hosted check below, and its refusal to write a template while the origin has no
+      /auth/confirm, can fail. This task does NOT check the hosted project: that needs a token
+      (verify:mail-templates:hosted).
     cmds:
       - python3 -m unittest discover -s scripts -p 'test_verify_mail_templates.py'
+      - python3 -m unittest discover -s scripts -p 'test_check_auth_confirm.py'
       - python3 -m unittest discover -s scripts -p 'test_hosted_mail_templates.py'
       - python3 scripts/verify_mail_templates.py
 
@@ -683,6 +689,11 @@ tasks:
       afterwards, never stored) and SUPABASE_PROJECT_REF in the environment; either missing is a
       failure, not a skip. No project reference is written in this repository (ADR-021).
 
+      Since ADR-170 (jlogicsoftware/prudent#188) it also fails when the project's Site URL is not a
+      bare https origin, is not WEB_API_URL (when that is set: the service origin, in
+      deploy/persistent.env), or does not serve GET /auth/confirm as jZen's landing page; and when the
+      Redirect URLs lack prudent://auth-callback.
+
       scripts/test_hosted_mail_templates.py (run by verify:mail-templates, in CI) is what proves the
       check can fail, against a stub of the endpoint. The real API was not called by it; see
       docs/persistent-environment.md section 3 for what was and was not run against a real project.
@@ -697,9 +708,14 @@ tasks:
       a write the API accepted but did not keep fails. It changes the mail the environment sends,
       so it is run by the owner, deliberately, with the same token and reference as the check.
 
-      Run the offline gate first (verify:mail-templates). Until jlogicsoftware/prudent#188 the
-      link is GoTrue's own, so there is no ordering against a verification route to respect; #188
-      makes this refuse unless that route is deployed.
+      Run the offline gate first (verify:mail-templates). THE ORDER (ADR-170, jlogicsoftware/prudent#188):
+      the templates link to the project's Site URL plus /auth/confirm, and until the application at that origin
+      serves it every mail sent with them is a dead link. So this reads the project's Site URL
+      first, probes GET /auth/confirm there (scripts/check_auth_confirm.py) and sends NO write unless
+      the origin is a bare https origin (WEB_API_URL, when set, is the one it must be), serves the
+      route, and the project's Redirect URLs hold prudent://auth-callback. Deploy first
+      (docs/persistent-environment.md section 3), then run this. It cannot see a later rollback of the
+      service, so the order is also a runbook rule and verify:deploy checks the route after every deploy.
     cmds:
       - task: verify:mail-templates
       - python3 scripts/hosted_mail_templates.py apply
@@ -738,7 +754,7 @@ tasks:
                                       which must fail on a bundle with a key removed before the build,
                                       the push or the migration, naming the key.
 
-        test_verify_secrets.py        `task verify:secrets` (ADR-170): a project with one secret and one
+        test_verify_secrets.py        `task verify:secrets` (ADR-171): a project with one secret and one
                                       active version passes; a leftover per-key secret, a missing
                                       bundle, a second enabled or a disabled version, a failed read
                                       and an answer that is not JSON fail, naming what is wrong and
@@ -2130,7 +2146,7 @@ tasks:
     desc: Assert the project holds Prudent's one Secret Manager secret, with one active version, and nothing else
     silent: true
     summary: |
-      The first acceptance criterion of jlogicsoftware/prudent#343 as a command (ADR-170): after a move
+      The first acceptance criterion of jlogicsoftware/prudent#343 as a command (ADR-171): after a move
       from one secret per key, `gcloud secrets list` shows exactly PRUDENT_SECRETS, and that secret has
       exactly one ACTIVE version. Secret Manager bills per active version, and a disabled version is as
       active as an enabled one; a destroyed one is not billed and is ignored.
@@ -2380,6 +2396,12 @@ tasks:
         check "redirect allowlist" 204 "$(code -X POST -H 'Content-Type: application/json' \
           -d '{"email":"nobody@prudent.invalid","redirectUri":"prudent://auth-callback"}' \
           "${URL}/api/v1/auth/restore-password")"
+
+        # The page the sign-up and recovery mail links to (ADR-170, #188). It has no client of its
+        # own, so nothing else would notice a build without it: the mail's link would be a 404.
+        # The probe carries prudent://auth-callback, so a service whose AUTH_REDIRECT_URIS lacks it
+        # fails here by name as well.
+        if python3 scripts/check_auth_confirm.py "${URL}"; then :; else fail=1; fi
 
         # ── Is scheduled work actually reachable? ──
         #

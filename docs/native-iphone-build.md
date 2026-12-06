@@ -91,6 +91,13 @@ Observed by the owner on the installed build, against the persistent environment
   project's host, so the link opens the browser on that host first. Tracked as #186 (sender and
   relay), #187 (Prudent's own template in `en`, `uk`, `pl`) and jZenDev/jZen#154 with #188 (the link);
   ADR-079. Do not give this build to anyone but the owner until they land.
+  **Since ADR-170 the repository's templates link to Prudent's own `/auth/confirm` page, and the framework half
+  (jZen `103f7b9`) is in the pin, but none of it has reached the environment: no redeploy, no templates applied, and the
+  record above still stands.** The flow it should give is: the mail's link opens Prudent's own page (a Continue page that spends nothing), Continue opens
+  `prudent://auth-callback?token_hash=…&type=…`, and the app submits the hash once. **That was not tried on a device**, and neither was
+  a registration or a password recovery with the new mail; the acceptance of #188 (no address in the mail, the browser or the prompt names `supabase.co`; Continue
+  opens the app; the person is signed in; the same for recovery) is open, and this section must be rewritten from what is seen then, including the
+  sentence above that the link "first opened in the browser, which offered to open Prudent".
 - **No notification has been seen to fire**, and none can be: a plan's reminder cannot be switched on in
   the UI yet (CLAUDE.md, M5).
 - **Both transports, as an automated check, are still unproven** (#159). The above was a person using the

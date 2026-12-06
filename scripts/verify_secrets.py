@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assert that a project holds Prudent's one Secret Manager secret and nothing else (ADR-170).
+"""Assert that a project holds Prudent's one Secret Manager secret and nothing else (ADR-171).
 
 This is jlogicsoftware/prudent#343's first acceptance criterion as a command: "`gcloud secrets list`
 returns exactly 1 secret with 1 enabled version". It is what proves a move from one-secret-per-key

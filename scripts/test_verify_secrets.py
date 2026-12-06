@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Proof that `task verify:secrets` can fail, and that no task reads an individual secret (ADR-170).
+"""Proof that `task verify:secrets` can fail, and that no task reads an individual secret (ADR-171).
 
 jlogicsoftware/prudent#343's acceptance criteria are "exactly one secret, with one enabled version"
 and "no task reads an individual secret". Both are claims about a state of the world that a deploy

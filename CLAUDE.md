@@ -444,8 +444,9 @@ proof of concept on `*.run.app`, Supabase Free with **no backups** (ADR-068, ADR
 build (ADR-078, #155, `docs/native-iphone-build.md`): registration, the mail, the return through
 `prudent://auth-callback`, a balance, an account and an expense, once, by hand — no task builds or
 installs it, and no notification or re-signing has been seen. The sign-up mail it sent was almost empty and
-its link named the Supabase project's host, which reads as phishing: the sender and relay (#186) and consuming jZen's
-own-origin link (jZenDev/jZen#154, #188) are open (ADR-079). Prudent's own `en`/`uk`/`pl` templates (#187, ADR-084) are written in
+its link named the Supabase project's host, which reads as phishing: the sender and relay (#186) are open, and consuming jZen's
+own-origin link (jZenDev/jZen#154, already in the pin; #188) is built in the repository by ADR-170 and applied nowhere: the templates link to
+`{{ .SiteURL }}/auth/confirm?token_hash=…`, `verify:deploy` checks that route, and `deploy:mail-templates` writes nothing until the project's Site URL serves it (ADR-079). Prudent's own `en`/`uk`/`pl` templates (#187, ADR-084) are written in
 `supabase/templates/`, gated offline by `task verify:mail-templates` and compared with, or written to, the hosted project by
 `task verify:mail-templates:hosted` / `task deploy:mail-templates` — **not yet applied** to the persistent environment, no mail
 client tried, the real Management API not yet called. It holds test data only; real finances
@@ -461,7 +462,7 @@ changed with `task zen:secrets:set KEY=…` (which destroys the older versions),
 `APP_DB_PASSWORD=${DB_PASSWORD}` so it keeps the DDL role (an EMPTY value would not: SmallRye does not fall back on an empty expansion). `verify:deploy` fails when the
 service or the migration job holds any of the nine as a variable, or does not mount that one secret as `/work/config/application.properties` (the job's `APP_DB_*` must point back at `DB_*`). **Built and tested against stubs and SmallRye only; the persistent
 environment still holds nine separate secrets and has not been moved** (`docs/persistent-environment.md`, section 3 holds the sequence, a to f), and no real Cloud Run has mounted the file;
-`task verify:secrets` (ADR-170) is the move's last step and the first acceptance criterion as a command — exactly `PRUDENT_SECRETS`, one active version, run after the nine are deleted and never before —
+`task verify:secrets` (ADR-171) is the move's last step and the first acceptance criterion as a command — exactly `PRUDENT_SECRETS`, one active version, run after the nine are deleted and never before —
 and `test_verify_secrets.py` also fails when any task, script or workflow runs `gcloud secrets create`, `versions access` or `versions add`;
 the six public configuration values (`SUPABASE_URL`, `SUPABASE_KEY`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the
 three mail values (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) are plain environment variables on the service and the migration job

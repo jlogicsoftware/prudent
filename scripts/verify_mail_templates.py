@@ -7,23 +7,28 @@ becomes `href=""` and the mail goes out looking fine. The mail is also the first
 sees from Prudent, and its link is the one that was mistaken for phishing (ADR-079), so this gate
 pins what the templates may contain instead of trusting a reader to notice.
 
+The link is Prudent's own (ADR-170, jlogicsoftware/prudent#188): `{{ .SiteURL }}/auth/confirm?
+token_hash={{ .TokenHash }}&type=<signup|recovery>&next={{ .RedirectTo | urlquery }}`, the landing page
+of jZen's `AuthConfirmResource` (jZenDev/jZen#154), never GoTrue's `{{ .ConfirmationURL }}`, which names
+the Supabase project's host.
+
 It fails on, in each template named by `[auth.email.template.*]` in `supabase/config.toml`:
 
-* a `{{ … }}` that is not in `ALLOWED_PLACEHOLDERS` (including one left unclosed). Until
-  jlogicsoftware/prudent#188 the link is GoTrue's own `{{ .ConfirmationURL }}`, so `.SiteURL`,
-  `.TokenHash` and the rest are refused here; #188 widens the set when it points the link at
-  Prudent's own origin;
-* an `href` whose value is anything but the link placeholder, and a literal `http://`, `https://` or
-  `//` address anywhere in the file, so a hard-coded host (`supabase.co` or any other) cannot appear;
+* a `{{ … }}` that is not in `ALLOWED_PLACEHOLDERS` (including one left unclosed), and so on
+  `.ConfirmationURL`, which is named in its own message;
+* an `href` whose value is anything but that exact link for the template's type (`LINKS`), a body with
+  no link at all, a `type=` that is the other mail's, and a literal `http://`, `https://` or `//`
+  address anywhere in the file or `supabase.co` anywhere in it, so a hard-coded host cannot appear;
 * `<img`, `<script`, `<link`, `<iframe`, `@import`, `url(` or a `src` attribute: no remote image, so
   no open pixel of our own and nothing a mail client fetches on its own;
 * a body that lacks one of the `lang="en"`, `lang="uk"`, `lang="pl"` blocks (one body per mail type
   carries all three, ADR-079), that never names Prudent, or that has no plain-text link, the
-  anchor whose visible text is the link placeholder itself;
+  anchor whose visible text is the link itself;
 * a subject that is empty, takes a placeholder, never names Prudent or does not name three languages
   (`en · uk · pl`).
 
-It also fails when `config.toml` wires no template, wires a file that does not exist, or when a file
+It also fails when `config.toml`'s `additional_redirect_urls` lacks `prudent://auth-callback` (the
+native hand-off needs it, jZen ADR-019), or when `config.toml` wires no template, wires a file that does not exist, or when a file
 in `supabase/templates/` is wired by nothing, so a template cannot be added and forgotten. A scope
 that matches nothing is a failure, not a pass.
 
@@ -36,9 +41,14 @@ from pathlib import Path
 
 CONFIG = "supabase/config.toml"
 TEMPLATES = "supabase/templates"
-LINK = "{{ .ConfirmationURL }}"
+NATIVE_RETURN = "prudent://auth-callback"
+# The link each mail type carries: the application's own origin, a landing that spends nothing, then
+# the hash and the return address. `&amp;` is how the HTML source spells `&`.
+LINK_TEMPLATE = ("{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}"
+                 "&amp;type=%s&amp;next={{ .RedirectTo | urlquery }}")
+LINKS = {"confirmation": LINK_TEMPLATE % "signup", "recovery": LINK_TEMPLATE % "recovery"}
 # What a template may interpolate. Whitespace inside the braces is not significant to GoTrue.
-ALLOWED_PLACEHOLDERS = {"{{ .ConfirmationURL }}", "{{ .Email }}"}
+ALLOWED_PLACEHOLDERS = {"{{ .SiteURL }}", "{{ .TokenHash }}", "{{ .RedirectTo | urlquery }}", "{{ .Email }}"}
 LANGUAGES = ("en", "uk", "pl")
 
 SECTION = re.compile(r"^\[auth\.email\.template\.([a-z_]+)\]\s*$", re.M)
@@ -50,7 +60,8 @@ FORBIDDEN = re.compile(r"<\s*(?:img|script|link|iframe)\b|@import|url\s*\(|\bsrc
 
 
 def normalise(placeholder: str) -> str:
-    return "{{ " + " ".join(placeholder.split()) + " }}"
+    # Go reads `.A|f` and `.A | f` alike, and so does this.
+    return "{{ " + " ".join(re.sub(r"\s*\|\s*", " | ", placeholder).split()) + " }}"
 
 
 def canon(text: str) -> str:
@@ -78,7 +89,10 @@ def sections(config: str) -> dict:
 def check_text(name: str, label: str, text: str, failures: list) -> None:
     """Placeholders shared by a subject and a body."""
     for m in PLACEHOLDER.finditer(text):
-        if normalise(m.group(1)) not in ALLOWED_PLACEHOLDERS:
+        if normalise(m.group(1)) == "{{ .ConfirmationURL }}":
+            failures.append(f"{name}: {label} uses `{{{{ .ConfirmationURL }}}}`, GoTrue's own link, which names the "
+                            "Supabase project's host (ADR-079); link to `{{ .SiteURL }}/auth/confirm` (ADR-170)")
+        elif normalise(m.group(1)) not in ALLOWED_PLACEHOLDERS:
             failures.append(f"{name}: {label} uses `{{{{{m.group(1)}}}}}`, which is not one of "
                             f"{sorted(ALLOWED_PLACEHOLDERS)}")
     stripped = PLACEHOLDER.sub("", text)
@@ -88,13 +102,22 @@ def check_text(name: str, label: str, text: str, failures: list) -> None:
 
 def check_body(name: str, body: str, failures: list) -> None:
     check_text(name, "the body", body, failures)
-    for m in HREF.finditer(body):
-        value = m.group(1) if m.group(1) is not None else m.group(2)
-        if canon(value) != LINK:
-            failures.append(f"{name}: an href is `{value}`; it must be exactly `{LINK}` (a link to a "
+    link = LINKS.get(name)
+    if link is None:
+        failures.append(f"{name}: no link is defined for this mail type; add it to LINKS and to "
+                        "scripts/hosted_mail_templates.py FIELDS together")
+        link = ""
+    hrefs = [m.group(1) if m.group(1) is not None else m.group(2) for m in HREF.finditer(body)]
+    if not hrefs:
+        failures.append(f"{name}: the body has no link")
+    for value in hrefs:
+        if canon(value) != link:
+            failures.append(f"{name}: an href is `{value}`; it must be exactly `{link}` (a link to a "
                             "foreign host is what made the first mail look like phishing, ADR-079)")
     for m in LITERAL_ADDRESS.finditer(PLACEHOLDER.sub("", body)):
         failures.append(f"{name}: a hard-coded address `{m.group(0)}`; the templates carry only GoTrue placeholders")
+    if "supabase.co" in body.lower():
+        failures.append(f"{name}: the body names `supabase.co`; the mail must never show the provider's host (ADR-170)")
     for m in FORBIDDEN.finditer(body):
         failures.append(f"{name}: `{m.group(0)}` fetches something on its own or hides a pixel; a mail carries no "
                         "remote content and no tracking")
@@ -103,9 +126,9 @@ def check_body(name: str, body: str, failures: list) -> None:
             failures.append(f'{name}: no lang="{lang}" block; one body carries en, uk and pl')
     if "Prudent" not in body:
         failures.append(f"{name}: the body never names Prudent")
-    plain = [a for a in ANCHOR.findall(body) if canon(a) == LINK] if "{{" in body else []
+    plain = [a for a in ANCHOR.findall(body) if canon(a) == link] if link else []
     if not plain:
-        failures.append(f"{name}: no anchor whose visible text is `{LINK}`; the plain link beside the button is missing")
+        failures.append(f"{name}: no anchor whose visible text is `{link}`; the plain link beside the button is missing")
 
 
 def check_subject(name: str, subject: str, failures: list) -> None:
@@ -117,8 +140,19 @@ def check_subject(name: str, subject: str, failures: list) -> None:
         failures.append(f"{name}: the subject takes a placeholder; GoTrue's subject is shown before the person trusts the mail")
     if "Prudent" not in subject:
         failures.append(f"{name}: the subject never names Prudent")
+    if "supabase.co" in subject.lower():
+        failures.append(f"{name}: the subject names `supabase.co`")
     if len(subject.split(" · ")) != len(LANGUAGES):
         failures.append(f"{name}: the subject must name {len(LANGUAGES)} languages, separated by ` · `")
+
+
+def check_redirects(config: str, failures: list) -> None:
+    """The local stack's allowlist must hold the native return address the link hands off to."""
+    m = re.search(r"^additional_redirect_urls\s*=\s*\[(.*?)\]", config, re.M | re.S)
+    urls = re.findall(r'"([^"]*)"', m.group(1)) if m else []
+    if NATIVE_RETURN not in urls:
+        failures.append(f"{CONFIG}: additional_redirect_urls does not hold `{NATIVE_RETURN}`; the native hand-off "
+                        "needs it (jZen ADR-019), and a link whose return address is not listed opens nothing")
 
 
 def main() -> int:
@@ -133,6 +167,7 @@ def main() -> int:
         return 1
 
     failures = []
+    check_redirects(config_file.read_text(), failures)
     used = set()
     for name, keys in sorted(wired.items()):
         path = keys.get("content_path")
@@ -155,7 +190,7 @@ def main() -> int:
     for line in failures:
         print(f"FAIL  {line}")
     if failures:
-        print("      See ADR-079 and docs/persistent-environment.md section 3.")
+        print("      See ADR-079, ADR-170 and docs/persistent-environment.md section 3.")
         return 1
     print(f"ok    {len(wired)} templates ({', '.join(sorted(wired))}), subjects and bodies clean")
     return 0
