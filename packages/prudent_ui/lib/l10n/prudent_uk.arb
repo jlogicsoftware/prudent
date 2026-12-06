@@ -26,7 +26,6 @@
   "recordsEdit": "Редагувати запис",
   "recordsDelete": "Видалити запис",
   "recordsDeleteTitle": "Видалити запис?",
-  "recordsDeleteConfirm": "Видалити цей запис?",
   "recordsShowActions": "Показати дії із записом",
   "recordsHideActions": "Приховати дії із записом",
   "recordsDeleted": "Запис видалено.",
@@ -658,5 +657,10 @@
   "categoryIconFood": "Їжа",
   "categoryIconRestaurant": "Ресторан",
   "categoryIconMedicine": "Медицина",
-  "categoryIconOther": "Інша іконка"
+  "categoryIconOther": "Інша іконка",
+  "recordsDeleteConfirmNamed": "Видалити «{title}»? Баланс його рахунку зміниться.",
+  "recordsDeleteConfirmPlanned": "Видалити «{title}»? Цей запис підтверджував заплановану транзакцію, яка знову стане запланованою. «Повернути» не відновить цього зв’язку.",
+  "remindersNoticeFailed": "Не вдалося налаштувати нагадування як сповіщення на цьому пристрої. Вони, як і раніше, з’являються тут, у Prudent.",
+  "recordsInvalidNoAccount": "Немає рахунку, на який можна записати це. Спочатку додайте рахунок.",
+  "recordsInvalidNoCategory": "Немає категорії, до якої можна віднести це. Спочатку додайте категорію."
 }

@@ -6,6 +6,7 @@ import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
+import '../form_error_text.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../log_failure.dart';
 import '../money.dart';
@@ -102,11 +103,7 @@ class _BudgetResetFormState extends ConsumerState<BudgetResetForm> {
           const SizedBox(height: 16),
           ZenTextField(label: t.budgetNoteField, controller: _note, maxLength: 500),
           if (_failure != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              budgetResetErrorText(t, _failure!),
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
+            FormErrorText(budgetResetErrorText(t, _failure!)),
           ],
           const SizedBox(height: 24),
           Row(

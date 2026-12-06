@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
+import '../form_error_text.dart';
+import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../log_failure.dart';
 import 'erase_account_error.dart';
@@ -59,7 +61,7 @@ class _EraseAccountFormState extends ConsumerState<EraseAccountForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(t.privacyEraseTitle, style: theme.textTheme.titleLarge),
+          Heading(t.privacyEraseTitle, style: theme.textTheme.titleLarge),
           const SizedBox(height: 8),
           Text(t.privacyEraseBody, style: theme.textTheme.bodyMedium),
           const SizedBox(height: 16),
@@ -71,11 +73,7 @@ class _EraseAccountFormState extends ConsumerState<EraseAccountForm> {
             onChanged: (_) => setState(() {}),
           ),
           if (_failure != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              eraseAccountErrorText(t, _failure!),
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
+            FormErrorText(eraseAccountErrorText(t, _failure!)),
           ],
           const SizedBox(height: 24),
           Row(

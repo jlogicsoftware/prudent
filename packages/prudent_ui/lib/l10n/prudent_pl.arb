@@ -26,7 +26,6 @@
   "recordsEdit": "Edytuj wpis",
   "recordsDelete": "Usuń wpis",
   "recordsDeleteTitle": "Usunąć wpis?",
-  "recordsDeleteConfirm": "Usunąć ten wpis?",
   "recordsShowActions": "Pokaż działania wpisu",
   "recordsHideActions": "Ukryj działania wpisu",
   "recordsDeleted": "Wpis usunięty.",
@@ -658,5 +657,10 @@
   "categoryIconFood": "Jedzenie",
   "categoryIconRestaurant": "Restauracja",
   "categoryIconMedicine": "Zdrowie",
-  "categoryIconOther": "Inna ikona"
+  "categoryIconOther": "Inna ikona",
+  "recordsDeleteConfirmNamed": "Usunąć „{title}”? Saldo jego rachunku się zmieni.",
+  "recordsDeleteConfirmPlanned": "Usunąć „{title}”? Ten wpis potwierdzał planowaną transakcję, która znów będzie zaplanowana. „Cofnij” nie przywróci tego powiązania.",
+  "remindersNoticeFailed": "Nie udało się ustawić przypomnień jako powiadomień na tym urządzeniu. Nadal pojawiają się tutaj, w Prudent.",
+  "recordsInvalidNoAccount": "Nie ma rachunku, na którym można to zapisać. Najpierw dodaj rachunek.",
+  "recordsInvalidNoCategory": "Nie ma kategorii, do której można to przypisać. Najpierw dodaj kategorię."
 }

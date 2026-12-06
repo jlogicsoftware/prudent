@@ -94,6 +94,17 @@ class _NewRecordState extends ConsumerState<NewRecord> {
   }
 
   Future<void> _submit() async {
+    // With no account or no category to choose, saying what is missing helps more than listing
+    // every field the form could not take.
+    final t = PrudentLocalizations.of(context);
+    if ((ref.read(accountsProvider).value ?? const <Account>[]).isEmpty) {
+      _invalid(t.recordsInvalidNoAccount);
+      return;
+    }
+    if ((ref.read(categoriesProvider).value ?? const <Category>[]).isEmpty) {
+      _invalid(t.recordsInvalidNoCategory);
+      return;
+    }
     // The field refuses a sign (allowNegative: false) and so only ever holds a magnitude; the
     // toggle is the sole source of the sign that goes on the wire.
     final canonical = normalizeAmount(

@@ -101,7 +101,7 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
-    expect(find.text('Delete this record?'), findsOneWidget);
+    expect(find.text('Delete “Coffee”? The balance of its account changes.'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(removed, 0);
@@ -121,4 +121,62 @@ void main() {
     expect(removed, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'a record that confirmed a planned transaction says deleting it reopens it',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var removed = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [categoriesProvider.overrideWith(Categories.new)],
+          child: MaterialApp(
+            localizationsDelegates: [
+              ...PrudentLocalizations.localizationsDelegates,
+              ...GlobalMaterialLocalizations.delegates,
+              zenWidgetsLocaleDelegate,
+            ],
+            supportedLocales: PrudentLocalizations.supportedLocales,
+            home: Scaffold(
+              body: RecordsList(
+                records: [
+                  Record(
+                    id: '1',
+                    title: 'Rent',
+                    date: '2026-10-29',
+                    currency: 'EUR',
+                    planId: 'plan-1',
+                    planOccurrenceId: 'occurrence-1',
+                  ),
+                ],
+                onRemoveRecord: (_) => removed++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) => widget is ZenIconButton && widget.label == 'Delete record',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Delete “Rent”? It confirmed a planned transaction, which goes back to planned. '
+          'Undo will not restore that link.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(removed, 0);
+    },
+    // Reached by a hover or a swipe on a phone and on the web, which the test above drives.
+    skip: zenIsMobile || zenIsWeb,
+  );
 }

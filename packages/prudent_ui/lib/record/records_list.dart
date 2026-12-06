@@ -85,10 +85,15 @@ class RecordsList extends ConsumerWidget {
           confirm: t.correctionsDeleteConfirm,
         );
       }
+      // The record is named, and one that confirmed a planned transaction says that deleting it
+      // reopens that transaction, which an undo cannot reconnect (it creates a new record).
       return (
         action: t.recordsDelete,
         title: t.recordsDeleteTitle,
-        confirm: t.recordsDeleteConfirm,
+        confirm:
+            record.planId.isEmpty
+                ? t.recordsDeleteConfirmNamed(record.title)
+                : t.recordsDeleteConfirmPlanned(record.title),
       );
     }
 

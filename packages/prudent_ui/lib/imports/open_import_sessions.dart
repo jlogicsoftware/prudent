@@ -7,6 +7,7 @@ import 'package:prudent_proto/generated/prudent/v1/imports.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../providers.dart';
+import 'confirm_import_discard.dart';
 import 'import_failure.dart';
 import 'import_failure_text.dart';
 import 'import_providers.dart';
@@ -25,6 +26,7 @@ class OpenImportSessions extends ConsumerWidget {
 
   Future<void> _discard(BuildContext context, WidgetRef ref, ImportSession session) async {
     final t = PrudentLocalizations.of(context);
+    if (!await confirmImportDiscard(context) || !context.mounted) return;
     try {
       final result = await ref.read(prudentRepositoryProvider).discardImportSession(session.id);
       unwrapImportResult(result);

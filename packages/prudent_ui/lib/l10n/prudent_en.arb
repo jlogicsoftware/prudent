@@ -26,7 +26,6 @@
   "recordsEdit": "Edit record",
   "recordsDelete": "Delete record",
   "recordsDeleteTitle": "Delete record?",
-  "recordsDeleteConfirm": "Delete this record?",
   "recordsShowActions": "Show record actions",
   "recordsHideActions": "Hide record actions",
   "recordsDeleted": "Record deleted.",
@@ -1110,5 +1109,24 @@
   "categoryIconFood": "Food",
   "categoryIconRestaurant": "Restaurant",
   "categoryIconMedicine": "Medicine",
-  "categoryIconOther": "Other icon"
+  "categoryIconOther": "Other icon",
+  "recordsDeleteConfirmNamed": "Delete “{title}”? The balance of its account changes.",
+  "@recordsDeleteConfirmNamed": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "recordsDeleteConfirmPlanned": "Delete “{title}”? It confirmed a planned transaction, which goes back to planned. Undo will not restore that link.",
+  "@recordsDeleteConfirmPlanned": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "remindersNoticeFailed": "Reminders could not be set up as notifications on this device. They still appear here, in Prudent.",
+  "recordsInvalidNoAccount": "There is no account to record this in. Add an account first.",
+  "recordsInvalidNoCategory": "There is no category to file this under. Add a category first."
 }

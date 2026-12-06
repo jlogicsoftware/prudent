@@ -7,6 +7,7 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/budgets.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
+import '../form_error_text.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../log_failure.dart';
@@ -126,11 +127,7 @@ class _BudgetRevokeResetFormState extends ConsumerState<BudgetRevokeResetForm> {
             },
           ),
           if (_failure != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              budgetRevokeErrorText(t, _failure!),
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
+            FormErrorText(budgetRevokeErrorText(t, _failure!)),
           ],
           const SizedBox(height: 24),
           Row(

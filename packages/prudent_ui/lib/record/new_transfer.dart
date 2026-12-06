@@ -9,6 +9,7 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
 import '../form_error_text.dart';
 import '../form_save_error.dart';
+import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../money.dart';
 import '../providers.dart';
@@ -174,7 +175,7 @@ class _NewTransferState extends ConsumerState<NewTransfer> {
       child: SingleChildScrollView(
         child: Column(
           children: [
-            Text(t.transfersNewTitle, style: Theme.of(context).textTheme.titleMedium),
+            Heading(t.transfersNewTitle, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             ZenTextField(
               label: t.transfersTitleField,

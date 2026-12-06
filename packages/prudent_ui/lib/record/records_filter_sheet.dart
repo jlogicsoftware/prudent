@@ -5,6 +5,7 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
+import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../money.dart';
 import '../providers.dart';
@@ -116,7 +117,7 @@ class _RecordsFilterSheetState extends ConsumerState<RecordsFilterSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(t.recordsFilterTitle, style: Theme.of(context).textTheme.titleLarge),
+              Heading(t.recordsFilterTitle, style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 16),
               ZenTextField(label: t.recordsFilterSearchField, controller: _searchController),
               const SizedBox(height: 16),

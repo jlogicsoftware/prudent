@@ -4,6 +4,7 @@ import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart';
+import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../log_failure.dart';
@@ -152,7 +153,7 @@ class _PlanDetailScreenState extends ConsumerState<PlanDetailScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(plan.title, style: theme.textTheme.headlineSmall),
+        Heading(plan.title, style: theme.textTheme.headlineSmall),
         const SizedBox(height: 16),
         OccurrenceFigureRow(t.occurrenceAmount, planAmountText(plan)),
         OccurrenceFigureRow(t.occurrenceAccount, account?.name ?? t.occurrenceUnknownAccount),
@@ -171,7 +172,7 @@ class _PlanDetailScreenState extends ConsumerState<PlanDetailScreen> {
         if (plan.hasNote() && plan.note.isNotEmpty)
           OccurrenceFigureRow(t.recordsNoteField, plan.note),
         const SizedBox(height: 24),
-        Text(t.planOccurrencesTitle, style: theme.textTheme.titleMedium),
+        Heading(t.planOccurrencesTitle, style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
         occurrencesAsync.when(
           loading: () => const Center(child: ZenProgressIndicator()),
