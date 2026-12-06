@@ -4,6 +4,7 @@
 A gate that stopped matching would read green forever, so each test copies the real templates into
 a throwaway tree, plants one defect and requires the verdict it should give.
 """
+import re
 import shutil
 import subprocess
 import sys
@@ -57,8 +58,50 @@ class Gate(unittest.TestCase):
     def test_unknown_placeholder_fails(self):
         self.fails(edit("confirmation.html", "{{ .Email }}", "{{ .Emial }}"), "{{ .Emial }}")
 
-    def test_site_url_placeholder_fails_until_188(self):
-        self.fails(edit("recovery.html", "{{ .Email }}", "{{ .SiteURL }}"), "{{ .SiteURL }}")
+    def test_gotrues_own_link_fails_and_is_named(self):
+        # The link that read as phishing (ADR-079): it names the Supabase project's host.
+        r = run(edit("confirmation.html", "{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=signup&amp;next={{ .RedirectTo | urlquery }}",
+                     "{{ .ConfirmationURL }}"))
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("`{{ .ConfirmationURL }}`, GoTrue's own link", r.stdout)
+        self.assertIn("an href is `{{ .ConfirmationURL }}`", r.stdout)
+
+    def test_the_link_is_the_applications_own_confirm_route(self):
+        # Pinned literally, so a change of route or of query is a deliberate edit of this test too.
+        text = (REPO / "supabase" / "templates" / "confirmation.html").read_text()
+        self.assertIn('href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=signup&amp;next={{ .RedirectTo | urlquery }}"', text)
+        text = (REPO / "supabase" / "templates" / "recovery.html").read_text()
+        self.assertIn('href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=recovery&amp;next={{ .RedirectTo | urlquery }}"', text)
+        self.assertNotIn("supabase.co", text)
+
+    def test_the_other_mails_type_fails(self):
+        self.fails(edit("recovery.html", "type=recovery", "type=signup"), "an href is")
+
+    def test_a_link_to_another_path_fails(self):
+        self.fails(edit("confirmation.html", "/auth/confirm?", "/auth/callback?"), "an href is")
+
+    def test_a_dropped_return_address_fails(self):
+        self.fails(edit("recovery.html", "&amp;next={{ .RedirectTo | urlquery }}\"", "\""), "an href is")
+
+    def test_an_unescaped_redirect_fails(self):
+        self.fails(edit("recovery.html", "{{ .RedirectTo | urlquery }}", "{{ .RedirectTo }}"), "which is not one of")
+
+    def test_the_provider_host_in_the_text_fails(self):
+        self.fails(edit("recovery.html", "Prudent</div>", "Prudent abc.supabase.co</div>"), "names `supabase.co`")
+
+    def test_a_body_without_any_link_fails(self):
+        def strip(root: Path) -> None:
+            f = root / "supabase" / "templates" / "recovery.html"
+            f.write_text(re.sub(r'\s*<a\b[^>]*>.*?</a>', "", f.read_text(), flags=re.S))
+        self.fails(strip, "the body has no link")
+
+    def test_a_token_hash_placeholder_outside_the_link_is_still_only_a_known_placeholder(self):
+        r = run(edit("recovery.html", "Prudent</div>", "Prudent {{ .Token }}</div>"))
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("{{ .Token }}", r.stdout)
+
+    def test_the_native_return_address_must_be_in_the_local_allowlist(self):
+        self.fails(edit_config(', "prudent://auth-callback"', ""), "does not hold `prudent://auth-callback`")
 
     def test_unclosed_placeholder_fails(self):
         # It swallows text up to the next `}}`, so the verdict names an unknown placeholder.
@@ -68,11 +111,13 @@ class Gate(unittest.TestCase):
         self.fails(edit("recovery.html", "Prudent</div>", "Prudent }}</div>"), "unclosed or stray")
 
     def test_spacing_inside_the_braces_is_not_a_difference(self):
-        r = run(edit("recovery.html", 'href="{{ .ConfirmationURL }}"', 'href="{{.ConfirmationURL}}"'))
+        r = run(edit("recovery.html", "{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=recovery&amp;next={{ .RedirectTo | urlquery }}\" style=\"color:#666666",
+                     "{{.SiteURL}}/auth/confirm?token_hash={{.TokenHash}}&amp;type=recovery&amp;next={{ .RedirectTo|urlquery }}\" style=\"color:#666666"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_foreign_host_in_an_href_fails(self):
-        self.fails(edit("confirmation.html", 'href="{{ .ConfirmationURL }}"', 'href="https://abc.supabase.co/auth/v1/verify"'),
+        self.fails(edit("confirmation.html", 'href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=signup&amp;next={{ .RedirectTo | urlquery }}" style="display:inline-block;padding:12px 28px;background:#2e7d32;color:#ffffff;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;">Confirm email',
+                        'href="https://abc.supabase.co/auth/v1/verify" style="display:inline-block;padding:12px 28px;background:#2e7d32;color:#ffffff;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;">Confirm email'),
                    "an href is `https://abc.supabase.co/auth/v1/verify`")
 
     def test_hard_coded_host_in_the_text_fails(self):
@@ -91,7 +136,7 @@ class Gate(unittest.TestCase):
         self.fails(edit("confirmation.html", '<div lang="pl">', "<div>"), 'no lang="pl" block')
 
     def test_missing_plain_link_fails(self):
-        r = run(edit("recovery.html", ">{{ .ConfirmationURL }}</a>", ">the link</a>"))
+        r = run(edit("recovery.html", ">{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=recovery&amp;next={{ .RedirectTo | urlquery }}</a>", ">the link</a>"))
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("plain link beside the button is missing", r.stdout)
 

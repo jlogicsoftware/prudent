@@ -4,6 +4,7 @@
 #   secret_bundle.sh check       fail, naming every key the bundle lacks, never a value
 #   secret_bundle.sh get KEY     print one value, no trailing newline, and nothing else
 #   secret_bundle.sh keys        print the nine key names, one per line; needs no project and no jZen
+#   secret_bundle.sh name        print the one secret's name; needs no project and no jZen
 #
 # Needs GCP_PROJECT. JZEN_DIR names the jZen checkout (default: the sibling ../jZen, the one the
 # Taskfile's includes resolve).
@@ -36,6 +37,11 @@ REQUIRED=DB_URL,DB_USERNAME,DB_PASSWORD,APP_DB_USERNAME,APP_DB_PASSWORD,ZEN_JOBS
 if [ "${1:-}" = keys ]; then
   # Before the project and jZen checks below: the list is a fact about Prudent, not about a bundle.
   echo "$REQUIRED" | tr ',' '\n'
+  exit 0
+fi
+if [ "${1:-}" = name ]; then
+  # `verify:secrets` asks for the name here, so the audit and the mount cannot name different ones.
+  echo "$BUNDLE_NAME"
   exit 0
 fi
 
@@ -71,6 +77,6 @@ case "${1:-}" in
     exec python3 "$script" get "$2" --project="$GCP_PROJECT" --secret="$BUNDLE_NAME"
     ;;
   *)
-    echo "usage: secret_bundle.sh check | get KEY | keys" >&2
+    echo "usage: secret_bundle.sh check | get KEY | keys | name" >&2
     exit 1 ;;
 esac

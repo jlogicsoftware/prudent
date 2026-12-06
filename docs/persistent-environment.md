@@ -60,11 +60,12 @@ relying on it.
 **A reduced-privilege deploy account** (not needed while the owner deploys as Owner — and these roles
 are *derived by reading what the tasks call, not proven*): Cloud Run Admin, Service Account User on
 the runtime service account, Artifact Registry Writer, Cloud Scheduler Admin, Service Usage Admin for
-the one-time API enablement, Secret Manager Admin for the one-time creation, **Secret Accessor on the
-four secrets the tasks read** (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `APP_DB_PASSWORD`, all in
-`deploy:cloudrun`), a role that reads a Cloud Run service (`verify:deploy` describes it to check its
-public values), and a role with `resourcemanager.projects.get` (the pre-build check runs
-`gcloud projects describe`). To find out
+the one-time API enablement, Secret Manager Admin for the one-time creation and for `zen:secrets:set`
+(which adds a version and destroys the older ones), **Secret Accessor on the one secret the tasks read,
+`PRUDENT_SECRETS`** (`deploy:cloudrun` reads it for its preflight and the runtime login; ADR-154), a role
+that lists secrets and their versions (`verify:secrets`, names and states only), a role that reads a Cloud
+Run service (`verify:deploy` describes it to check its public values), and a role with
+`resourcemanager.projects.get` (the pre-build check runs `gcloud projects describe`). To find out
 which is wrong, re-run `task deploy:cloudrun` under that account.
 
 The **runtime** service account holds `roles/secretmanager.secretAccessor` and nothing else (runbook
@@ -79,7 +80,7 @@ Nine secrets and nine public values. **The nine secrets are the keys of ONE Secr
 were nine billed versions and the one file is one (it was 88% of the shared billing account's November 2026 cost). How
 each key is set is runbook step 2, and `deploy:cloudrun` reads the whole file before it builds anything and fails naming any key it lacks.
 **The persistent environment still holds nine separate secrets and has not been moved**: the move is one deploy (runbook step 2, "MOVING AN
-EXISTING DEPLOYMENT"), then `task verify:deploy`, then the nine old secrets are deleted by hand. Until then everything below that says
+EXISTING DEPLOYMENT"), then `task verify:deploy`, then the nine old secrets are deleted by hand, then `task verify:secrets` (ADR-171; the sequence a to f is below, NOT DONE). Until then everything below that says
 "a new secret version" means a new value of that key in `PRUDENT_SECRETS`. The eight public values are the five below plus the three mail values (`SMTP_HOST`, `SMTP_PORT`,
 `SMTP_FROM`, ADR-073). The five (`SUPABASE_URL`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`,
 `AUTH_REDIRECT_URIS`) are not in Secret Manager at all (#166, ADR-070). They are plain environment
@@ -106,6 +107,56 @@ say.
 `verify:deploy` fails when the service or the migration job holds it, or any other of the nine, as a variable (the job's `APP_DB_USERNAME` and
 `APP_DB_PASSWORD` excepted, which must be the references `${DB_USERNAME}` and `${DB_PASSWORD}`), whether a plain value or a Secret Manager
 reference, or when it does not mount `PRUDENT_SECRETS` and only that, as `/work/config/application.properties`.
+
+**Moving this environment from nine secrets to `PRUDENT_SECRETS` (once; ADR-154, ADR-171, #343). NOT DONE.**
+This is the exact sequence for the person who owns the project; no session runs it, because it deploys to
+and deletes from a real project. Run it from the main checkout on a clean `main` (`task` does not load from a
+worktree, ADR-065), with `gcloud` signed in as an account that may administer secrets. Stop on the first
+failure; every step before (e) is reversible, and (e) is not.
+
+```sh
+for v in GCP_PROJECT GCP_REGION SERVICE_NAME; do export "$v=$(sed -n "s/^$v=//p" deploy/persistent.env)"; done
+
+# (a) What is there now. Expect the nine per-key secrets and no PRUDENT_SECRETS. Record the output.
+gcloud secrets list --project="$GCP_PROJECT"
+
+# (b) Build the one secret from the nine. Reads them, deletes nothing, refuses if PRUDENT_SECRETS exists.
+#     A source value that ends in a newline is refused by name: recreate that secret with `printf '%s'`.
+task zen:secrets:bundle FROM="DB_URL DB_USERNAME DB_PASSWORD APP_DB_USERNAME APP_DB_PASSWORD ZEN_JOBS_TRIGGER_TOKEN SMTP_USERNAME SMTP_PASSWORD SUPABASE_SECRET_KEY"
+sh scripts/secret_bundle.sh check       # want: has every required key (9 keys); a gap names the key, never a value
+
+# (c) ONE deploy: the migration job (the canary for the mount), the runtime login, the service, then
+#     verify:deploy. --set-secrets replaces the whole list in one call, so there is no revision without
+#     credentials. ~11 minutes (the native build).
+task deploy:persistent
+
+# (d) Before deleting anything, prove it as the deploy cannot. verify:deploy has already failed the run if
+#     the service or the job holds a secret as a variable or does not mount PRUDENT_SECRETS; these show it, and
+#     the last three are what the issue's acceptance list names and no task makes for you:
+gcloud run services describe "$SERVICE_NAME" --project="$GCP_PROJECT" --region="$GCP_REGION" | grep -E 'secretName|secretKeyRef'
+gcloud run jobs describe "$SERVICE_NAME-migrate" --project="$GCP_PROJECT" --region="$GCP_REGION" | grep -E 'secretName|secretKeyRef'
+#     want one `secretName: PRUDENT_SECRETS` from each and NO secretKeyRef;
+#     /api/v1/health/ready answers 200 on the service's origin;
+#     an admin call that uses SUPABASE_SECRET_KEY succeeds (the operator erasure of a throwaway user, ADR-074);
+#     the next scheduler tick returns 2xx:  gcloud scheduler jobs run prudent-jobs-tick --location="$GCP_REGION" --project="$GCP_PROJECT"
+
+# (e) IRREVERSIBLE, and only after (d) is green. No task does it. A revision from before (c) still binds
+#     the nine, so after this a rollback onto one fails at boot: roll forward.
+for s in DB_URL DB_USERNAME DB_PASSWORD APP_DB_USERNAME APP_DB_PASSWORD \
+         ZEN_JOBS_TRIGGER_TOKEN SMTP_USERNAME SMTP_PASSWORD SUPABASE_SECRET_KEY; do
+  gcloud secrets delete "$s" --project="$GCP_PROJECT" --quiet
+done
+
+# (f) The first acceptance criterion, as a command: exactly PRUDENT_SECRETS, exactly one active version.
+task verify:secrets
+```
+
+If (c) fails, nothing is lost: the migration job runs first, so a mount that does not work stops the deploy
+before the service is touched, and the running revision still serves on the nine secrets, which are still
+there. If the job cannot find `DB_*`, the file is not where Quarkus reads it, which is the one thing the
+offline tests cannot show (ADR-154, "Not proven"). Afterwards, record the date, the commit and what (d) showed
+in an ADR, and change this paragraph from "NOT DONE". The invoice criterion (about eight fewer version-months)
+can be read only from the next month's bill.
 
 Every rotation below is `printf '%s' "$VALUE" | GCP_PROJECT=PROJECT task zen:secrets:set KEY=NAME` (jZen's task, with `ZEN_SECRETS_NAME` set
 to `PRUDENT_SECRETS` by the `zen:` include), then a deploy: the file is read when an instance starts, so a new value reaches the running
@@ -156,9 +207,10 @@ authenticated sending domain and a relay are #186; Prudent's own template in `en
 and gated in the repository (below) but **not yet applied to this environment**.
 *The framework's:* `zen-identity` gives GoTrue only a `redirect_to`, so the link is
 `https://<project-ref>.supabase.co/auth/v1/verify?…`, a host that is neither the sender nor the product.
-A template cannot fix that, and the framework has no route a one-time token could land on; that is
-jZenDev/jZen#154, consumed here by #188. **Until #188 the link still names the Supabase project's host,
-whatever the sender and the template say.** Nothing in this section was changed in the environment: the
+A template could not fix that while the framework had no route a one-time token could land on; that was
+jZenDev/jZen#154, which landed in jZen `103f7b9` (inside the current pin) and is consumed in the repository by #188 (ADR-170).
+**The environment still sends the link that names the Supabase project's host, until the service that serves
+`/auth/confirm` is deployed and the templates of the next paragraph are applied to the project, in that order.** Nothing in this section was changed in the environment: the
 default sender and template are what is running. What the mail actually contains was not inspected for
 this record; it rests on the owner's description. A relay that rewrites links (a tracking redirect, an
 open pixel) would reintroduce the same symptom with a good sender, and `bugeater-quarkus` met exactly that
@@ -167,17 +219,32 @@ below.
 
 **Prudent's own sign-up and recovery mail (ADR-084, #187).** `supabase/templates/confirmation.html` and
 `recovery.html` hold English, Ukrainian and Polish in one body each (GoTrue sends one template per type and the
-calls carry no language), with the subject naming all three; they carry only `{{ .ConfirmationURL }}` and
-`{{ .Email }}`, so no host and no ledger data is in them. A hosted project does not read
+calls carry no language), with the subject naming all three; they carry only `{{ .SiteURL }}`, `{{ .TokenHash }}`,
+`{{ .RedirectTo | urlquery }}` and `{{ .Email }}`, so no host (the link is the project's Site URL plus `/auth/confirm`, ADR-170) and no ledger data is in them. A hosted project does not read
 `supabase/config.toml`, so they reach it only through the Management API (or by pasting them into
 Authentication → Email Templates). With `SUPABASE_ACCESS_TOKEN` (a personal access token, minted for the
 session and revoked afterwards) and `SUPABASE_PROJECT_REF` of the environment in the shell:
 
 ```sh
-task verify:mail-templates          # offline: placeholders, hosts, languages, subjects; also in CI
+task verify:mail-templates          # offline: placeholders, the exact link, hosts, languages, subjects; also in CI
 task verify:mail-templates:hosted   # GET config/auth; fails, naming each field, when the project differs
-task deploy:mail-templates          # PATCH the four fields, then the same comparison; run deliberately
+task deploy:mail-templates          # refuses unless the Site URL serves /auth/confirm; then PATCH the four fields and compare
 ```
+
+**The order, and why the apply step enforces it (ADR-170, #188).** The templates link to `{{ .SiteURL }}/auth/confirm`. Until the
+application at the project's Site URL serves that route, `GET /auth/confirm` is a 404 and every mail sent with the new templates is a
+dead link (`bugeater-quarkus#496` hit this). So, in this order:
+
+1. Set the project's **Site URL** to the service origin (`WEB_API_URL`: scheme and host, no path, no trailing slash) and keep
+   `prudent://auth-callback` in its Redirect URLs (jZen ADR-019), with the same `PATCH` on `config/auth` (`site_url`,
+   `uri_allow_list`) as above. A wrong Site URL breaks every new link.
+2. Deploy the service (`task deploy:persistent`, owner-run) and run `task verify:deploy`; it now fails when `GET /auth/confirm` is not jZen's
+   landing page or the service's `AUTH_REDIRECT_URIS` lacks the native address.
+3. Only then `task deploy:mail-templates`. It reads the project, probes `/auth/confirm` at the project's own Site URL and **sends no write** while the
+   probe, the Site URL (a bare https origin, equal to `WEB_API_URL` when that is exported) or the Redirect URLs are wrong. The refusal says "Nothing was written".
+
+What this cannot do: it sees the service at the moment of the write, not a rollback afterwards (run `task verify:deploy` after any deploy), and it cannot know a
+Site URL is the origin you meant unless `WEB_API_URL` is exported. Rolling the templates back is the same task with the previous files, or the dashboard.
 
 The fields are `mailer_subjects_confirmation`, `mailer_templates_confirmation_content`,
 `mailer_subjects_recovery` and `mailer_templates_recovery_content` of `PATCH`/`GET
@@ -189,10 +256,13 @@ because nothing in Prudent can send them, and the password-changed and e-mail-ch
 enabled until the sender is settled (#186), all in ADR-084. Locally, `task run:supabase` shows the recovery
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
 **What was and was not tried:** the templates were rendered with sample values in Chromium (light and dark, 375
-and 700 px) and the gate and the scripts' tests pass; **no mail client (Gmail, Outlook, Apple Mail) was tried, no
-real message was received, the real Management API was not called, the local stack was not restarted with the
-templates, and this environment still sends Supabase's default template.** Run the apply, send a real
-registration to an address you control, and record the date and the client here.
+and 700 px) before #188 changed their link, and **the new link was not re-rendered or opened anywhere**; the gate, the hosted check against a stub of the API and a stub of the landing page, and
+`AuthConfirmRouteTest` against Prudent's own server pass. **No mail client (Gmail, Outlook, Apple Mail) was tried, no
+real message was received, the real Management API was not called, nothing was deployed, the local stack was not restarted with the
+templates, the Continue hand-off into the app was not seen, and this environment still sends Supabase's default template.** (A `task run:supabase` inbox would now show the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.)
+After the three steps above, send a real registration and a real recovery to an address you control, and check that **no address in the mail, the
+browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue opens the app and the person is signed in; record the date, the client
+and the device here.
 
 **The mail relay (ADR-073).** The persistent environment has one now: its `SMTP_USERNAME` and `SMTP_PASSWORD`
 secrets were created on 2026-11-01 and every revision since carries the three mail values (the deploy of
@@ -206,8 +276,8 @@ owner's. Before relying on it: verify the sender domain with the relay (SPF and 
 real warning to an address you control (a throwaway user whose `last_login_at` you set far enough back
 in the database, then the job's trigger) and read it. **That has not been done**: the code and its
 failure paths are tested against a mock and a relay that always fails, and nothing has authenticated
-against a real relay. `task verify:deploy` checks the service holds the five variables and two secrets;
-it does not send a message. Supabase Auth's own mail can use the same relay once its SMTP settings point
+against a real relay. `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
+holds none of the nine as a variable; it does not send a message. Supabase Auth's own mail can use the same relay once its SMTP settings point
 at it (#186, ADR-079), so the choice of relay is made once for both and must also pass the criterion above
 (it does not rewrite transactional links).
 
@@ -469,7 +539,7 @@ the deploy cleanup's dry run, real run and rerun: three old revisions deleted, f
 verification flow; Cloudflare's DNS-only meaning; liens; Supabase's backup policy and default mail
 sender; `--version-destroy-ttl`.
 
-**Never done:** the move from nine secrets to `PRUDENT_SECRETS` on a real project (ADR-154 is proven by tests that stub `gcloud` and by SmallRye against
+**Never done:** the move from nine secrets to `PRUDENT_SECRETS` on a real project (sequence in section 3; ADR-154 is proven by tests that stub `gcloud` and by SmallRye against
 Prudent's own `application.properties`; whether Cloud Run mounts the file where Quarkus reads it, whether the job's `APP_DB_*` references arrive
 unexpanded, and what `verify:deploy` reads back from a real service are all unseen); a registry version deleted by the cleanup on this environment (none was due yet; section 4a); a notification fired on a device; the expiry and re-signing of a development build
 (`docs/native-iphone-build.md`); reading back, on a second device, a record written on the first; whether the hourly Scheduler call keeps the Free
@@ -486,8 +556,8 @@ an undelete; a deployer without Owner.
   (section 5) means a new build as well as a new bundle. Its signing lapses on a schedule that was not
   observed.
 - **The sign-up and recovery mail is not fit for anyone but the owner** (ADR-079): the sender and relay
-  (#186), the templates in three languages (#187: written and gated, **not yet applied** to this
-  environment), and the link that still names the Supabase project's host until #188 consumes jZenDev/jZen#154. The relay must not rewrite links, and it is the
+  (#186), the templates in three languages (#187, and since ADR-170 linking to `/auth/confirm`: written and gated, **not yet applied** to this
+  environment, and to be applied only after a redeploy that serves the route), and #188's acceptance on a real iPhone, which waits for both. The relay must not rewrite links, and it is the
   same relay the dormancy warning needs.
 - **The deployed service is behind `main` by what landed after 2026-11-22.** That deploy ran `7e9bb65`, with the
   privacy routes, the readiness probe, the dormancy mail, the mail relay and `SUPABASE_SECRET_KEY`. What it lacks

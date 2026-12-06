@@ -13,6 +13,107 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-171 — `task verify:secrets` proves the project holds one secret with one active version, and a test holds that no task reads an individual secret
+
+**Date:** 2026-12-06. **Status:** accepted. **Refines:** ADR-154. Issue jlogicsoftware/prudent#343.
+
+*Numbered 171 because ADR-170 (jlogicsoftware/prudent#188, merged first) took the number this entry was written under; renumbered the way ADR-155 was.*
+
+### Context
+
+An audit of ADR-154's implementation against every design point, trap and acceptance criterion of #343 found it complete except for two claims that
+nothing could fail: the first acceptance criterion ("`gcloud secrets list` returns exactly 1 secret with 1 enabled version") was a command to run by eye
+at the end of the runbook, and the fourth ("no task reads an individual secret") was held only for `deploy:cloudrun`'s body, so a new task or script that
+read `DB_PASSWORD` the old way, or a runbook line that created a secret per key, would have passed every suite while billing again. Two statements of
+`docs/persistent-environment.md` were also stale (the deploy account needing accessor on "four secrets"; `verify:deploy` checking "two secrets").
+
+### Decision
+
+- **`task verify:secrets`** (`scripts/verify_secrets.py`, the name from `scripts/secret_bundle.sh name`, the one owner of it) lists the project's secrets and
+  the bundle's versions and fails, naming each problem, unless the project holds exactly `PRUDENT_SECRETS` with exactly one **active** version, and that one
+  is enabled. A disabled version counts as active because it bills; a destroyed one is ignored. It reads names and states, never a value, and a failed read
+  or an answer that is not JSON is a failure, not an empty project.
+- **It is not part of `verify:deploy` or `deploy:persistent`.** Those run before the nine old secrets are deleted, and must be green on the way to the
+  deletion; the new task is the last step of the move (runbook step 2d, and `docs/persistent-environment.md` section 3) and stays useful after it: a secret
+  made by hand, or a rotation that left an older version enabled, fails the next run.
+- **`scripts/test_verify_secrets.py`** (in `test:deploy-origin`) runs the task against a stub `gcloud` for the passing project and for every failure above, with a
+  stub that fails the test if the audit asks for a value, and each case was broken once to see it fail. It also scans the Taskfile, `scripts/*.sh|py` that are
+  not tests and the workflows for `gcloud secrets create`, `versions access` and `versions add`, with a control that the pattern matches the old forms.
+- **`docs/persistent-environment.md` section 3 carries the persistent environment's move as one runnable sequence** (a to f) with the reads that prove it and
+  the one irreversible step marked; the stale statements are corrected.
+
+### Not changed, and deliberately
+
+- **The migration job's `APP_DB_*` stay references to `DB_*`, not empty values** (ADR-154); `SecretBundleConfigTest` was re-run and its eight cases pass.
+- **Rotation destroys the older versions when the new one is added, not after a green deploy** (the issue's trap 5 said after). `zen:secrets:set` is jZen's, it adds
+  before it destroys so a failure between the two leaves the old value serving, and a mounted `latest` is read when an instance starts, so a destroyed
+  version is never one a running instance still needs. A value one may want back is kept outside Secret Manager first (section 3 says so).
+
+### Consequence
+
+- Verified offline: `test_verify_secrets.py` (17 cases) with three mutations of `verify_secrets.py` each failing a test, and the other `test:deploy-origin` suites.
+- **Not verified, and waiting for a real project:** `verify:secrets` against a real Secret Manager (the shape of `secrets list` and `secrets versions list` JSON is
+  the one jZen's own script already reads), and every item ADR-154 lists as not proven. The persistent environment still holds nine separate secrets.
+
+---
+
+## ADR-170 — The sign-up and recovery mail links to Prudent's own `/auth/confirm`; the templates are written only after that route serves
+
+**Date:** 2026-12-06. **Status:** accepted; **not yet in effect on any environment** (nothing was deployed or applied, see Consequence).
+**Refines:** ADR-079, ADR-084. **Consumes:** jZenDev/jZen#154 (PR #155, jZen `103f7b9`). Issue jlogicsoftware/prudent#188.
+
+### Decision
+
+- **`JZEN_REF` does not move.** jZen `103f7b9` ("Add safe auth email confirmation flow") is an ancestor of the current pin `738c9ee` (`git merge-base
+  --is-ancestor 103f7b9 738c9ee`), and jZen's `main` (`68f6538`, checked 2026-12-06) holds it; `738c9ee..main` changes no server library and nothing in
+  `zen-identity`. The server already serves it: `server/src/main/resources/META-INF/openapi.yaml` and `admin/src/api/schema.generated.ts` carry
+  `/auth/confirm` and `POST /api/v1/auth/confirm`, and the client's `consumeAuthLink` already submits a `token_hash`. The row for
+  jZenDev/jZen#154 in `docs/jzen/README.md` already said "inside the current pin; not yet consumed", and that was the whole of the finding. A pin moved only to match the ticket's wording would be a
+  dependency bump with no reason, and would add the unrelated jZen changes after `738c9ee` (ADR-169's note on `syncKeychainUnreadable` is the first of them) to this change.
+- **The two templates link to Prudent's own origin.** `supabase/templates/confirmation.html` and `recovery.html` (each still one body holding `en`, `uk`
+  and `pl`, ADR-079) carry `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup|recovery&next={{ .RedirectTo | urlquery }}` in every
+  button and in the plain link beside it, jZen's reference form (`../jZen/docs/EMAIL_AUTH.md`). `.ConfirmationURL`, GoTrue's own link, is gone: it names the
+  Supabase project's host, which is what read as phishing.
+- **The gate pins it.** `task verify:mail-templates` allows `.SiteURL`, `.TokenHash`, `.RedirectTo | urlquery` and `.Email`; refuses `.ConfirmationURL` by name; requires
+  every `href` and the plain link to equal the exact link for that mail's type (a path, a type, a dropped `next` or an unescaped `next` each fails); fails on
+  `supabase.co` anywhere in a body or subject; and fails when `supabase/config.toml`'s local `additional_redirect_urls` lacks `prudent://auth-callback`.
+- **The Site URL is the service origin, and the native return address stays listed.** The hosted project's Site URL is what `{{ .SiteURL }}` renders. `task verify:mail-templates:hosted` and
+  `task deploy:mail-templates` now read `site_url` and `uri_allow_list` from the project and fail when the Site URL is absent, is not a bare `https` origin (no path, no
+  trailing slash), names `supabase.co`, differs from `WEB_API_URL` when that is set, or when the Redirect URLs lack `prudent://auth-callback`.
+- **The order is enforced where it can be.** `scripts/check_auth_confirm.py` sends `GET /auth/confirm?token_hash=probe&type=signup&next=prudent://auth-callback` and
+  requires 200, `Referrer-Policy: no-referrer` and jZen's landing page whose Continue link is exactly `prudent://auth-callback?token_hash=probe&type=signup`. The landing GET
+  spends nothing and mails no one. `deploy:mail-templates` runs it against the project's own Site URL **before** the PATCH and sends no write while it fails (a 404 is named as a dead link, a web shell that answers
+  200 to everything is not accepted, a service whose `AUTH_REDIRECT_URIS` lacks the native address fails by name); `verify:mail-templates:hosted` runs it too; and `verify:deploy` runs it
+  against the service after every deploy.
+- **A server test holds the route.** `server/src/test/java/prudent/auth/AuthConfirmRouteTest.java` boots Prudent's assembled server and checks the landing page for both mail types,
+  its headers, the refusal of an address outside the allowlist (not echoed) and that a link without a hash is a 400, not a 404.
+
+### What this supersedes, and why
+
+- **"Until #188 the link is GoTrue's own `{{ .ConfirmationURL }}` and the gate pins that; #188 changes the set when it points the link at Prudent's own origin"** (ADR-084, Decision, and the
+  gate's docstring) → **done.** *Why:* the framework half landed, and the pin already holds it.
+- **"Until #188, the mail's link still names the Supabase project's host"** (ADR-079, Consequence; `docs/persistent-environment.md` section 3) → **true of the environment until it is
+  redeployed and the templates applied, and no longer true of the repository.** *Why:* the repository's templates cannot name that host; the environment still sends Supabase's default
+  template, so nothing the owner receives has changed yet.
+- **"Run the offline gate first. Until #188 … there is no ordering against a verification route to respect"** (the `deploy:mail-templates` summary) → **replaced by the refusal above.** *Why:* the
+  ticket's acceptance criterion, and the dead-link failure `bugeater-quarkus` met (its #496).
+
+### Why the check reads the project's Site URL, and what it cannot do
+
+A mail's link is built from the project's Site URL, so that origin is the one that must serve the route; probing the operator's idea of the origin would prove nothing about the mail. The check is a GET at
+the moment of the write. It does not see a rollback of the service afterwards (a later `verify:deploy` does), and it cannot tell that the Site URL is the origin the owner meant unless `WEB_API_URL` says so.
+`ALLOW_INSECURE_SITE_URL=1` lets the tests' local stubs serve over `http`; it is the only way past the `https` rule and is set by no task.
+
+### Consequence
+
+- **Verified offline:** `task verify:mail-templates` (30 gate tests, 9 probe tests, 23 hosted-check tests against stubs of the Management API and of the landing page, plus the gate on the real
+  templates); `task test:deploy-origin` with the new `verify:deploy` check; `AuthConfirmRouteTest` (5 tests, Prudent's server on a throwaway Postgres).
+- **Not done, and owner-gated:** redeploying the persistent environment's service (last deployed at `7e9bb65` on 2026-11-22; whether that build serves the route was not looked at, `verify:deploy` will say), setting the project's Site URL and
+  Redirect URLs, `task deploy:mail-templates`, and the acceptance run on a real iPhone (register, open the mail, no address naming `supabase.co`, Prudent's own page, Continue opens the app,
+  signed in; the same for recovery). **No mail client was tried, no real message was received, the real Management API was not called, and the Continue hand-off from a browser into the app was not
+  seen.** #188 also waits for #186 (the sender). `docs/persistent-environment.md` section 3 and `docs/native-iphone-build.md` say the same.
+- `ADR-170` was numbered the next free one after ADR-169; another branch may take it first.
+
 ## ADR-169 — `client/` joins `task test:client:mobile`: its date helper picks the iOS wheel by `zenIsIOS`
 
 **Date:** 2026-12-06. **Status:** accepted. **Refines:** ADR-156. Issue jlogicsoftware/prudent#354.

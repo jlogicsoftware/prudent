@@ -27,6 +27,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+LANDING = (b'<!doctype html><html><body><main><h1>Continue</h1>'
+           b'<a class="continue" href="prudent://auth-callback?token_hash=probe&amp;type=signup">Continue</a>'
+           b'</main></body></html>')
 HEALTH = b'{"status":"ok","service":"prudent-server","timestampMs":"1"}'
 
 # What `gcloud` is made to say. Each is read from the environment of the task under test. There is
@@ -117,8 +120,10 @@ def service_env(site_url, secret=(), absent=(), plain=(), bound=()):
 class Prudent(BaseHTTPRequestHandler):
     """The endpoints verify:deploy asserts, answering as a healthy Prudent."""
 
-    def _answer(self, status, body=b""):
+    def _answer(self, status, body=b"", headers=None):
         self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -132,6 +137,10 @@ class Prudent(BaseHTTPRequestHandler):
             "/main.dart.wasm": (200, b"\0asm"),
             "/admin/": (200, b"<html></html>"),
         }
+        if self.path.startswith("/auth/confirm"):
+            # jZen's landing page for the probe of scripts/check_auth_confirm.py (ADR-170).
+            self._answer(200, LANDING, {"Referrer-Policy": "no-referrer"})
+            return
         status, body = routes.get(self.path, (404, b""))
         self._answer(status, body)
 
@@ -142,6 +151,16 @@ class Prudent(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+class NoConfirmRoute(Prudent):
+    """A Prudent whose build lacks /auth/confirm: the mail's link would be a 404."""
+
+    def do_GET(self):  # noqa: N802
+        if self.path.startswith("/auth/confirm"):
+            self._answer(404)
+        else:
+            super().do_GET()
 
 
 class NotReady(Prudent):
@@ -227,6 +246,18 @@ class VerifyDeployOrigin(TaskCase):
             rc, out = self.run_task("verify:deploy", WEB_API_URL=s.origin)
         self.assertNotEqual(rc, 0, out)
         self.assertIn("FAIL  ready (database) (expected 200, got 503)", out)
+
+    def test_a_service_without_the_confirm_route_fails_by_name(self):
+        with Server(NoConfirmRoute) as s:
+            rc, out = self.run_task("verify:deploy", WEB_API_URL=s.origin)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("/auth/confirm answered 404", out)
+
+    def test_a_service_with_the_confirm_route_says_so(self):
+        with Server(Prudent) as s:
+            rc, out = self.run_task("verify:deploy", WEB_API_URL=s.origin)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("/auth/confirm serves the mail's landing page", out)
 
     def test_with_nothing_to_go_on_it_stops(self):
         rc, out = self.run_task("verify:deploy")

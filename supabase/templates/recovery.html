@@ -32,7 +32,7 @@
             Use the button to choose a new one. The link works once and expires soon.
         </p>
         <p style="margin:24px 0;">
-            <a class="button" href="{{ .ConfirmationURL }}" style="display:inline-block;padding:12px 28px;background:#2e7d32;color:#ffffff;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;">Reset password</a>
+            <a class="button" href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=recovery&amp;next={{ .RedirectTo | urlquery }}" style="display:inline-block;padding:12px 28px;background:#2e7d32;color:#ffffff;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;">Reset password</a>
         </p>
         <p class="muted" style="font-size:13px;line-height:1.6;color:#666666;margin:0;">
             If you did not ask for this, ignore this email: your password will not change.
@@ -49,7 +49,7 @@
             Натисніть кнопку, щоб обрати новий. Посилання діє один раз і невдовзі втрачає чинність.
         </p>
         <p style="margin:24px 0;">
-            <a class="button" href="{{ .ConfirmationURL }}" style="display:inline-block;padding:12px 28px;background:#2e7d32;color:#ffffff;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;">Скинути пароль</a>
+            <a class="button" href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=recovery&amp;next={{ .RedirectTo | urlquery }}" style="display:inline-block;padding:12px 28px;background:#2e7d32;color:#ffffff;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;">Скинути пароль</a>
         </p>
         <p class="muted" style="font-size:13px;line-height:1.6;color:#666666;margin:0;">
             Якщо ви цього не просили, проігноруйте лист: пароль не зміниться.
@@ -66,7 +66,7 @@
             Użyj przycisku, aby ustawić nowe. Link działa jednorazowo i wkrótce wygasa.
         </p>
         <p style="margin:24px 0;">
-            <a class="button" href="{{ .ConfirmationURL }}" style="display:inline-block;padding:12px 28px;background:#2e7d32;color:#ffffff;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;">Zresetuj hasło</a>
+            <a class="button" href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=recovery&amp;next={{ .RedirectTo | urlquery }}" style="display:inline-block;padding:12px 28px;background:#2e7d32;color:#ffffff;border-radius:8px;font-weight:600;font-size:15px;text-decoration:none;">Zresetuj hasło</a>
         </p>
         <p class="muted" style="font-size:13px;line-height:1.6;color:#666666;margin:0;">
             Jeśli nie chcesz zmieniać hasła, zignoruj tę wiadomość: hasło się nie zmieni.
@@ -79,7 +79,7 @@
         Button not working? Copy this link into your browser<br>
         Кнопка не працює? Скопіюйте це посилання у браузер<br>
         Przycisk nie działa? Skopiuj ten link do przeglądarki<br>
-        <a class="muted" href="{{ .ConfirmationURL }}" style="color:#666666;word-break:break-all;">{{ .ConfirmationURL }}</a>
+        <a class="muted" href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=recovery&amp;next={{ .RedirectTo | urlquery }}" style="color:#666666;word-break:break-all;">{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=recovery&amp;next={{ .RedirectTo | urlquery }}</a>
     </p>
 </div>
 </body>
