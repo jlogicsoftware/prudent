@@ -72,12 +72,16 @@ void main() {
       final file = utf8.encode(const JsonEncoder.withIndent('  ').convert(json));
       final export = MoveIn.read(file);
       expect(export.recordImportKeys, hasLength(5), reason: 'the committed statement\'s keys');
+      // The reminder read before the move travels in the export (ADR-167, jlogicsoftware/prudent#357),
+      // so the moved store holds the same read mark and `reminder.list` below says "read" on both.
+      expect(export.occurrenceReads, hasLength(1), reason: 'the one reminder read on the server');
       final moved = await local.moveIn(export);
       final summary = switch (moved) {
         MovedIn(:final summary) => summary,
         MoveInRefused(:final refusal) => fail('the server\'s export was refused: $refusal'),
       };
       expect(summary.importKeys, 5);
+      expect(summary.readReminders, 1);
       expect(summary.droppedImportSessions, greaterThanOrEqualTo(1));
       // The moved ledger raises no integrity issue (review S4 on #273): the corrections' intents are
       // rebuilt in date order, with records created after them dated between and after them, and no

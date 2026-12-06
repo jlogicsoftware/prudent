@@ -24,8 +24,9 @@ own — ADR-001 is the first instance.
 - **`client` is in `MOBILE_DART_ROOTS`** of `task test:client:mobile` (`packages/prudent_ui client local/prudent_local_client`), so CI compiles the
   server-connected app's suite for `ios` and `android` too. The Taskfile summary's paragraph explaining its absence is gone.
 - **The date helper of `client/test/record_forms_test.dart` branches on `zenIsIOS`**, not on `zenIsApplePlatform`: `ZenDateField` opens the Cupertino
-  wheel only on iOS, while macOS and Android open the Material calendar. On iOS the helper taps Done on the wheel's starting value (today) without scrolling
-  it; elsewhere it taps day 1 and OK as before. The 12 failing `NewRecord` and `NewTransfer` tests now pass with the macOS, iOS and Android defines; none is skipped.
+  wheel only on iOS, while macOS and Android open the Material calendar. On iOS the helper drags the wheel's day column back one row and expects
+  yesterday, so the wheel's own selection is what is asserted (on the first of a month the row above is after the form's last date, so it stays on
+  today); elsewhere it taps day 1 and OK as before. The 12 failing `NewRecord` and `NewTransfer` tests now pass with the macOS, iOS and Android defines; none is skipped.
 
 ### What this supersedes, and why
 
@@ -42,6 +43,50 @@ of the pin makes `local/prudent_local_client`'s mobile runs fail to compile; tha
 ### Consequence
 
 CI now runs `client/`'s iOS and Android branches. Verified by the worker and the independent review on the branch; this documentation pass ran no suite.
+
+---
+
+## ADR-167 — The server's privacy export carries each reminder-read mark beside its occurrence, and the move-in proof reads one on the server
+
+**Date:** 2026-12-06. **Status:** accepted. **Builds on:** ADR-055, ADR-071, ADR-123, ADR-164. Issue jlogicsoftware/prudent#357.
+
+### Context
+
+The server stores whether a person has read a reminder as `prudent_plan_occurrence.reminder_read_at` (ADR-055). `GET /api/v1/privacy/export`
+(ADR-071) lists every occurrence as a `PlanOccurrence`, which has no field for it, so the export left out a fact the server holds about the
+person, although ADR-071 promises every row a user owns and `docs/privacy-policy.md` says the copy holds "whether you have read a reminder". ADR-164
+added `DataExport.occurrence_reads` (`ExportOccurrenceRead`) for Prudent Local's data copy and left the server's list empty, so a person who moved
+from the server to Prudent Local (ADR-123) saw every reminder they had read as unread again. (Issue #357's text calls the occurrence-state work ADR-157; it is
+ADR-164, as the proto comment already says.)
+
+### Decision
+
+- **The exporter writes the list.** `PrudentDataExporter` adds one `ExportOccurrenceRead` for every exported occurrence whose `reminder_read_at` is set:
+  `occurrence_id` is the exported `PlanOccurrence.id` and `reminder_read_at_ms` the time in Unix epoch milliseconds. An occurrence nobody has read
+  gets no entry, so a person who has read nothing has an empty list, as before. The list follows the occurrences' own order and holds only the caller's
+  rows (it is built in the loop over the caller's plans).
+- **Milliseconds, truncated.** The column has microsecond precision and the wire carries milliseconds (`PlanOccurrence`, `ExportProfile` and every other
+  time in the export do the same), so the stored time is cut to the millisecond (`Instant.toEpochMilli`, which floors for the post-1970 times a
+  server clock produces). That is harmless for a read mark: it is only ever tested for presence and shown as "read", never ordered against another time
+  or compared with a deadline, and the only thing a re-read time feeds is an `earliest` merge in Prudent Local, which a millisecond cannot change in
+  any way a person could see. The value is always greater than zero, as the proto says.
+- **Contract text.** The comments on `DataExport.occurrence_reads` in `privacy.proto` (and so in the generated `privacy.pb.dart`), in `openapi.yaml`
+  and in `schema.generated.ts` no longer say the server leaves the list empty. No field, type or number changed, so `format_version` stays 1 and
+  nothing on the wire differs for a reader of ADR-164's shape. `MoveIn`'s behaviour needed no change, it reads the list ADR-164 gave it; two of its comments, which said the server's export has no read marks, now say both exports write them.
+- **The privacy policy needs no line.** `docs/privacy-policy.md` already lists "whether you have read a reminder" among what the server keeps and says
+  "Copy my data" puts everything above in the file; this change makes that sentence true rather than adding to it.
+- **Proof.** `PrivacyExportTest` reads a mark back in both JSON and Protobuf (a microsecond time comes back as its millisecond, an unread occurrence
+  and another user's mark do not appear). The parity move-in scenario (`parity/move_in/move_in.json`) now reads one reminder on the server
+  (`reminder.read` on the weekly plan's occurrence a week overdue) before the move; `move_in_test.dart` expects the export to carry exactly that one
+  mark and the move to report one read reminder, and the existing `reminder.list` step after the move compares the read flag on both sides.
+
+### Consequence
+
+A server export moved into Prudent Local keeps its read reminders. `PrivacyCoverageTest` is unchanged and still derives its coverage from the schema.
+Verified, with the commands as the repository names them: `task generate` (regenerated `privacy.pb.dart` and `schema.generated.ts`, no other
+file changed); `task test:server`, 1354 tests, 0 failures, including `PrivacyExportTest` (10) and `PrivacyCoverageTest` (5); `task test:e2e`, whose
+parity suite (`tools/prudent_parity_server`, 37 tests, `move_in_test.dart` among them) passed with the new `reminder.read` step against the live
+server. **Not verified:** a move-in on a device or from a real deployed export.
 
 ---
 

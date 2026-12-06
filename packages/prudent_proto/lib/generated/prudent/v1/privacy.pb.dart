@@ -349,9 +349,10 @@ class DataExport extends $pb.GeneratedMessage {
   $pb.PbList<ExportImportKey> get recordImportKeys => $_getList(15);
 
   /// The reminder-read mark of every occurrence that has one, so a reminder read before the data moved
-  /// elsewhere is still read afterwards (ADR-164, jlogicsoftware/prudent#288). Prudent Local writes it;
-  /// the server-connected app's export leaves it empty. Added in format_version 1: adding a field does
-  /// not bump it.
+  /// elsewhere is still read afterwards (ADR-164, jlogicsoftware/prudent#288). Both Prudent Local's data
+  /// copy and the server's export write it (the server's since ADR-167, jlogicsoftware/prudent#357;
+  /// there the time is the stored microsecond cut to a millisecond). Added in format_version 1: adding
+  /// a field does not bump it.
   @$pb.TagNumber(17)
   $pb.PbList<ExportOccurrenceRead> get occurrenceReads => $_getList(16);
 }
