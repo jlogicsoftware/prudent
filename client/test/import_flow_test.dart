@@ -413,7 +413,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Import 4 rows'), findsOneWidget);
       // The cost of a change is said before it is made.
-      expect(find.textContaining('Your "Import anyway" choices are reset'), findsOneWidget);
+      expect(find.textContaining('Your “Import anyway” choices are reset'), findsOneWidget);
 
       _choose(tester, 'Destination account', 'other');
       await tester.pumpAndSettle();
@@ -627,7 +627,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('SECRET'), findsNothing);
-      expect(find.textContaining('holds the statement\'s currency'), findsOneWidget);
+      expect(find.textContaining('holds the statement’s currency'), findsOneWidget);
     });
 
     testWidgets('too many open imports points at the unfinished ones', (tester) async {
@@ -1120,7 +1120,7 @@ void main() {
       ('an empty upload', 400, 'invalid', 'The statement was rejected (statement.empty_upload).', 'The file is empty'),
       ('a destination that is not found', 400, 'invalid', 'The statement was rejected (account.not_found).', 'could not be found'),
       ('a moved amount column', 400, 'invalid', 'The statement was rejected (layout.amount_column).', 'amount column of this file'),
-      ('an account that is not usable', 400, 'invalid', 'The destination account is inactive.', 'holds the statement\'s currency'),
+      ('an account that is not usable', 400, 'invalid', 'The destination account is inactive.', 'holds the statement’s currency'),
       ('an unavailable service', 503, 'unavailable', 'The database is away TEST SECRET', 'not available right now'),
       ('an unexpected failure', 500, 'internal_error', 'java.lang.IllegalStateException TEST SECRET', 'Something went wrong'),
     ];
@@ -1200,7 +1200,7 @@ void main() {
       (
         'a row the ledger refused',
         'The statement was rejected at row 2 (commit.row_refused).',
-        'The ledger refused the row listed',
+        'Prudent could not record the row listed',
         ['Rows involved: 2.'],
       ),
     ];

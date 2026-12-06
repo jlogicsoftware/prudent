@@ -116,7 +116,7 @@ void main() {
     await pumpTile(tester);
     await openFinalStep(tester);
 
-    const action = 'Delete account and transactions';
+    const action = 'Delete account and records';
     // The button and the form's title share the wording; the button is the ZenButton.
     expect(tester.widget<ZenButton>(_button(action)).onPressed, isNull);
 
@@ -136,7 +136,7 @@ void main() {
 
     await tester.enterText(textInput('Type DELETE to confirm'), 'DELETE');
     await tester.pump();
-    await tester.tap(_button('Delete account and transactions'));
+    await tester.tap(_button('Delete account and records'));
     await tester.pumpAndSettle();
 
     expect(deletes(), hasLength(1));

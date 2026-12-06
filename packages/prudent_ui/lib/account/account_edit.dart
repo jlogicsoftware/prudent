@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
+import '../form_error_text.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import 'account_save_error.dart';
 
@@ -141,16 +142,7 @@ class _AccountEditState extends State<AccountEdit> {
             enabled: !_saving,
           ),
           if (_error != null)
-            Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            ),
+            FormErrorText(_error!),
           const SizedBox(height: 16),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -288,7 +288,7 @@ void main() {
 
     await tester.tap(button('Save to a file'));
     await tester.pumpAndSettle();
-    expect(find.textContaining("handed to your browser's downloads"), findsOneWidget);
+    expect(find.textContaining("handed to your browser’s downloads"), findsOneWidget);
     expect(find.textContaining('Your data was saved'), findsNothing);
   });
 

@@ -4,12 +4,14 @@ import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
+import '../empty_state_view.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../providers.dart';
 import '../popup.dart';
 import 'category_grid_items.dart';
 import 'category_records.dart';
+import 'add_category_form.dart';
 import 'new_category.dart';
 
 class CategoriesScreen extends ConsumerWidget {
@@ -29,26 +31,7 @@ class CategoriesScreen extends ConsumerWidget {
           Popup(
             icon: Icons.add,
             label: t.addCategoryTooltip,
-            popupBody: NewCategory(
-              onSave:
-                  ({
-                    required title,
-                    required iconKey,
-                    required description,
-                    required colorArgb,
-                    required kind,
-                  }) => ref
-                      .read(categoriesProvider.notifier)
-                      .addCategory(
-                        CreateCategoryRequest(
-                          title: title,
-                          iconKey: iconKey,
-                          description: description,
-                          colorArgb: colorArgb,
-                          kind: kind,
-                        ),
-                      ),
-            ),
+            popupBody: addCategoryForm(ref),
           ),
         ],
         body: categoriesAsync.when(
@@ -62,7 +45,15 @@ class CategoriesScreen extends ConsumerWidget {
               ),
           data: (categories) {
             if (categories.isEmpty) {
-              return Center(child: Text(t.categoriesEmpty));
+              return EmptyStateView(
+                message: t.categoriesEmpty,
+                actionLabel: t.addCategoryTooltip,
+                onAction:
+                    () => showAdaptivePresentation<void>(
+                      context,
+                      builder: (_) => addCategoryForm(ref),
+                    ),
+              );
             }
             // The density follows the width this grid is given, not the platform: a wide browser
             // window is still `web` and a desktop window can be dragged narrow, and only the

@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
+import '../heading.dart';
+import '../empty_state_view.dart';
+import 'add_account_form.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../providers.dart';
@@ -27,7 +30,12 @@ class AccountList extends ConsumerWidget {
           ),
       data: (accounts) {
         if (accounts.isEmpty) {
-          return Center(child: Text(t.accountsEmpty));
+          return EmptyStateView(
+            message: t.accountsEmpty,
+            actionLabel: t.addAccountTooltip,
+            onAction:
+                () => showAdaptivePresentation<void>(context, builder: (_) => addAccountForm(ref)),
+          );
         }
 
         final cardsAccounts =
@@ -52,7 +60,7 @@ class AccountList extends ConsumerWidget {
             if (cardsAccounts.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.all(16.0),
-                child: Text(
+                child: Heading(
                   t.accountsBanksAndCards,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
@@ -63,7 +71,7 @@ class AccountList extends ConsumerWidget {
             if (otherAccounts.isNotEmpty) ...[
               Padding(
                 padding: const EdgeInsets.all(16.0),
-                child: Text(
+                child: Heading(
                   t.accountsOther,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),

@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
+import '../form_error_text.dart';
+import '../form_save_error.dart';
 import '../l10n/generated/prudent_localizations.dart';
+import 'category_choice_names.dart';
 import 'category_color_swatch.dart';
 import 'category_icon_choice.dart';
 import 'category_icons.dart';
@@ -14,7 +19,7 @@ class NewCategory extends StatefulWidget {
   const NewCategory({super.key, required this.onSave, this.initialCategory});
 
   final Category? initialCategory;
-  final void Function({
+  final FutureOr<void> Function({
     required String title,
     required String iconKey,
     required String description,
@@ -33,6 +38,8 @@ class _NewCategoryState extends State<NewCategory> {
   late String _selectedIconKey;
   late int _selectedColorArgb;
   late bool _isExpense;
+  bool _saving = false;
+  String? _failure;
 
   @override
   void initState() {
@@ -52,7 +59,7 @@ class _NewCategoryState extends State<NewCategory> {
     }
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (_titleController.text.trim().isEmpty) {
       final t = PrudentLocalizations.of(context);
       showDialog(
@@ -69,14 +76,28 @@ class _NewCategoryState extends State<NewCategory> {
       return;
     }
 
-    widget.onSave(
-      title: _titleController.text.trim(),
-      iconKey: _selectedIconKey,
-      description: _descriptionController.text.trim(),
-      colorArgb: _selectedColorArgb,
-      kind: _isExpense ? CategoryKind.CATEGORY_KIND_EXPENSE : CategoryKind.CATEGORY_KIND_INCOME,
-    );
-    Navigator.pop(context);
+    setState(() {
+      _saving = true;
+      _failure = null;
+    });
+    try {
+      await widget.onSave(
+        title: _titleController.text.trim(),
+        iconKey: _selectedIconKey,
+        description: _descriptionController.text.trim(),
+        colorArgb: _selectedColorArgb,
+        kind: _isExpense ? CategoryKind.CATEGORY_KIND_EXPENSE : CategoryKind.CATEGORY_KIND_INCOME,
+      );
+    } catch (error) {
+      // The sheet stays open with what was typed, and says the category was not saved.
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _failure = categorySaveErrorText(PrudentLocalizations.of(context), error);
+      });
+      return;
+    }
+    if (mounted) Navigator.pop(context);
   }
 
   @override
@@ -130,6 +151,7 @@ class _NewCategoryState extends State<NewCategory> {
                 for (final c in prudentCategoryColors)
                   CategoryColorSwatch(
                     color: c,
+                    label: categoryColorName(t, c),
                     selected: c.toARGB32() == _selectedColorArgb,
                     onTap: () => setState(() => _selectedColorArgb = c.toARGB32()),
                   ),
@@ -153,6 +175,7 @@ class _NewCategoryState extends State<NewCategory> {
                   for (final entry in prudentCategoryIcons.entries)
                     CategoryIconChoice(
                       icon: entry.value,
+                      label: categoryIconName(t, entry.key),
                       color: selectedColor,
                       selected: _selectedIconKey == entry.key,
                       onTap: () => setState(() => _selectedIconKey = entry.key),
@@ -160,6 +183,7 @@ class _NewCategoryState extends State<NewCategory> {
                 ],
               ),
             ),
+            if (_failure != null) FormErrorText(_failure!),
             Row(
               children: [
                 ZenButton(
@@ -168,7 +192,7 @@ class _NewCategoryState extends State<NewCategory> {
                   onPressed: () => Navigator.pop(context),
                 ),
                 const Spacer(),
-                ZenButton(label: t.categorySave, onPressed: _submit),
+                ZenButton(label: t.categorySave, isLoading: _saving, onPressed: _submit),
               ],
             ),
           ],

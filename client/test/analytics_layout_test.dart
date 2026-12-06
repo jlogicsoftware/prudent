@@ -12,9 +12,21 @@ import 'package:prudent_ui/analytics/legend_row.dart';
 import 'package:prudent_proto/generated/prudent/v1/analytics.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
+import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
+import 'package:prudent_proto/generated/prudent/v1/settings.pb.dart';
 import 'package:prudent_ui/providers.dart';
 import 'package:prudent_ui/settled_figures.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
+
+class _NoSettings extends SettingsNotifier {
+  @override
+  Future<Settings> build() async => Settings();
+}
+
+class _NoAccounts extends AccountsNotifier {
+  @override
+  Future<List<Account>> build() async => const [];
+}
 
 class _Categories extends CategoriesNotifier {
   @override
@@ -39,6 +51,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          // The currencies are given outright, but the screen waits for the accounts to be known.
+          accountsProvider.overrideWith(_NoAccounts.new),
+          settingsProvider.overrideWith(_NoSettings.new),
           analyticsCurrenciesProvider.overrideWithValue(const ['PLN']),
           categoriesProvider.overrideWith(_Categories.new),
           spendByPeriodProvider.overrideWith(

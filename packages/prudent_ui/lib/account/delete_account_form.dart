@@ -6,6 +6,8 @@ import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
+import '../form_error_text.dart';
+import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../providers.dart';
 import 'account_delete_error.dart';
@@ -79,7 +81,7 @@ class _DeleteAccountFormState extends ConsumerState<DeleteAccountForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(t.accountDeleteFinalTitle, style: theme.textTheme.titleLarge),
+          Heading(t.accountDeleteFinalTitle, style: theme.textTheme.titleLarge),
           const SizedBox(height: 8),
           Text(
             t.accountDeleteFinalBody(widget.account.name),
@@ -102,11 +104,7 @@ class _DeleteAccountFormState extends ConsumerState<DeleteAccountForm> {
             onChanged: (_) => setState(() {}),
           ),
           if (_failure != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              accountDeleteErrorText(t, _failure!),
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
+            FormErrorText(accountDeleteErrorText(t, _failure!)),
           ],
           const SizedBox(height: 24),
           // A Wrap, not a Row: the delete label is long, longer still in Ukrainian and Polish, and on a

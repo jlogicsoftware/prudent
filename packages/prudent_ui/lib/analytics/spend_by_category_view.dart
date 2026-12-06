@@ -51,9 +51,13 @@ class _SpendByCategoryViewState extends ConsumerState<SpendByCategoryView> {
                 label: t.budgetPreviousMonth,
                 onPressed: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
               ),
-              Text(
-                DateFormat.yMMMM(Localizations.localeOf(context).toLanguageTag()).format(_month),
-                style: Theme.of(context).textTheme.titleMedium,
+              // A live region, so moving to another month is announced by a screen reader.
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  DateFormat.yMMMM(Localizations.localeOf(context).toLanguageTag()).format(_month),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
               ZenIconButton(
                 icon: Icons.chevron_right,

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
+import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../providers.dart';
@@ -31,7 +32,7 @@ class PlannedCashFlowSection extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(t.plannedCashFlowTitle, style: theme.textTheme.headlineSmall),
+          Heading(t.plannedCashFlowTitle, style: theme.textTheme.headlineSmall),
           // Where a planned transaction is added, edited or deleted (jlogicsoftware/prudent#326).
           ZenButton(
             label: t.plansTitle,

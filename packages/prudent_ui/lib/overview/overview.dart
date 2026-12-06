@@ -5,6 +5,8 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 import '../account/account_balances_subtitle.dart';
 import '../account/account_screen.dart';
 import '../account/unsettled_balance_note.dart';
+import '../empty_state_view.dart';
+import '../account/add_account_form.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../money.dart';
@@ -82,7 +84,15 @@ class OverviewScreen extends ConsumerWidget {
                   );
 
                   if (overviewAccounts.isEmpty && totals.isEmpty) {
-                    return Center(child: Text(t.overviewEmpty));
+                    return EmptyStateView(
+                      message: t.overviewEmpty,
+                      actionLabel: t.addAccountTooltip,
+                      onAction:
+                          () => showAdaptivePresentation<void>(
+                            context,
+                            builder: (_) => addAccountForm(ref),
+                          ),
+                    );
                   }
 
                   return ListView(

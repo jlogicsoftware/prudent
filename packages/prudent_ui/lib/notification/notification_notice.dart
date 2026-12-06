@@ -10,20 +10,25 @@ import 'reminder_notification_outcome.dart';
 ///
 /// The in-app reminder centre is the path that never depends on either, so the notice says where
 /// the reminders are rather than asking for anything — no button, no prompt. It shows nothing
-/// while the pass is still running, when it failed (the failure is the provider's own error state,
-/// not a reason to talk about permissions), or when notifications are working.
+/// while the pass is still running or when notifications are working. When the pass itself failed
+/// it says so, and does not talk about permissions: the reminders are still listed here.
 class NotificationNotice extends ConsumerWidget {
   const NotificationNotice({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final outcome = ref.watch(reminderNotificationSyncProvider).value?.outcome;
+    final sync = ref.watch(reminderNotificationSyncProvider);
     final t = PrudentLocalizations.of(context);
-    final message = switch (outcome) {
-      ReminderNotificationOutcome.unsupported => t.remindersNoticeUnsupported,
-      ReminderNotificationOutcome.denied => t.remindersNoticeDenied,
-      _ => null,
-    };
+    // The error state of a pass that has already answered once is kept beside its old value while
+    // it runs again; only a failure with no answer to show is a failure to report.
+    final message =
+        sync.hasError && !sync.isLoading
+            ? t.remindersNoticeFailed
+            : switch (sync.value?.outcome) {
+              ReminderNotificationOutcome.unsupported => t.remindersNoticeUnsupported,
+              ReminderNotificationOutcome.denied => t.remindersNoticeDenied,
+              _ => null,
+            };
     if (message == null) return const SizedBox.shrink();
 
     final scheme = Theme.of(context).colorScheme;

@@ -55,6 +55,7 @@
   "dataEraseHint": "Deletes Prudent Local's data on this device only. Your other devices keep theirs, and so do the sync folder and iCloud; this device gets it back from them when it syncs.",
   "dataEraseButton": "Erase this device's copy",
   "dataEraseConfirm": "Erase this device's copy? Your other devices keep theirs.",
+  "dataEraseConfirmNoSync": "Erase this device’s copy? No other device or folder holds your data, so it is gone for good. Save a data copy first if you want to keep it.",
   "dataErased": "This device's copy is erased.",
   "dataEraseFailed": "This device's copy could not be erased.",
   "dataEverywhereTitle": "Erase everywhere",

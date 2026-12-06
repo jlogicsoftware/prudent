@@ -1,13 +1,18 @@
+import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:material_ui/material_ui.dart';
 
 /// One bar: a pre-formatted label (the caller renders month names from its own locale — the
 /// server sends only "yyyy-MM", proto/prudent/v1/analytics.proto) and a value.
 @immutable
 class ChartBar {
-  const ChartBar({required this.label, required this.value});
+  const ChartBar({required this.label, required this.value, this.semanticLabel});
 
   final String label;
   final double value;
+
+  /// What a screen reader says for this bar: the month in full and the amount. Falls back to
+  /// [label], which on its own would leave the amount unspoken.
+  final String? semanticLabel;
 }
 
 /// A trailing-window bar chart — spend by month — over [bars]. No charting dependency, matching
@@ -68,6 +73,29 @@ class BarChartPainter extends CustomPainter {
       label.paint(canvas, Offset(left + (barWidth - label.width) / 2, size.height - _labelHeight + 6));
     }
   }
+
+  /// One node per bar, laid over the whole column the bar stands in, so a screen reader can walk
+  /// the months and hear each month's amount. The painted labels are not text widgets and are
+  /// invisible to it.
+  @override
+  SemanticsBuilderCallback get semanticsBuilder => (Size size) {
+    if (bars.isEmpty) return const [];
+    final barWidth = (size.width - _barGap * (bars.length - 1)) / bars.length;
+    return [
+      for (var i = 0; i < bars.length; i++)
+        CustomPainterSemantics(
+          key: ValueKey(i),
+          rect: Rect.fromLTWH(i * (barWidth + _barGap), 0, barWidth, size.height),
+          properties: SemanticsProperties(
+            label: bars[i].semanticLabel ?? bars[i].label,
+            textDirection: TextDirection.ltr,
+          ),
+        ),
+    ];
+  };
+
+  @override
+  bool shouldRebuildSemantics(covariant BarChartPainter oldDelegate) => oldDelegate.bars != bars;
 
   @override
   bool shouldRepaint(covariant BarChartPainter oldDelegate) =>

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
+import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 
 /// A session that can no longer be reviewed: expired after its 24 hours, discarded, or gone. Says so
@@ -35,7 +36,7 @@ class ImportEndedView extends StatelessWidget {
             children: [
               Icon(Icons.hourglass_disabled, size: 40, color: theme.colorScheme.onSurfaceVariant),
               const SizedBox(height: 12),
-              Text(title, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+              Heading(title, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
               const SizedBox(height: 4),
               Text(
                 body,

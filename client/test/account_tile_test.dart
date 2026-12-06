@@ -56,7 +56,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          'Delete "Bank"? This also permanently deletes every transaction in this account.',
+          'Delete “Bank”? This also permanently deletes every record in this account.',
         ),
         findsOneWidget,
       );

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -7,6 +9,8 @@ import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
 import '../category/selectable_categories.dart';
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart';
+import '../form_error_text.dart';
+import '../form_save_error.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../money.dart';
 import '../providers.dart';
@@ -15,7 +19,7 @@ class NewRecord extends ConsumerStatefulWidget {
   const NewRecord({super.key, required this.onSave, this.initialRecord});
 
   final Record? initialRecord;
-  final void Function({
+  final FutureOr<void> Function({
     required String title,
     required String amountInput,
     required String date,
@@ -43,6 +47,8 @@ class _NewRecordState extends ConsumerState<NewRecord> {
   // SIGNED (proto/prudent/v1/records.proto, ADR-014): negative is an expense, positive is
   // income. The field only ever holds a magnitude; this toggle supplies the sign.
   bool _isExpense = true;
+  bool _saving = false;
+  String? _failure;
 
   @override
   void initState() {
@@ -87,7 +93,18 @@ class _NewRecordState extends ConsumerState<NewRecord> {
     );
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    // With no account or no category to choose, saying what is missing helps more than listing
+    // every field the form could not take.
+    final t = PrudentLocalizations.of(context);
+    if ((ref.read(accountsProvider).value ?? const <Account>[]).isEmpty) {
+      _invalid(t.recordsInvalidNoAccount);
+      return;
+    }
+    if ((ref.read(categoriesProvider).value ?? const <Category>[]).isEmpty) {
+      _invalid(t.recordsInvalidNoCategory);
+      return;
+    }
     // The field refuses a sign (allowNegative: false) and so only ever holds a magnitude; the
     // toggle is the sole source of the sign that goes on the wire.
     final canonical = normalizeAmount(
@@ -107,17 +124,31 @@ class _NewRecordState extends ConsumerState<NewRecord> {
     }
 
     final signed = _isExpense ? -magnitude : magnitude;
-    widget.onSave(
-      title: _titleController.text.trim(),
-      amountInput: formatMinorUnits(signed),
-      date: DateFormat('yyyy-MM-dd').format(_selectedDate!),
-      categoryId: _selectedCategoryId!,
-      accountId: _selectedAccountId!,
-      currency: _currency,
-      payee: _payeeController.text.trim(),
-      note: _noteController.text.trim(),
-    );
-    Navigator.pop(context);
+    setState(() {
+      _saving = true;
+      _failure = null;
+    });
+    try {
+      await widget.onSave(
+        title: _titleController.text.trim(),
+        amountInput: formatMinorUnits(signed),
+        date: DateFormat('yyyy-MM-dd').format(_selectedDate!),
+        categoryId: _selectedCategoryId!,
+        accountId: _selectedAccountId!,
+        currency: _currency,
+        payee: _payeeController.text.trim(),
+        note: _noteController.text.trim(),
+      );
+    } catch (error) {
+      // The sheet stays open with what was typed, and says the record was not saved.
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _failure = recordSaveErrorText(PrudentLocalizations.of(context), error);
+      });
+      return;
+    }
+    if (mounted) Navigator.pop(context);
   }
 
   @override
@@ -232,6 +263,7 @@ class _NewRecordState extends ConsumerState<NewRecord> {
             maxLength: 280,
             maxLines: 2,
           ),
+          if (_failure != null) FormErrorText(_failure!),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -243,6 +275,7 @@ class _NewRecordState extends ConsumerState<NewRecord> {
               ),
               ZenButton(
                 label: _isExpense ? t.recordsSaveExpense : t.recordsSaveIncome,
+                isLoading: _saving,
                 onPressed: _submit,
               ),
             ],
