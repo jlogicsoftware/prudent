@@ -72,13 +72,13 @@ void main() {
     testWidgets('are the framework\'s', (tester) async {
       await open(tester);
       expect(find.widgetWithText(ZenButton, 'Cancel'), findsOneWidget);
-      expect(find.widgetWithText(ZenButton, 'Save Category'), findsOneWidget);
+      expect(find.widgetWithText(ZenButton, 'Save category'), findsOneWidget);
     });
 
     testWidgets('Save hands back what was typed, the default colour and the first icon', (tester) async {
       await open(tester);
       await tester.enterText(textInput('Title'), '  Groceries ');
-      await tester.tap(find.widgetWithText(ZenButton, 'Save Category'));
+      await tester.tap(find.widgetWithText(ZenButton, 'Save category'));
       await tester.pumpAndSettle();
 
       expect(saved, isNotNull);
@@ -89,7 +89,7 @@ void main() {
 
     testWidgets('an empty title is refused with a dialog whose OK is a framework button', (tester) async {
       await open(tester);
-      await tester.tap(find.widgetWithText(ZenButton, 'Save Category'));
+      await tester.tap(find.widgetWithText(ZenButton, 'Save category'));
       await tester.pumpAndSettle();
 
       expect(saved, isNull);
@@ -109,7 +109,7 @@ void main() {
       await tester.enterText(textInput('Title'), 'Rent');
       await tester.tap(find.byType(CategoryColorSwatch).at(2));
       await tester.tap(find.byType(CategoryIconChoice).at(1));
-      await tester.tap(find.widgetWithText(ZenButton, 'Save Category'));
+      await tester.tap(find.widgetWithText(ZenButton, 'Save category'));
       await tester.pumpAndSettle();
 
       expect(saved!.colorArgb, prudentCategoryColors[2].toARGB32());
@@ -129,7 +129,7 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
-      await tester.tap(find.widgetWithText(ZenButton, 'Save Category'));
+      await tester.tap(find.widgetWithText(ZenButton, 'Save category'));
       await tester.pumpAndSettle();
 
       expect(saved!.colorArgb, prudentCategoryColors[3].toARGB32());
@@ -148,7 +148,7 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pump();
-      await tester.tap(find.widgetWithText(ZenButton, 'Save Category'));
+      await tester.tap(find.widgetWithText(ZenButton, 'Save category'));
       await tester.pumpAndSettle();
 
       expect(saved!.iconKey, prudentCategoryIcons.keys.elementAt(2));

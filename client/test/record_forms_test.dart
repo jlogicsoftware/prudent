@@ -177,7 +177,7 @@ void main() {
     testWidgets('an expense reaches the wire negative, in exact minor units', (tester) async {
       await open(tester);
       await fill(tester);
-      await tester.tap(find.text('Save Expense'));
+      await tester.tap(find.text('Save expense'));
       await tester.pumpAndSettle();
 
       expect(saved, isNotNull);
@@ -192,7 +192,7 @@ void main() {
       await fill(tester);
       await tester.tap(find.text('Income'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Save Income'));
+      await tester.tap(find.text('Save income'));
       await tester.pumpAndSettle();
 
       expect(saved!.amount, '12.50');
@@ -203,7 +203,7 @@ void main() {
     ) async {
       await open(tester);
       await fill(tester, amount: '-12');
-      await tester.tap(find.text('Save Expense'));
+      await tester.tap(find.text('Save expense'));
       await tester.pumpAndSettle();
 
       // The refused "-" leaves the field empty, which is not an amount: nothing is saved.
@@ -214,7 +214,7 @@ void main() {
     testWidgets('refuses a third fraction digit rather than rounding it', (tester) async {
       await open(tester);
       await fill(tester, amount: '1.234');
-      await tester.tap(find.text('Save Expense'));
+      await tester.tap(find.text('Save expense'));
       await tester.pumpAndSettle();
 
       // The field refuses the over-long entry outright, so nothing is saved and the user is told
@@ -227,7 +227,7 @@ void main() {
       await open(tester);
       await tester.enterText(_field('Title'), 'Lunch');
       await tester.enterText(_field('Amount'), '5');
-      await tester.tap(find.text('Save Expense'));
+      await tester.tap(find.text('Save expense'));
       await tester.pumpAndSettle();
 
       expect(saved, isNull);
@@ -237,7 +237,7 @@ void main() {
     testWidgets('refuses a zero amount', (tester) async {
       await open(tester);
       await fill(tester, amount: '0');
-      await tester.tap(find.text('Save Expense'));
+      await tester.tap(find.text('Save expense'));
       await tester.pumpAndSettle();
 
       expect(saved, isNull);
@@ -255,7 +255,7 @@ void main() {
       await tester.pumpAndSettle();
       tester.widget<ZenSelect<String>>(selects.at(1)).onChanged!('fun');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Save Expense'));
+      await tester.tap(find.text('Save expense'));
       await tester.pumpAndSettle();
 
       expect(saved!.accountId, 'usd');
@@ -268,7 +268,7 @@ void main() {
     ) async {
       await open(tester);
       await fill(tester);
-      await tester.tap(find.text('Save Expense'));
+      await tester.tap(find.text('Save expense'));
       await tester.pumpAndSettle();
 
       // Bank is preselected and holds EUR first: the form must not send its initial PLN.
@@ -293,7 +293,7 @@ void main() {
       );
 
       expect(textOf(tester, _field('Amount')), '1234.56');
-      await tester.tap(find.text('Save Expense'));
+      await tester.tap(find.text('Save expense'));
       await tester.pumpAndSettle();
 
       expect(saved!.amount, '-1234.56');

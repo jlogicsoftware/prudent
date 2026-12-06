@@ -65,11 +65,11 @@ void main() {
       expect(find.byType(ZenSwitchRow), findsNWidgets(5));
       expect(find.byType(CupertinoSwitch), zenIsApplePlatform ? findsNWidgets(5) : findsNothing);
       expect(find.byType(SwitchListTile), zenIsApplePlatform ? findsNothing : findsNWidgets(5));
-      await tester.enterText(_field('Account Name'), 'Wallet');
+      await tester.enterText(_field('Account name'), 'Wallet');
       await tester.tap(find.text('Active'));
       await tester.tap(find.text('Include in total balance'));
       await tester.tap(find.text('Show on overview'));
-      await tester.tap(find.text('Add Account'));
+      await tester.tap(find.text('Add account'));
       await tester.pumpAndSettle();
       expect(sent!.isActive, isFalse);
       expect(sent!.includeInTotal, isFalse);
@@ -78,26 +78,26 @@ void main() {
 
     testWidgets('sends the bank account number when one is typed', (tester) async {
       await open(tester);
-      await tester.enterText(_field('Account Name'), 'Wallet');
+      await tester.enterText(_field('Account name'), 'Wallet');
       await tester.enterText(_field('Bank account number (optional)'), ' PL00000000000000000000000001 ');
-      await tester.tap(find.text('Add Account'));
+      await tester.tap(find.text('Add account'));
       await tester.pumpAndSettle();
       expect(sent!.accountNumber, 'PL00000000000000000000000001');
     });
 
     testWidgets('sends no number when none is typed', (tester) async {
       await open(tester);
-      await tester.enterText(_field('Account Name'), 'Wallet');
-      await tester.tap(find.text('Add Account'));
+      await tester.enterText(_field('Account name'), 'Wallet');
+      await tester.tap(find.text('Add account'));
       await tester.pumpAndSettle();
       expect(sent!.hasAccountNumber(), isFalse);
     });
 
     testWidgets('sends the typed name and the balance in minor units', (tester) async {
       await open(tester);
-      await tester.enterText(_field('Account Name'), 'Wallet');
+      await tester.enterText(_field('Account name'), 'Wallet');
       await tester.enterText(_field('Opening balance'), '12,5');
-      await tester.tap(find.text('Add Account'));
+      await tester.tap(find.text('Add account'));
       await tester.pumpAndSettle();
 
       expect(sent, isNotNull);
@@ -109,9 +109,9 @@ void main() {
 
     testWidgets('keeps a negative opening balance', (tester) async {
       await open(tester);
-      await tester.enterText(_field('Account Name'), 'Overdraft');
+      await tester.enterText(_field('Account name'), 'Overdraft');
       await tester.enterText(_field('Opening balance'), '-3');
-      await tester.tap(find.text('Add Account'));
+      await tester.tap(find.text('Add account'));
       await tester.pumpAndSettle();
 
       expect(sent!.balances.single.amountMinor, Int64(-300));
@@ -119,9 +119,9 @@ void main() {
 
     testWidgets('refuses an empty amount and says so', (tester) async {
       await open(tester);
-      await tester.enterText(_field('Account Name'), 'Wallet');
+      await tester.enterText(_field('Account name'), 'Wallet');
       await tester.enterText(_field('Opening balance'), '');
-      await tester.tap(find.text('Add Account'));
+      await tester.tap(find.text('Add account'));
       await tester.pumpAndSettle();
 
       expect(sent, isNull);
@@ -134,7 +134,7 @@ void main() {
 
     testWidgets('refuses a missing name', (tester) async {
       await open(tester);
-      await tester.tap(find.text('Add Account'));
+      await tester.tap(find.text('Add account'));
       await tester.pumpAndSettle();
 
       expect(sent, isNull);
@@ -143,14 +143,14 @@ void main() {
 
     testWidgets('sends the type picked in the select', (tester) async {
       await open(tester);
-      await tester.enterText(_field('Account Name'), 'Rainy day');
+      await tester.enterText(_field('Account name'), 'Rainy day');
       // Driven through onChanged: opening the select is the control's own business and differs
       // by platform (a wheel on iOS, a menu elsewhere); the wiring to the request is Prudent's.
       tester.widget<ZenSelect<AccountType>>(find.byType(ZenSelect<AccountType>)).onChanged!(
         AccountType.ACCOUNT_TYPE_SAVINGS,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add Account'));
+      await tester.tap(find.text('Add account'));
       await tester.pumpAndSettle();
 
       expect(sent!.type, AccountType.ACCOUNT_TYPE_SAVINGS);
@@ -167,7 +167,7 @@ void main() {
       await tester.tap(find.text('Active'));
       await tester.tap(find.text('Include in total balance'));
       await tester.tap(find.text('Show on overview'));
-      await tester.tap(find.text('Save Account'));
+      await tester.tap(find.text('Save account'));
       await tester.pumpAndSettle();
       expect(sent!.isActive, isFalse);
       expect(sent!.includeInTotal, isFalse);
@@ -178,8 +178,8 @@ void main() {
       UpdateAccountRequest? sent;
       await _pump(tester, AccountEdit(account: _account(), onSave: (request) => sent = request));
 
-      await tester.enterText(_field('Account Name'), '  Renamed ');
-      await tester.tap(find.text('Save Account'));
+      await tester.enterText(_field('Account name'), '  Renamed ');
+      await tester.tap(find.text('Save account'));
       await tester.pumpAndSettle();
 
       expect(sent!.name, 'Renamed');
@@ -195,8 +195,8 @@ void main() {
       await _pump(tester, AccountEdit(account: account, onSave: (request) => sent = request));
 
       expect(textOf(tester, _field('Bank account number (optional)')), '00000000000000000000000001');
-      await tester.enterText(_field('Account Name'), 'Renamed');
-      await tester.tap(find.text('Save Account'));
+      await tester.enterText(_field('Account name'), 'Renamed');
+      await tester.tap(find.text('Save account'));
       await tester.pumpAndSettle();
 
       expect(sent!.accountNumber, '00000000000000000000000001');
@@ -208,7 +208,7 @@ void main() {
       await _pump(tester, AccountEdit(account: account, onSave: sent.add));
 
       await tester.enterText(_field('Bank account number (optional)'), ' 00000000000000000000000002 ');
-      await tester.tap(find.text('Save Account'));
+      await tester.tap(find.text('Save account'));
       await tester.pumpAndSettle();
       expect(sent.single.accountNumber, '00000000000000000000000002');
     });
@@ -219,7 +219,7 @@ void main() {
       await _pump(tester, AccountEdit(account: account, onSave: sent.add));
 
       await tester.enterText(_field('Bank account number (optional)'), '');
-      await tester.tap(find.text('Save Account'));
+      await tester.tap(find.text('Save account'));
       await tester.pumpAndSettle();
       expect(sent.single.accountNumber, '');
     });
@@ -236,12 +236,12 @@ void main() {
       );
 
       await tester.enterText(_field('Bank account number (optional)'), '00000000000000000000000002');
-      await tester.tap(find.text('Save Account'));
+      await tester.tap(find.text('Save account'));
       await tester.pumpAndSettle();
 
       expect(find.text('Another of your accounts already has this number.'), findsOneWidget);
       // The form is still there, with what was typed, so nothing is lost to a refusal.
-      expect(find.text('Save Account'), findsOneWidget);
+      expect(find.text('Save account'), findsOneWidget);
       expect(textOf(tester, _field('Bank account number (optional)')), '00000000000000000000000002');
     });
 
@@ -259,7 +259,7 @@ void main() {
         ),
       );
       await tester.enterText(_field('Bank account number (optional)'), '!!');
-      await tester.tap(find.text('Save Account'));
+      await tester.tap(find.text('Save account'));
       await tester.pumpAndSettle();
 
       expect(find.text('This does not look like an account number.'), findsOneWidget);
@@ -276,7 +276,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Save Account'));
+      await tester.tap(find.text('Save account'));
       await tester.pumpAndSettle();
 
       expect(find.text('The account was not saved. Try again.'), findsOneWidget);
@@ -288,12 +288,12 @@ void main() {
         tester,
         AccountEdit(account: _account(), onSave: (request) async => throw StateError('TEST SECRET TYPED TEXT')),
       );
-      await tester.tap(find.text('Save Account'));
+      await tester.tap(find.text('Save account'));
       await tester.pumpAndSettle();
 
       expect(find.text('The account was not saved. Try again.'), findsOneWidget);
       expect(find.textContaining('SECRET'), findsNothing);
-      expect(tester.widget<ZenButton>(find.widgetWithText(ZenButton, 'Save Account')).isLoading, isFalse);
+      expect(tester.widget<ZenButton>(find.widgetWithText(ZenButton, 'Save account')).isLoading, isFalse);
     });
 
     test('the messages the form recognises are the ones the server sends', () {
@@ -310,8 +310,8 @@ void main() {
       UpdateAccountRequest? sent;
       await _pump(tester, AccountEdit(account: _account(), onSave: (request) => sent = request));
 
-      await tester.enterText(_field('Account Name'), '  ');
-      await tester.tap(find.text('Save Account'));
+      await tester.enterText(_field('Account name'), '  ');
+      await tester.tap(find.text('Save account'));
       await tester.pumpAndSettle();
 
       expect(sent, isNull);

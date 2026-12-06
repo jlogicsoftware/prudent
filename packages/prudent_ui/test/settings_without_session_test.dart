@@ -35,17 +35,17 @@ Future<void> pump(WidgetTester tester, {SettingsSession? session}) async {
 }
 
 void main() {
-  testWidgets('with no session, Settings offers neither Profile nor Log Out', (tester) async {
+  testWidgets('with no session, Settings offers neither Profile nor Log out', (tester) async {
     await pump(tester);
 
     expect(find.widgetWithText(ZenButton, 'Profile'), findsNothing);
-    expect(find.widgetWithText(ZenButton, 'Log Out'), findsNothing);
+    expect(find.widgetWithText(ZenButton, 'Log out'), findsNothing);
     for (final label in ['Accounts', 'Categories', 'Privacy and data']) {
       expect(find.widgetWithText(ZenButton, label), findsOneWidget, reason: label);
     }
   });
 
-  testWidgets('with a session, Log Out calls its signOut', (tester) async {
+  testWidgets('with a session, Log out calls its signOut', (tester) async {
     var signedOut = 0;
     await pump(
       tester,
@@ -55,7 +55,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.widgetWithText(ZenButton, 'Log Out'));
+    await tester.tap(find.widgetWithText(ZenButton, 'Log out'));
     await tester.pump();
 
     expect(signedOut, 1);

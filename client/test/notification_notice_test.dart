@@ -189,7 +189,7 @@ void main() {
 
     Future<ReminderNotificationResult> outcome(ReminderNotificationOutcome o) async => ReminderNotificationResult(o);
 
-    final unsupportedText = find.textContaining("can't show reminders as notifications");
+    final unsupportedText = find.textContaining("can’t show reminders as notifications");
     final deniedText = find.textContaining('Notifications are turned off for Prudent');
 
     testWidgets('says a platform that cannot schedule them cannot, and where the reminders are', (tester) async {
@@ -204,7 +204,7 @@ void main() {
       await pump(tester, () => outcome(ReminderNotificationOutcome.denied));
 
       expect(deniedText, findsOneWidget);
-      expect(find.textContaining("device's settings"), findsOneWidget);
+      expect(find.textContaining("device’s settings"), findsOneWidget);
       expect(unsupportedText, findsNothing);
     });
 
