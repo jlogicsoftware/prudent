@@ -2043,7 +2043,8 @@ components:
           type: array
           description: >-
             The moment a reminder was read, for every occurrence that has one (ADR-164). Beside the
-            occurrence, not on it. Prudent Local writes it; the server's export leaves it empty.
+            occurrence, not on it. Both Prudent Local's data copy and the server's export write it (ADR-167);
+            the time is whole milliseconds.
           items:
             $ref: '#/components/schemas/ExportOccurrenceRead'
 

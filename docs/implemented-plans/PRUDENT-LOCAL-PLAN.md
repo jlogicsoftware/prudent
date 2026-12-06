@@ -505,8 +505,8 @@ Known work left by the plan, each with its issue:
   transport gate are hardened (still a lexical tripwire); the probe's define-without-marker case and an old-format fixture for ADR-125 are tested.
   **Still open:** Polish 'Dalej' (`issueContinue`) vs 'Kontynuuj' (`importContinue`), left for the native-speaker pass (item 8 above).
 - The Local data copy left out skipped dates and reminder-read marks — jlogicsoftware/prudent#288 (found by the review of #287), fixed by ADR-164:
-  the copy carries one `PlanOccurrence` row per stored state, read times in `occurrence_reads`, and `MoveIn` reads them back. Its open follow-ups:
-  the server's export writes no `occurrence_reads`, so a server-to-Local move still loses read marks (jlogicsoftware/prudent#357). The suspicion
+  the copy carries one `PlanOccurrence` row per stored state, read times in `occurrence_reads`, and `MoveIn` reads them back. Its follow-ups:
+  the server's export now writes `occurrence_reads` too, so a server-to-Local move keeps read marks (jlogicsoftware/prudent#357, fixed by ADR-167). The suspicion
   that a disputed confirmation leaves a completed row with no record, so that move-in refuses with `occurrence.unpaired`, did not reproduce
   (jlogicsoftware/prudent#358, ADR-168): the store shows a record in conflict, so the copy holds it; tests added, no code changed.
 - iOS Data Protection was not set on the Local store, which ADR-100 T1 assumed — jlogicsoftware/prudent#285 (found by unit 13, ADR-128),

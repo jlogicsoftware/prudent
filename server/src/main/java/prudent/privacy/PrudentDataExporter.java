@@ -29,6 +29,7 @@ import prudent.plan.PlanMapper;
 import prudent.plan.PlanOccurrenceEntity;
 import prudent.proto.v1.DataExport;
 import prudent.proto.v1.ExportImportKey;
+import prudent.proto.v1.ExportOccurrenceRead;
 import prudent.proto.v1.ExportProfile;
 import prudent.record.RecordEntity;
 import prudent.record.RecordMapper;
@@ -129,6 +130,16 @@ public class PrudentDataExporter {
       LocalDate today = plan.rule().today(planClock.now());
       for (PlanOccurrenceEntity occurrence : PlanOccurrenceEntity.listForPlan(userId, plan.id)) {
         export.addOccurrences(occurrences.toProto(occurrence, plan, today));
+        // The read mark travels beside the occurrence, not on it: `PlanOccurrence` is every
+        // occurrence answer's shape and a read mark is the person's own bookkeeping (ADR-164). The
+        // column holds microseconds and the wire carries milliseconds; truncating a read mark loses
+        // nothing anyone can see (ADR-167).
+        if (occurrence.reminderReadAt != null) {
+          export.addOccurrenceReads(
+              ExportOccurrenceRead.newBuilder()
+                  .setOccurrenceId(occurrence.id.toString())
+                  .setReminderReadAtMs(occurrence.reminderReadAt.toEpochMilli()));
+        }
       }
     }
 
