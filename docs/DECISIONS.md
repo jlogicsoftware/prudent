@@ -33,7 +33,7 @@ jZen's `ZenRecordState` treats a record in conflict as **not deleted** (`isDelet
 disputed field from its latest version, "so that a record in conflict is still shown, never hidden". So a confirmation one device deleted and another
 edited is in `records.list()`, in `view.records` and in `Ledger.listRecords()` on both devices, with the edit's values, until the person settles the
 conflict. The copy therefore holds the record beside the COMPLETED row, as the privacy statement says ("a disputed record is copied as this device shows
-it"), and the copy moves into an empty store. The same holds whichever device deleted. After the person chooses "Keep it deleted", the record is gone,
+it"), and the copy moves into an empty store. The same holds whichever device deleted and whether the delete was written before or after the edit. After the person chooses "Keep it deleted", the record is gone,
 nothing stores anything about the date, so the date is not listed at all and nothing is unpaired. No code was wrong, so none was changed.
 
 ### Decision
@@ -43,6 +43,12 @@ nothing stores anything about the date, so the date is not listed at all and not
   matches the privacy statement and the ledger's other reads (a disputed record counts in no balance but is still listed), so it stays the rule.
 - **The invariant is pinned by tests**, in `data_copy_occurrence_states_test`: every COMPLETED row of a copy has its confirming record in the same copy.
   They run two real devices synced through `OfflineFolderCloud`, save the copy as the file's bytes and move it into a third, empty store.
+- **A known coupling is guarded, not removed.** `PlanLedger._build` counts a date completed when the confirming record exists *or has any conflict*, while the
+  copy lists only the records the store shows; they agree only because jZen shows a record in conflict. Production code is unchanged. The delete-against-edit tests assert,
+  on both devices, that every record the store holds in conflict is in its `records.list()`, so a jZen that hid one fails there by name, before a copy is refused.
+- **A plan deleted against a confirmation** is kept as a test too. Nothing is written when a plan is deleted, so the confirming record stays in the store with its link;
+  `Ledger._recordWire` clears the plan and occurrence ids of a record whose plan is gone (row 6.34). The copy then has no plan, no row and a plain record, and moves in.
+  The test guards that `planExists` check: without it the record would name an occurrence no row lists and move-in would refuse the file.
 - **A skip that met a confirmation** (ADR-164's "not covered by a test") is now covered: two devices skip and pay one date apart; each ends with a stored
   skip and a confirming record and the `occurrence.skipped_and_paid` issue; the copy has one COMPLETED row and the confirming record and **no skip**
   (`summary.skippedOccurrences` is 0 after move-in); the moved-in store has the confirmation, no skipped state and no integrity issue. That the skip is
@@ -51,13 +57,11 @@ nothing stores anything about the date, so the date is not listed at all and not
 ### Consequence
 
 Verified by `flutter test` of `data_copy_occurrence_states_test` in `local/prudent_local_client` with the client's defines (`ZEN_ENV=local`,
-`ZEN_PLATFORM=macos`): the three earlier tests and the four new ones pass. The two-direction delete-against-edit test also asserts how the store holds
-the conflict (a delete conflict, the record in `records.list()`), so a change in jZen that hid such a record would fail it by name. A plan one device
-deleted while the other confirmed a date was tried once in a throwaway test: no refusal (the copy had no plan, row or confirming record, and moved in); it is not kept as a test.
+`ZEN_PLATFORM=macos`): the three earlier tests and the ones it adds pass: four delete-against-edit orders (either device deleting, the delete written first or last), "Keep it deleted", the skip that met a
+confirmation and the deleted plan. The delete-against-edit tests also assert how the store holds the conflict (a delete conflict, the record in `records.list()`).
 
 **Not verified:** a conflict about a confirmation's *plan link* fields (no ledger path edits them), more than two devices, and anything on a device. The
-mismatch between `_build` (completed when the record *or any conflict on it* exists) and `listRecords` (only records in `view.records`) is latent: it
-cannot show while the store never hides a record in conflict, and the tests are what would say if it started to.
+mismatch between `_build` and `listRecords` stays latent (see "A known coupling" above): it cannot show while the store never hides a record in conflict.
 
 ---
 

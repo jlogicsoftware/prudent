@@ -218,10 +218,11 @@ void main() {
       late String confirmation;
 
       /// The laptop confirms the 12th and syncs; apart, [editor] edits the confirming record's amount
-      /// while [deleter] deletes it; they sync again.
+      /// while [deleter] deletes it, the delete written first or last; they sync again.
       Future<void> disputeConfirmation({
         required LocalSession deleter,
         required LocalSession editor,
+        required bool deleteFirst,
       }) async {
         books = await openBooks(devices.laptop.ledger);
         plan = await dailyPlan(books, on: devices.laptop);
@@ -236,8 +237,9 @@ void main() {
         );
         await devices.sync();
         final made = ok(editor.prudent.records.get(confirmation));
-        ok(await deleter.ledger.deleteRecord(confirmation));
-        ok(
+        Future<void> delete() async =>
+            ok(await deleter.ledger.deleteRecord(confirmation));
+        Future<void> edit() async => ok(
           await editor.ledger.updateRecord(
             confirmation,
             UpdateRecordRequest(
@@ -250,24 +252,54 @@ void main() {
             ),
           ),
         );
+        if (deleteFirst) {
+          await delete();
+          await edit();
+        } else {
+          await edit();
+          await delete();
+        }
         await devices.sync();
       }
 
-      for (final laptopDeletes in [true, false]) {
+      /// The coupling this scenario rests on: `PlanLedger` calls a date completed when its
+      /// confirming record exists *or has any conflict*, while the copy lists only the records the
+      /// store shows. They agree only because jZen shows a record in conflict, so every id the store
+      /// holds in conflict must be in its list; a jZen that hid one would fail here first.
+      void expectEveryConflictedRecordIsShown(LocalSession device) {
+        final shown = ok(device.prudent.records.list()).map((r) => r.id).toSet();
+        for (final conflict in ok(device.prudent.records.conflicts())) {
+          expect(
+            shown,
+            contains(conflict.id),
+            reason: '${device.deviceName}: a record in conflict is not shown',
+          );
+        }
+      }
+
+      for (final (laptopDeletes, deleteFirst) in [
+        (true, true),
+        (false, true),
+        (true, false),
+        (false, false),
+      ]) {
         test(
           'a delete against an edit: the record stays in the copy beside its COMPLETED row, and the copy '
-          'moves in (the ${laptopDeletes ? 'laptop' : 'phone'} deleted)',
+          'moves in (the ${laptopDeletes ? 'laptop' : 'phone'} deleted, '
+          'the delete written ${deleteFirst ? 'first' : 'last'})',
           () async {
             final deleter = laptopDeletes ? devices.laptop : devices.phone;
             final editor = laptopDeletes ? devices.phone : devices.laptop;
-            await disputeConfirmation(deleter: deleter, editor: editor);
+            await disputeConfirmation(
+              deleter: deleter,
+              editor: editor,
+              deleteFirst: deleteFirst,
+            );
 
             for (final device in [devices.laptop, devices.phone]) {
               // How the store holds it: a delete conflict, and the record is still the store's shown one.
-              final conflict = device.prudent.records
-                  .conflicts()
-                  .dataOrNull!
-                  .single;
+              final conflict = ok(device.prudent.records.conflicts()).single;
+              expectEveryConflictedRecordIsShown(device);
               expect(conflict.id, confirmation);
               expect(conflict.isDeleteConflict, isTrue);
               expect(
@@ -323,9 +355,10 @@ void main() {
         await disputeConfirmation(
           deleter: devices.laptop,
           editor: devices.phone,
+          deleteFirst: true,
         );
         final records = devices.phone.prudent.records;
-        final conflict = records.conflicts().dataOrNull!.single;
+        final conflict = ok(records.conflicts()).single;
         final deleted = conflict.sides.firstWhere((side) => side.value == null);
         ok(await records.resolve(conflict.id, deleted.value));
         await devices.sync();
@@ -408,6 +441,36 @@ void main() {
             .occurrenceDate,
         '2026-11-12',
       );
+      expect(ok(IntegrityRunner(empty.laptop.prudent).evaluate()), isEmpty);
+    }
+  });
+
+  test('a plan one device deleted while the other confirmed a date: the record is copied detached and the copy moves in', () async {
+    final books = await openBooks(devices.laptop.ledger);
+    final plan = await dailyPlan(books, on: devices.laptop);
+    final day = occurrence(plan, '2026-11-12');
+    await devices.sync();
+    // Apart: the laptop deletes the plan, the phone pays one of its dates.
+    ok(await devices.laptop.plans.deletePlan(plan));
+    ok(await devices.phone.plans.confirm(day, ConfirmOccurrenceRequest(), asOf: asOf));
+    await devices.sync();
+
+    for (final device in [devices.laptop, devices.phone]) {
+      final copy = ok(await LocalDataExport(now: () => asOf).build(device.ledger, device.plans));
+      // The plan is gone, so no row lists the date; the record stays as a plain one and no longer
+      // names a plan or an occurrence (`Ledger._recordWire`: a record of a deleted plan reads as
+      // detached), so move-in finds nothing to pair.
+      expect(copy.plans, isEmpty);
+      expect(copy.occurrences, isEmpty);
+      final record = copy.records.single;
+      expect(record.title, 'Coffee');
+      expect(record.hasPlanId(), isFalse);
+      expect(record.hasPlanOccurrenceId(), isFalse);
+      expectCompletedRowsHaveTheirRecords(copy);
+
+      final (result, empty) = await moveIntoEmpty(await fileOf(device));
+      expect(result, isA<MovedIn>(), reason: '${device.deviceName}: $result');
+      expect(ok(empty.laptop.prudent.records.list()), hasLength(1));
       expect(ok(IntegrityRunner(empty.laptop.prudent).evaluate()), isEmpty);
     }
   });
