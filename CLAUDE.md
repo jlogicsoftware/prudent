@@ -36,7 +36,7 @@ its generate/verify loop and the round-trip suite that proves it are in place â€
 `task verify:contracts` (the drift gate; `task generate` regenerates without it) and
 `task zen:test:client` are the commands that check them. Run the client suite through that task (or
 with `--dart-define=ZEN_ENV=local --dart-define=ZEN_PLATFORM=<platform>`): a bare `flutter test` has no
-`ZEN_PLATFORM`, so `popup_test.dart` skips itself and names this command instead of failing. `task test:client:mobile` (ADR-156, CI) compiles `packages/prudent_ui` and `local/prudent_local_client` for `ios` and `android` too; `client/` is not in it yet (its date helper drives the Material calendar). The whole loop is consumed from jZen's
+`ZEN_PLATFORM`, so `popup_test.dart` skips itself and names this command instead of failing. `task test:client:mobile` (ADR-156, CI) compiles `packages/prudent_ui` and `local/prudent_local_client` for `ios` and `android` too, and so does `client/` since ADR-169 (its date helper picks the iOS wheel by `zenIsIOS`). The whole loop is consumed from jZen's
 `Taskfile.app.yml`, not hand-rolled: ADR-027 (jZen #74) finished the migration ADR-007 began, and
 `server/openapi.json` is no longer tracked â€” the admin panel's `schema.generated.ts` is the
 tracked artifact the gate watches.
