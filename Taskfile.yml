@@ -257,13 +257,8 @@ tasks:
       under those roots is covered by existing. A test written for one platform says so in code (an
       `if` or a `skip:` on a zenIs* constant). Pure-Dart packages run once, in `zen:test:client`. A
       walk that finds nothing fails: it would report green having run nothing.
-
-      MOBILE_DART_ROOTS is Prudent Local's app and the shared screens it links, not `client/`: that
-      suite's date-picker helper drives the Material calendar and fails on iOS in 12 tests
-      (`client/test/record_forms_test.dart`), which is its own piece of work. Add `client` here when
-      that suite passes with the iOS define.
     vars:
-      MOBILE_DART_ROOTS: packages/prudent_ui local/prudent_local_client
+      MOBILE_DART_ROOTS: packages/prudent_ui client local/prudent_local_client
     cmds:
       - task: zen:generate:l10n
       - |

@@ -13,6 +13,39 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-169 — `client/` joins `task test:client:mobile`: its date helper picks the iOS wheel by `zenIsIOS`
+
+**Date:** 2026-12-06. **Status:** accepted. **Refines:** ADR-156. Issue jlogicsoftware/prudent#354.
+
+*Numbered 169 because ADR-167 and ADR-168 went to other branches.*
+
+### Decision
+
+- **`client` is in `MOBILE_DART_ROOTS`** of `task test:client:mobile` (`packages/prudent_ui client local/prudent_local_client`), so CI compiles the
+  server-connected app's suite for `ios` and `android` too. The Taskfile summary's paragraph explaining its absence is gone.
+- **The date helper of `client/test/record_forms_test.dart` branches on `zenIsIOS`**, not on `zenIsApplePlatform`: `ZenDateField` opens the Cupertino
+  wheel only on iOS, while macOS and Android open the Material calendar. On iOS the helper drags the wheel's day column back one row and expects
+  yesterday, so the wheel's own selection is what is asserted (on the first of a month the row above is after the form's last date, so it stays on
+  today); elsewhere it taps day 1 and OK as before. The 12 failing `NewRecord` and `NewTransfer` tests now pass with the macOS, iOS and Android defines; none is skipped.
+
+### What this supersedes, and why
+
+- **"`client/` is not in `MOBILE_DART_ROOTS` yet … add `client` to the variable when it passes"** (ADR-156, Decision) → **closed.** *Why:* the cause was the
+  test's driver, written for one platform, not the app; ADR-156 stays as written.
+- **"`client/` is not in it yet (its date helper drives the Material calendar)"** (CLAUDE.md, current state) → rewritten to say `client/` is covered.
+
+### Note for whoever next moves `JZEN_REF`
+
+jZen `32d83b7` (jZenDev/jZen#346) added `syncKeychainUnreadable` to `StoreLocalizations`. When `JZEN_REF` (now `738c9ee`) moves past it, `PlStoreLocalizations`
+(`local/prudent_local_client/lib/l10n/pl_store_localizations.dart`) needs a Polish `syncKeychainUnreadable` in that same change. A local `../jZen` checkout ahead
+of the pin makes `local/prudent_local_client`'s mobile runs fail to compile; that is a local artifact, not a CI failure.
+
+### Consequence
+
+CI now runs `client/`'s iOS and Android branches. Verified by the worker and the independent review on the branch; this documentation pass ran no suite.
+
+---
+
 ## ADR-168 — A confirmation two devices disagree about stays in Prudent Local's data copy beside its COMPLETED row; the suspected `occurrence.unpaired` refusal does not happen
 
 **Date:** 2026-12-06. **Status:** accepted. **Refines:** ADR-164 (not edited). **Builds on:** ADR-113, ADR-119, ADR-123. Issue jlogicsoftware/prudent#358.
