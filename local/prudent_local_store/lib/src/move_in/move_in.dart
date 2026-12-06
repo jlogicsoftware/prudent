@@ -50,8 +50,8 @@ import 'move_in_refusal.dart';
 /// **Dropped on purpose:** the profile (Prudent Local has no account), import sessions and their rows
 /// (a session is device-only and short-lived, ADR-114), and every planned or overdue occurrence (Local
 /// reads them from the plan's schedule, ADR-119). **Kept:** a skipped occurrence, and the reminder-read
-/// time of any occurrence the export lists in `occurrence_reads` (ADR-164; only a Prudent Local copy
-/// has them), because those two are what Local stores about a date.
+/// time of any occurrence the export lists in `occurrence_reads` (ADR-164; both a Prudent Local copy
+/// and the server's export write them, ADR-167), because those two are what Local stores about a date.
 final class MoveIn {
   MoveIn(this.store, {@visibleForTesting this.fault});
 
@@ -463,8 +463,8 @@ final class _Planner {
       occurrenceSlots.add(slot);
       occurrences[id] = (plan, value.occurrenceDate, value.status);
     }
-    // The moment a reminder was read, by the row of the occurrence it belongs to (ADR-164). Only
-    // Prudent Local's copy writes them; the server's export has none.
+    // The moment a reminder was read, by the row of the occurrence it belongs to (ADR-164). Both
+    // Prudent Local's copy and the server's export write them (ADR-167).
     final readAt = <String, int>{};
     for (final value in export.occurrenceReads) {
       final id = _id(value.occurrenceId, 'occurrence_reads');
