@@ -460,7 +460,9 @@ at ordinal 260 with no change to `application.properties`; `deploy:cloudrun` rea
 changed with `task zen:secrets:set KEY=…` (which destroys the older versions), and the job is given `APP_DB_USERNAME=${DB_USERNAME}` and
 `APP_DB_PASSWORD=${DB_PASSWORD}` so it keeps the DDL role (an EMPTY value would not: SmallRye does not fall back on an empty expansion). `verify:deploy` fails when the
 service or the migration job holds any of the nine as a variable, or does not mount that one secret as `/work/config/application.properties` (the job's `APP_DB_*` must point back at `DB_*`). **Built and tested against stubs and SmallRye only; the persistent
-environment still holds nine separate secrets and has not been moved** (`docs/persistent-environment.md`, section 3), and no real Cloud Run has mounted the file;
+environment still holds nine separate secrets and has not been moved** (`docs/persistent-environment.md`, section 3 holds the sequence, a to f), and no real Cloud Run has mounted the file;
+`task verify:secrets` (ADR-170) is the move's last step and the first acceptance criterion as a command — exactly `PRUDENT_SECRETS`, one active version, run after the nine are deleted and never before —
+and `test_verify_secrets.py` also fails when any task, script or workflow runs `gcloud secrets create`, `versions access` or `versions add`;
 the six public configuration values (`SUPABASE_URL`, `SUPABASE_KEY`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the
 three mail values (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) are plain environment variables on the service and the migration job
 (ADR-070, #166, ADR-073, ADR-085), and `verify:deploy` fails when one is not. The persistent environment has the relay and the mail values since 2026-11-01 and was last deployed on 2026-11-22 at `7e9bb65`; a redeploy of `main` is what brings it ADR-130 (`docs/persistent-environment.md`, section 3). Never invent a project, region,

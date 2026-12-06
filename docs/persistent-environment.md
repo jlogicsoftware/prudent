@@ -60,11 +60,12 @@ relying on it.
 **A reduced-privilege deploy account** (not needed while the owner deploys as Owner — and these roles
 are *derived by reading what the tasks call, not proven*): Cloud Run Admin, Service Account User on
 the runtime service account, Artifact Registry Writer, Cloud Scheduler Admin, Service Usage Admin for
-the one-time API enablement, Secret Manager Admin for the one-time creation, **Secret Accessor on the
-four secrets the tasks read** (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `APP_DB_PASSWORD`, all in
-`deploy:cloudrun`), a role that reads a Cloud Run service (`verify:deploy` describes it to check its
-public values), and a role with `resourcemanager.projects.get` (the pre-build check runs
-`gcloud projects describe`). To find out
+the one-time API enablement, Secret Manager Admin for the one-time creation and for `zen:secrets:set`
+(which adds a version and destroys the older ones), **Secret Accessor on the one secret the tasks read,
+`PRUDENT_SECRETS`** (`deploy:cloudrun` reads it for its preflight and the runtime login; ADR-154), a role
+that lists secrets and their versions (`verify:secrets`, names and states only), a role that reads a Cloud
+Run service (`verify:deploy` describes it to check its public values), and a role with
+`resourcemanager.projects.get` (the pre-build check runs `gcloud projects describe`). To find out
 which is wrong, re-run `task deploy:cloudrun` under that account.
 
 The **runtime** service account holds `roles/secretmanager.secretAccessor` and nothing else (runbook
@@ -106,6 +107,56 @@ say.
 `verify:deploy` fails when the service or the migration job holds it, or any other of the nine, as a variable (the job's `APP_DB_USERNAME` and
 `APP_DB_PASSWORD` excepted, which must be the references `${DB_USERNAME}` and `${DB_PASSWORD}`), whether a plain value or a Secret Manager
 reference, or when it does not mount `PRUDENT_SECRETS` and only that, as `/work/config/application.properties`.
+
+**Moving this environment from nine secrets to `PRUDENT_SECRETS` (once; ADR-154, ADR-170, #343). NOT DONE.**
+This is the exact sequence for the person who owns the project; no session runs it, because it deploys to
+and deletes from a real project. Run it from the main checkout on a clean `main` (`task` does not load from a
+worktree, ADR-065), with `gcloud` signed in as an account that may administer secrets. Stop on the first
+failure; every step before (e) is reversible, and (e) is not.
+
+```sh
+for v in GCP_PROJECT GCP_REGION SERVICE_NAME; do export "$v=$(sed -n "s/^$v=//p" deploy/persistent.env)"; done
+
+# (a) What is there now. Expect the nine per-key secrets and no PRUDENT_SECRETS. Record the output.
+gcloud secrets list --project="$GCP_PROJECT"
+
+# (b) Build the one secret from the nine. Reads them, deletes nothing, refuses if PRUDENT_SECRETS exists.
+#     A source value that ends in a newline is refused by name: recreate that secret with `printf '%s'`.
+task zen:secrets:bundle FROM="DB_URL DB_USERNAME DB_PASSWORD APP_DB_USERNAME APP_DB_PASSWORD ZEN_JOBS_TRIGGER_TOKEN SMTP_USERNAME SMTP_PASSWORD SUPABASE_SECRET_KEY"
+sh scripts/secret_bundle.sh check       # want: has every required key (9 keys); a gap names the key, never a value
+
+# (c) ONE deploy: the migration job (the canary for the mount), the runtime login, the service, then
+#     verify:deploy. --set-secrets replaces the whole list in one call, so there is no revision without
+#     credentials. ~11 minutes (the native build).
+task deploy:persistent
+
+# (d) Before deleting anything, prove it as the deploy cannot. verify:deploy has already failed the run if
+#     the service or the job holds a secret as a variable or does not mount PRUDENT_SECRETS; these show it, and
+#     the last three are what the issue's acceptance list names and no task makes for you:
+gcloud run services describe "$SERVICE_NAME" --project="$GCP_PROJECT" --region="$GCP_REGION" | grep -E 'secretName|secretKeyRef'
+gcloud run jobs describe "$SERVICE_NAME-migrate" --project="$GCP_PROJECT" --region="$GCP_REGION" | grep -E 'secretName|secretKeyRef'
+#     want one `secretName: PRUDENT_SECRETS` from each and NO secretKeyRef;
+#     /api/v1/health/ready answers 200 on the service's origin;
+#     an admin call that uses SUPABASE_SECRET_KEY succeeds (the operator erasure of a throwaway user, ADR-074);
+#     the next scheduler tick returns 2xx:  gcloud scheduler jobs run prudent-jobs-tick --location="$GCP_REGION" --project="$GCP_PROJECT"
+
+# (e) IRREVERSIBLE, and only after (d) is green. No task does it. A revision from before (c) still binds
+#     the nine, so after this a rollback onto one fails at boot: roll forward.
+for s in DB_URL DB_USERNAME DB_PASSWORD APP_DB_USERNAME APP_DB_PASSWORD \
+         ZEN_JOBS_TRIGGER_TOKEN SMTP_USERNAME SMTP_PASSWORD SUPABASE_SECRET_KEY; do
+  gcloud secrets delete "$s" --project="$GCP_PROJECT" --quiet
+done
+
+# (f) The first acceptance criterion, as a command: exactly PRUDENT_SECRETS, exactly one active version.
+task verify:secrets
+```
+
+If (c) fails, nothing is lost: the migration job runs first, so a mount that does not work stops the deploy
+before the service is touched, and the running revision still serves on the nine secrets, which are still
+there. If the job cannot find `DB_*`, the file is not where Quarkus reads it, which is the one thing the
+offline tests cannot show (ADR-154, "Not proven"). Afterwards, record the date, the commit and what (d) showed
+in an ADR, and change this paragraph from "NOT DONE". The invoice criterion (about eight fewer version-months)
+can be read only from the next month's bill.
 
 Every rotation below is `printf '%s' "$VALUE" | GCP_PROJECT=PROJECT task zen:secrets:set KEY=NAME` (jZen's task, with `ZEN_SECRETS_NAME` set
 to `PRUDENT_SECRETS` by the `zen:` include), then a deploy: the file is read when an instance starts, so a new value reaches the running
@@ -206,8 +257,8 @@ owner's. Before relying on it: verify the sender domain with the relay (SPF and 
 real warning to an address you control (a throwaway user whose `last_login_at` you set far enough back
 in the database, then the job's trigger) and read it. **That has not been done**: the code and its
 failure paths are tested against a mock and a relay that always fails, and nothing has authenticated
-against a real relay. `task verify:deploy` checks the service holds the five variables and two secrets;
-it does not send a message. Supabase Auth's own mail can use the same relay once its SMTP settings point
+against a real relay. `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
+holds none of the nine as a variable; it does not send a message. Supabase Auth's own mail can use the same relay once its SMTP settings point
 at it (#186, ADR-079), so the choice of relay is made once for both and must also pass the criterion above
 (it does not rewrite transactional links).
 
@@ -469,7 +520,7 @@ the deploy cleanup's dry run, real run and rerun: three old revisions deleted, f
 verification flow; Cloudflare's DNS-only meaning; liens; Supabase's backup policy and default mail
 sender; `--version-destroy-ttl`.
 
-**Never done:** the move from nine secrets to `PRUDENT_SECRETS` on a real project (ADR-154 is proven by tests that stub `gcloud` and by SmallRye against
+**Never done:** the move from nine secrets to `PRUDENT_SECRETS` on a real project (sequence in section 3; ADR-154 is proven by tests that stub `gcloud` and by SmallRye against
 Prudent's own `application.properties`; whether Cloud Run mounts the file where Quarkus reads it, whether the job's `APP_DB_*` references arrive
 unexpanded, and what `verify:deploy` reads back from a real service are all unseen); a registry version deleted by the cleanup on this environment (none was due yet; section 4a); a notification fired on a device; the expiry and re-signing of a development build
 (`docs/native-iphone-build.md`); reading back, on a second device, a record written on the first; whether the hourly Scheduler call keeps the Free

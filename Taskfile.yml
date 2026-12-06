@@ -738,6 +738,13 @@ tasks:
                                       which must fail on a bundle with a key removed before the build,
                                       the push or the migration, naming the key.
 
+        test_verify_secrets.py        `task verify:secrets` (ADR-170): a project with one secret and one
+                                      active version passes; a leftover per-key secret, a missing
+                                      bundle, a second enabled or a disabled version, a failed read
+                                      and an answer that is not JSON fail, naming what is wrong and
+                                      printing no value; and that no executable text of the repository
+                                      reads or creates an individual secret.
+
         test_deploy_cleanup.py        the pin and the cleanup (ADR-087, #165): `task deploy:pin` and
                                       `task deploy:cleanup` against a stub gcloud that records its
                                       calls, including a cleanup that fails and must exit non-zero;
@@ -756,6 +763,7 @@ tasks:
       - python3 -m unittest discover -s scripts -p 'test_deploy_origin_tasks.py'
       - python3 -m unittest discover -s scripts -p 'test_public_config.py'
       - python3 -m unittest discover -s scripts -p 'test_secret_bundle.py'
+      - python3 -m unittest discover -s scripts -p 'test_verify_secrets.py'
       - python3 -m unittest discover -s scripts -p 'test_deploy_cleanup.py'
       - python3 -m unittest discover -s scripts -p 'test_with_env_file.py'
 
@@ -1556,8 +1564,8 @@ tasks:
            Each value is read from STDIN, so it is never in a shell history. The first `set` creates
            the secret; every `set` adds a version of the WHOLE file and destroys the older ones,
            because a version left enabled keeps billing (jZen's zen:secrets:set, ADR-091). A value
-           with a newline or a `${` in it is refused by key name, never stored. Nothing here is a
-           `gcloud secrets create` per key any more:
+           with a newline or a `${` in it is refused by key name, never stored. Nothing here creates
+           one secret per key any more:
 
              export GCP_PROJECT=PROJECT
              set_key() { printf '%s' "$2" | task zen:secrets:set KEY="$1"; }
@@ -1618,7 +1626,8 @@ tasks:
                            ZEN_JOBS_TRIGGER_TOKEN SMTP_USERNAME SMTP_PASSWORD SUPABASE_SECRET_KEY; do
                     gcloud secrets delete "$s" --project=PROJECT --quiet
                   done
-                  gcloud secrets list --project=PROJECT      # want: PRUDENT_SECRETS, nothing else
+                  GCP_PROJECT=PROJECT task verify:secrets    # want ok: PRUDENT_SECRETS, nothing else,
+                                                             # one active version (names and states only)
 
                 Cloud Run keeps older revisions, and the ones from before the switch still bind the
                 nine secrets: after (d) a rollback onto one of those fails at boot, so roll forward.
@@ -2116,6 +2125,35 @@ tasks:
         echo "Now run:  SERVICE_URL=${origin} task verify:deploy"
         echo
         echo "These URLs are deliberately not written anywhere in this repository."
+
+  verify:secrets:
+    desc: Assert the project holds Prudent's one Secret Manager secret, with one active version, and nothing else
+    silent: true
+    summary: |
+      The first acceptance criterion of jlogicsoftware/prudent#343 as a command (ADR-170): after a move
+      from one secret per key, `gcloud secrets list` shows exactly PRUDENT_SECRETS, and that secret has
+      exactly one ACTIVE version. Secret Manager bills per active version, and a disabled version is as
+      active as an enabled one; a destroyed one is not billed and is ignored.
+
+      Run it AFTER the nine old secrets are deleted (runbook step 2, "MOVING AN EXISTING DEPLOYMENT",
+      step d), never before: with them still there it fails, naming each one, which is correct. It is
+      deliberately not part of `verify:deploy` or `deploy:persistent`, which run before the deletion
+      and must be green on the way to it. It keeps being useful afterwards: a secret made by hand, or a
+      rotation that left an older version enabled, fails the next run, naming it.
+
+      It lists names and states and never reads a value (scripts/verify_secrets.py, held by
+      scripts/test_verify_secrets.py in test:deploy-origin). Needs GCP_PROJECT, and an account that may
+      list secrets and their versions.
+    cmds:
+      - |
+        set -eu
+        if [ -z "${GCP_PROJECT:-}" ]; then
+          echo "GCP_PROJECT is not set; verify:secrets will not guess which project to read." >&2
+          exit 1
+        fi
+        # The name comes from the one place that owns it, so the audit and the mount cannot differ.
+        secret=$(sh scripts/secret_bundle.sh name)
+        python3 scripts/verify_secrets.py --project="${GCP_PROJECT}" --secret="${secret}"
 
   verify:deploy:
     desc: Assert a deployed Prudent is actually correct — configuration included, not just code
