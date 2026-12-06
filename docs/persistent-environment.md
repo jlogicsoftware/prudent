@@ -156,9 +156,10 @@ authenticated sending domain and a relay are #186; Prudent's own template in `en
 and gated in the repository (below) but **not yet applied to this environment**.
 *The framework's:* `zen-identity` gives GoTrue only a `redirect_to`, so the link is
 `https://<project-ref>.supabase.co/auth/v1/verify?…`, a host that is neither the sender nor the product.
-A template cannot fix that, and the framework has no route a one-time token could land on; that is
-jZenDev/jZen#154, consumed here by #188. **Until #188 the link still names the Supabase project's host,
-whatever the sender and the template say.** Nothing in this section was changed in the environment: the
+A template could not fix that while the framework had no route a one-time token could land on; that was
+jZenDev/jZen#154, which landed in jZen `103f7b9` (inside the current pin) and is consumed in the repository by #188 (ADR-170).
+**The environment still sends the link that names the Supabase project's host, until the service that serves
+`/auth/confirm` is deployed and the templates of the next paragraph are applied to the project, in that order.** Nothing in this section was changed in the environment: the
 default sender and template are what is running. What the mail actually contains was not inspected for
 this record; it rests on the owner's description. A relay that rewrites links (a tracking redirect, an
 open pixel) would reintroduce the same symptom with a good sender, and `bugeater-quarkus` met exactly that
@@ -167,17 +168,32 @@ below.
 
 **Prudent's own sign-up and recovery mail (ADR-084, #187).** `supabase/templates/confirmation.html` and
 `recovery.html` hold English, Ukrainian and Polish in one body each (GoTrue sends one template per type and the
-calls carry no language), with the subject naming all three; they carry only `{{ .ConfirmationURL }}` and
-`{{ .Email }}`, so no host and no ledger data is in them. A hosted project does not read
+calls carry no language), with the subject naming all three; they carry only `{{ .SiteURL }}`, `{{ .TokenHash }}`,
+`{{ .RedirectTo | urlquery }}` and `{{ .Email }}`, so no host (the link is the project's Site URL plus `/auth/confirm`, ADR-170) and no ledger data is in them. A hosted project does not read
 `supabase/config.toml`, so they reach it only through the Management API (or by pasting them into
 Authentication → Email Templates). With `SUPABASE_ACCESS_TOKEN` (a personal access token, minted for the
 session and revoked afterwards) and `SUPABASE_PROJECT_REF` of the environment in the shell:
 
 ```sh
-task verify:mail-templates          # offline: placeholders, hosts, languages, subjects; also in CI
+task verify:mail-templates          # offline: placeholders, the exact link, hosts, languages, subjects; also in CI
 task verify:mail-templates:hosted   # GET config/auth; fails, naming each field, when the project differs
-task deploy:mail-templates          # PATCH the four fields, then the same comparison; run deliberately
+task deploy:mail-templates          # refuses unless the Site URL serves /auth/confirm; then PATCH the four fields and compare
 ```
+
+**The order, and why the apply step enforces it (ADR-170, #188).** The templates link to `{{ .SiteURL }}/auth/confirm`. Until the
+application at the project's Site URL serves that route, `GET /auth/confirm` is a 404 and every mail sent with the new templates is a
+dead link (`bugeater-quarkus#496` hit this). So, in this order:
+
+1. Set the project's **Site URL** to the service origin (`WEB_API_URL`: scheme and host, no path, no trailing slash) and keep
+   `prudent://auth-callback` in its Redirect URLs (jZen ADR-019), with the same `PATCH` on `config/auth` (`site_url`,
+   `uri_allow_list`) as above. A wrong Site URL breaks every new link.
+2. Deploy the service (`task deploy:persistent`, owner-run) and run `task verify:deploy`; it now fails when `GET /auth/confirm` is not jZen's
+   landing page or the service's `AUTH_REDIRECT_URIS` lacks the native address.
+3. Only then `task deploy:mail-templates`. It reads the project, probes `/auth/confirm` at the project's own Site URL and **sends no write** while the
+   probe, the Site URL (a bare https origin, equal to `WEB_API_URL` when that is exported) or the Redirect URLs are wrong. The refusal says "Nothing was written".
+
+What this cannot do: it sees the service at the moment of the write, not a rollback afterwards (run `task verify:deploy` after any deploy), and it cannot know a
+Site URL is the origin you meant unless `WEB_API_URL` is exported. Rolling the templates back is the same task with the previous files, or the dashboard.
 
 The fields are `mailer_subjects_confirmation`, `mailer_templates_confirmation_content`,
 `mailer_subjects_recovery` and `mailer_templates_recovery_content` of `PATCH`/`GET
@@ -189,10 +205,13 @@ because nothing in Prudent can send them, and the password-changed and e-mail-ch
 enabled until the sender is settled (#186), all in ADR-084. Locally, `task run:supabase` shows the recovery
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
 **What was and was not tried:** the templates were rendered with sample values in Chromium (light and dark, 375
-and 700 px) and the gate and the scripts' tests pass; **no mail client (Gmail, Outlook, Apple Mail) was tried, no
-real message was received, the real Management API was not called, the local stack was not restarted with the
-templates, and this environment still sends Supabase's default template.** Run the apply, send a real
-registration to an address you control, and record the date and the client here.
+and 700 px) before #188 changed their link, and **the new link was not re-rendered or opened anywhere**; the gate, the hosted check against a stub of the API and a stub of the landing page, and
+`AuthConfirmRouteTest` against Prudent's own server pass. **No mail client (Gmail, Outlook, Apple Mail) was tried, no
+real message was received, the real Management API was not called, nothing was deployed, the local stack was not restarted with the
+templates, the Continue hand-off into the app was not seen, and this environment still sends Supabase's default template.** (A `task run:supabase` inbox would now show the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.)
+After the three steps above, send a real registration and a real recovery to an address you control, and check that **no address in the mail, the
+browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue opens the app and the person is signed in; record the date, the client
+and the device here.
 
 **The mail relay (ADR-073).** The persistent environment has one now: its `SMTP_USERNAME` and `SMTP_PASSWORD`
 secrets were created on 2026-11-01 and every revision since carries the three mail values (the deploy of
@@ -486,8 +505,8 @@ an undelete; a deployer without Owner.
   (section 5) means a new build as well as a new bundle. Its signing lapses on a schedule that was not
   observed.
 - **The sign-up and recovery mail is not fit for anyone but the owner** (ADR-079): the sender and relay
-  (#186), the templates in three languages (#187: written and gated, **not yet applied** to this
-  environment), and the link that still names the Supabase project's host until #188 consumes jZenDev/jZen#154. The relay must not rewrite links, and it is the
+  (#186), the templates in three languages (#187, and since ADR-170 linking to `/auth/confirm`: written and gated, **not yet applied** to this
+  environment, and to be applied only after a redeploy that serves the route), and #188's acceptance on a real iPhone, which waits for both. The relay must not rewrite links, and it is the
   same relay the dormancy warning needs.
 - **The deployed service is behind `main` by what landed after 2026-11-22.** That deploy ran `7e9bb65`, with the
   privacy routes, the readiness probe, the dormancy mail, the mail relay and `SUPABASE_SECRET_KEY`. What it lacks

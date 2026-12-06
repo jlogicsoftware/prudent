@@ -444,8 +444,9 @@ proof of concept on `*.run.app`, Supabase Free with **no backups** (ADR-068, ADR
 build (ADR-078, #155, `docs/native-iphone-build.md`): registration, the mail, the return through
 `prudent://auth-callback`, a balance, an account and an expense, once, by hand — no task builds or
 installs it, and no notification or re-signing has been seen. The sign-up mail it sent was almost empty and
-its link named the Supabase project's host, which reads as phishing: the sender and relay (#186) and consuming jZen's
-own-origin link (jZenDev/jZen#154, #188) are open (ADR-079). Prudent's own `en`/`uk`/`pl` templates (#187, ADR-084) are written in
+its link named the Supabase project's host, which reads as phishing: the sender and relay (#186) are open, and consuming jZen's
+own-origin link (jZenDev/jZen#154, already in the pin; #188) is built in the repository by ADR-170 and applied nowhere: the templates link to
+`{{ .SiteURL }}/auth/confirm?token_hash=…`, `verify:deploy` checks that route, and `deploy:mail-templates` writes nothing until the project's Site URL serves it (ADR-079). Prudent's own `en`/`uk`/`pl` templates (#187, ADR-084) are written in
 `supabase/templates/`, gated offline by `task verify:mail-templates` and compared with, or written to, the hosted project by
 `task verify:mail-templates:hosted` / `task deploy:mail-templates` — **not yet applied** to the persistent environment, no mail
 client tried, the real Management API not yet called. It holds test data only; real finances

@@ -4,10 +4,13 @@
 Against a stub of the Management API's `config/auth` endpoint on a local port, never the real one:
 the stub keeps whatever it is PATCHed (or, in one test, quietly does not), so each verdict the
 script gives is checked against a project that is in sync, one that differs, one that lost the
-write, and one that refuses the token.
+write, and one that refuses the token. The origin a project's Site URL names is a second local
+server (scripts/landing_stub.py), so the order rule of ADR-170 is proven too: no template is written
+while that origin does not serve `/auth/confirm`.
 """
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -19,6 +22,7 @@ REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "hosted_mail_templates.py"
 sys.path.insert(0, str(REPO / "scripts"))
 from hosted_mail_templates import wanted  # noqa: E402
+from landing_stub import Landing, NoRoute, RefusesNativeReturn, Server, Shell  # noqa: E402
 
 REF = "testprojectref"
 
@@ -65,20 +69,41 @@ class Project:
         self.server.server_close()
 
 
-def run(mode, project=None, env=None):
-    environment = {"PATH": os.environ["PATH"]}
+def run(mode, project=None, env=None, **extra):
+    environment = {"PATH": os.environ["PATH"], "ALLOW_INSECURE_SITE_URL": "1",
+                   "ORIGIN_ATTEMPTS": "1", "ORIGIN_RETRY_SECONDS": "0"}
     if project:
         environment["SUPABASE_API_URL"] = project.url
     environment.update(env if env is not None else {"SUPABASE_ACCESS_TOKEN": "tok", "SUPABASE_PROJECT_REF": REF})
+    environment.update(extra)
     return subprocess.run([sys.executable, "-I", str(SCRIPT), mode], capture_output=True, text=True, env=environment)
 
 
+def hosted_project(want, origin, **overrides):
+    """The state of a project whose Site URL is `origin` and whose Redirect URLs hold the native return."""
+    state = dict(want, site_url=origin, uri_allow_list=f"{origin}/auth/callback,prudent://auth-callback")
+    state.update(overrides)
+    return state
+
+
 class Hosted(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.site = Server(Landing)
+        cls.site.__enter__()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.site.__exit__()
+
     def setUp(self):
         self.want = wanted(REPO)
 
+    def state(self, **overrides):
+        return hosted_project(self.want, self.site.origin, **overrides)
+
     def test_in_sync_passes_and_changes_nothing(self):
-        with Project(self.want) as p:
+        with Project(self.state()) as p:
             r = run("check", p)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual([m for m, *_ in p.requests], ["GET"])
@@ -86,7 +111,7 @@ class Hosted(unittest.TestCase):
             self.assertEqual(p.requests[0][2], "Bearer tok")
 
     def test_a_different_body_fails_and_names_the_field(self):
-        state = dict(self.want, mailer_templates_recovery_content="<p>Supabase default</p>")
+        state = self.state(mailer_templates_recovery_content="<p>Supabase default</p>")
         with Project(state) as p:
             r = run("check", p)
             self.assertEqual(r.returncode, 1, r.stdout)
@@ -95,35 +120,116 @@ class Hosted(unittest.TestCase):
             self.assertEqual([m for m, *_ in p.requests], ["GET"], "check must not write")
 
     def test_a_different_subject_fails(self):
-        with Project(dict(self.want, mailer_subjects_confirmation="Confirm Your Signup")) as p:
+        with Project(self.state(mailer_subjects_confirmation="Confirm Your Signup")) as p:
             r = run("check", p)
             self.assertEqual(r.returncode, 1)
             self.assertIn("mailer_subjects_confirmation", r.stdout)
 
     def test_a_field_the_api_did_not_return_fails(self):
-        state = {k: v for k, v in self.want.items() if k != "mailer_subjects_recovery"}
+        state = {k: v for k, v in self.state().items() if k != "mailer_subjects_recovery"}
         with Project(state) as p:
             r = run("check", p)
             self.assertEqual(r.returncode, 1)
             self.assertIn("mailer_subjects_recovery", r.stdout)
 
     def test_a_trailing_newline_is_not_a_difference(self):
-        state = {k: v + "\n" for k, v in self.want.items()}
+        state = {k: v + "\n" for k, v in self.state().items()}
         with Project(state) as p:
             self.assertEqual(run("check", p).returncode, 0)
 
     def test_apply_writes_then_reads_back(self):
-        with Project({"mailer_templates_recovery_content": "old"}) as p:
+        with Project(self.state(mailer_templates_recovery_content="old")) as p:
             r = run("apply", p)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertEqual([m for m, *_ in p.requests], ["PATCH", "GET"])
+            # Read first (the order rule needs the Site URL), then write, then read back.
+            self.assertEqual([m for m, *_ in p.requests], ["GET", "PATCH", "GET"])
             self.assertEqual(p.state["mailer_subjects_confirmation"], self.want["mailer_subjects_confirmation"])
 
     def test_apply_that_the_api_did_not_keep_fails(self):
-        with Project({}, keeps=False) as p:
+        with Project(self.state(mailer_templates_confirmation_content="old"), keeps=False) as p:
             r = run("apply", p)
             self.assertEqual(r.returncode, 1, r.stdout)
             self.assertIn("mailer_templates_confirmation_content", r.stdout)
+
+    # --- ADR-170: the route is deployed BEFORE the templates that point at it are applied -------------
+
+    def refused(self, state, handler=None, **extra):
+        """`apply` against `state`: it must fail, name the problem, and send no PATCH."""
+        with Project(state) as p:
+            r = run("apply", p, **extra)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertEqual([m for m, *_ in p.requests], ["GET"], "a refused apply must not write")
+            self.assertIn("Nothing was written", r.stdout)
+            return r.stdout
+
+    def test_apply_refuses_while_the_site_url_has_no_route(self):
+        with Server(NoRoute) as dead:
+            out = self.refused(hosted_project(self.want, dead.origin))
+        self.assertIn("answered 404", out)
+        self.assertIn("dead link", out)
+
+    def test_apply_refuses_while_the_site_url_serves_only_a_web_shell(self):
+        with Server(Shell) as shell:
+            out = self.refused(hosted_project(self.want, shell.origin))
+        self.assertIn("/auth/confirm at the Site URL", out)
+
+    def test_apply_refuses_while_the_service_lacks_the_native_return_address(self):
+        with Server(RefusesNativeReturn) as s:
+            out = self.refused(hosted_project(self.want, s.origin))
+        self.assertIn("AUTH_REDIRECT_URIS", out)
+
+    def test_apply_refuses_when_nothing_answers_at_the_site_url(self):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        out = self.refused(hosted_project(self.want, f"http://127.0.0.1:{port}"))
+        self.assertIn("did not answer", out)
+
+    def test_the_probe_reads_the_origin_the_project_holds_not_one_the_caller_names(self):
+        Landing.hits = []
+        try:
+            with Server(NoRoute) as dead, Project(hosted_project(self.want, dead.origin)) as p:
+                r = run("apply", p, WEB_API_URL=self.site.origin)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertEqual(Landing.hits, [], "the good origin was probed in place of the project's Site URL")
+        finally:
+            Landing.hits = None
+
+    def test_a_site_url_with_a_path_or_a_slash_is_refused(self):
+        for site in (self.site.origin + "/", self.site.origin + "/app"):
+            out = self.refused(self.state(site_url=site))
+            self.assertIn("not a bare https origin", out)
+            self.assertIn("not probed", out)
+
+    def test_an_http_site_url_is_refused_without_the_test_switch(self):
+        with Project(self.state()) as p:
+            r = run("apply", p, ALLOW_INSECURE_SITE_URL="0")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("not a bare https origin", r.stdout)
+
+    def test_a_missing_site_url_is_refused(self):
+        out = self.refused({k: v for k, v in self.state().items() if k != "site_url"})
+        self.assertIn("site_url: the project has none", out)
+
+    def test_the_supabase_host_is_never_the_site_url(self):
+        out = self.refused(self.state(site_url="https://abcdefgh.supabase.co"))
+        self.assertIn("the Supabase project's own host", out)
+
+    def test_a_site_url_other_than_the_service_origin_is_refused(self):
+        out = self.refused(self.state(), WEB_API_URL="https://prudent.example.org")
+        self.assertIn("is not the service origin `https://prudent.example.org`", out)
+
+    def test_a_project_without_the_native_return_address_is_refused(self):
+        out = self.refused(self.state(uri_allow_list=f"{self.site.origin}/auth/callback"))
+        self.assertIn("prudent://auth-callback", out)
+
+    def test_check_fails_on_the_same_problems_and_still_writes_nothing(self):
+        with Server(NoRoute) as dead, Project(hosted_project(self.want, dead.origin)) as p:
+            r = run("check", p)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("answered 404", r.stdout)
+            self.assertEqual([m for m, *_ in p.requests], ["GET"])
 
     def test_a_refused_token_fails_without_echoing_the_response(self):
         with Project({"secret": "do-not-print"}, status=401) as p:
