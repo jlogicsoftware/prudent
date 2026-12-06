@@ -32,12 +32,31 @@ LANDING = (b'<!doctype html><html><body><main><h1>Continue</h1>'
            b'</main></body></html>')
 HEALTH = b'{"status":"ok","service":"prudent-server","timestampMs":"1"}'
 
-# What `gcloud` is made to say. Each is read from the environment of the task under test. There is
-# deliberately no `secrets` case: the origin checks no longer read a secret (#166), so a call to one
-# reaches the catch-all and fails the task, which is how these tests would notice it coming back.
+_HELPER = str(Path(__file__).resolve().parent / "secret_bundle.sh")
+# The value the migration job is given for the mail login, from the one place that owns it.
+PLACEHOLDER = subprocess.run(["sh", _HELPER, "placeholder"], check=True, capture_output=True,
+                             text=True).stdout.strip()
+
+# What `gcloud` is made to say. Each is read from the environment of the task under test. The ORIGIN
+# checks read no secret (#166), so a `secrets` call from them reaches nothing they should have made;
+# the one `secrets` case below serves the two bundles to `verify:deploy`'s content check (ADR-172),
+# which needs a project and a service name, and which `STUB_SERVICE_BUNDLE` and `STUB_MIGRATE_BUNDLE`
+# override (set but empty is a bundle with nothing in it). Unset means the one right bundle.
 GCLOUD_STUB = """#!/bin/sh
 case "$1 $2" in
   "auth print-access-token") echo token ;;
+  "secrets list")
+    echo '[{"name":"projects/1/secrets/PRUDENT_SECRETS"},{"name":"projects/1/secrets/PRUDENT_SECRETS_MIGRATE"}]' ;;
+  "secrets versions")
+    case "$*" in
+      *--secret=PRUDENT_SECRETS_MIGRATE*)
+        if [ "${STUB_MIGRATE_BUNDLE+set}" = set ]; then printf '%s\n' "${STUB_MIGRATE_BUNDLE}"
+        else printf 'DB_PASSWORD=ddl-password\nDB_URL=jdbc:postgresql://h:5432/postgres\nDB_USERNAME=ddl-user\n'; fi ;;
+      *--secret=PRUDENT_SECRETS*)
+        if [ "${STUB_SERVICE_BUNDLE+set}" = set ]; then printf '%s\n' "${STUB_SERVICE_BUNDLE}"
+        else printf 'APP_DB_PASSWORD=rt-password\nAPP_DB_USERNAME=rt-user\nDB_URL=jdbc:postgresql://h:5432/postgres\nSMTP_PASSWORD=p\nSMTP_USERNAME=u\nSUPABASE_SECRET_KEY=sb_secret_x\nZEN_JOBS_TRIGGER_TOKEN=t\n'; fi ;;
+      *) echo "stub gcloud: unexpected secret: $*" >&2; exit 99 ;;
+    esac ;;
   "projects describe")
     [ -z "${STUB_FAIL_DESCRIBE:-}" ] || { echo "stub: describe failed" >&2; exit 1; }
     echo "${STUB_PROJECT_NUMBER:-}" ;;
@@ -56,32 +75,36 @@ case "$1 $2" in
       *) echo "${STUB_STATUS_URL:-}" ;;
     esac ;;
   "run jobs")
-    # The migration job (ADR-154), the same four reads one level deeper. Unset means the one right
-    # answer: the file mounted where Quarkus reads it, and APP_DB_* pointed back at DB_*.
+    # The migration job (ADR-154, ADR-172), the same four reads one level deeper. Unset means the one
+    # right answer: ITS file (PRUDENT_SECRETS_MIGRATE) mounted where Quarkus reads it, and the mail
+    # login given as the placeholder.
     [ -z "${STUB_FAIL_JOB:-}" ] || { echo "stub: job describe failed" >&2; exit 1; }
     case "$*" in
       *secret.items*) printf '%s\n' "${STUB_JOB_VOLPATH-application.properties}" ;;
       *volumeMounts*) printf '%s\n' "${STUB_JOB_MOUNT-/work/config}" ;;
-      *--flatten=spec.template.spec.template.spec.volumes*) printf '%s\n' "${STUB_JOB_VOLUMES-PRUDENT_SECRETS}" ;;
+      *--flatten=spec.template.spec.template.spec.volumes*) printf '%s\n' "${STUB_JOB_VOLUMES-PRUDENT_SECRETS_MIGRATE}" ;;
       *--flatten*)
-        # An if, not `${VAR-default}`: the default holds a `}` of its own.
         if [ "${STUB_JOB_ENV+set}" = set ]; then printf '%s\n' "${STUB_JOB_ENV}"
-        else printf '%s\n' 'APP_DB_USERNAME,${DB_USERNAME},' 'APP_DB_PASSWORD,${DB_PASSWORD},'; fi ;;
+        else printf '%s\n' 'SMTP_USERNAME,@PLACEHOLDER@,' 'SMTP_PASSWORD,@PLACEHOLDER@,'; fi ;;
       *) echo "stub gcloud: unexpected jobs call: $*" >&2; exit 99 ;;
     esac ;;
   *) echo "stub gcloud: unexpected call: $*" >&2; exit 99 ;;
 esac
-"""
+""".replace("@PLACEHOLDER@", PLACEHOLDER)
 
 
 PUBLIC = ("SUPABASE_URL", "SUPABASE_KEY", "SITE_URL", "CORS_ORIGINS", "AUTH_REDIRECT_URI", "AUTH_REDIRECT_URIS",
           "SMTP_HOST", "SMTP_PORT", "SMTP_FROM")
-# The nine secrets, which live in ONE mounted file and so must be NO variable of the service at all
-# (ADR-154): not a reference to a Secret Manager secret, and not a literal.
-# The list is scripts/secret_bundle.sh's, the one owner; test_secret_bundle.py pins its contents.
-SECRET_KEYS = tuple(subprocess.run(
-    ["sh", str(Path(__file__).resolve().parent / "secret_bundle.sh"), "keys"],
-    check=True, capture_output=True, text=True).stdout.split())
+# The nine secrets, which live in the TWO mounted files and so must be NO variable of the service at all
+# (ADR-154, ADR-172): not a reference to a Secret Manager secret, and not a literal. DB_USERNAME and
+# DB_PASSWORD, the DDL pair, are the job's file alone.
+# The lists are scripts/secret_bundle.sh's, the one owner; test_secret_bundle.py pins their contents.
+SERVICE_BUNDLE_KEYS = tuple(subprocess.run(["sh", _HELPER, "keys", "service"], check=True,
+                                           capture_output=True, text=True).stdout.split())
+MIGRATE_BUNDLE_KEYS = tuple(subprocess.run(["sh", _HELPER, "keys", "migrate"], check=True,
+                                           capture_output=True, text=True).stdout.split())
+SECRET_KEYS = tuple(sorted(set(SERVICE_BUNDLE_KEYS) | set(MIGRATE_BUNDLE_KEYS)))
+DDL_KEYS = ("DB_USERNAME", "DB_PASSWORD")
 
 
 def service_env(site_url, secret=(), absent=(), plain=(), bound=()):
@@ -332,7 +355,8 @@ class VerifyDeployOrigin(TaskCase):
 
 class PublicConfigOnTheService(TaskCase):
     """verify:deploy asserts the public values of the RUNNING service are plain values and that its
-    secrets are one mounted file and no variable (ADR-154)."""
+    secrets are one mounted file and no variable (ADR-154), and that the service holds no DDL
+    credential, as a variable or in the file it mounts (ADR-172, #156)."""
 
     SERVICE = dict(GCP_PROJECT="p", GCP_REGION="r", SERVICE_NAME="svc")
 
@@ -390,7 +414,64 @@ class PublicConfigOnTheService(TaskCase):
             with self.subTest(name=name), Server(Prudent) as s:
                 rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin, plain=(name,)))
                 self.assertNotEqual(rc, 0, out)
-                self.assertIn(f"FAIL  {name} is a plain environment variable of the service", out)
+                self.assertRegex(out, rf"FAIL  {name}(, a DDL credential,)? is a plain environment variable of the service")
+
+    def test_a_ddl_credential_on_the_service_is_called_one(self):
+        # The point of #156: it is what a compromised service could use to bypass row-level security.
+        for name in DDL_KEYS:
+            with self.subTest(name=name), Server(Prudent) as s:
+                rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin, plain=(name,)))
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn(f"FAIL  {name}, a DDL credential, is a plain environment variable of the service", out)
+
+    def test_a_ddl_credential_bound_as_a_secret_variable_of_the_service_fails_by_name(self):
+        for name in DDL_KEYS:
+            with self.subTest(name=name), Server(Prudent) as s:
+                rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin, bound=(name,)))
+                self.assertNotEqual(rc, 0, out)
+                self.assertRegex(out, rf"FAIL  still bound as Secret Manager environment variables on the service: .*\b{name}\b")
+
+    # ---- what the two mounted files hold, which no name can show (ADR-172)
+
+    def test_right_bundles_are_reported_as_such(self):
+        with Server(Prudent) as s:
+            rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("ok    the bundles hold the keys they should and none that belong to the other", out)
+
+    def test_a_service_bundle_holding_the_ddl_pair_fails_by_name_even_when_no_variable_does(self):
+        # The mounted FILE is where the DDL pair would hide: no variable of the service names it, and
+        # every status check passes. Both keys are named, and no value is printed.
+        bundle = "APP_DB_PASSWORD=rt-secret\nAPP_DB_USERNAME=rt-user\nDB_PASSWORD=ddl-secret\nDB_URL=jdbc:postgresql://h:5432/postgres\nDB_USERNAME=ddl-user\nSMTP_PASSWORD=p\nSMTP_USERNAME=u\nSUPABASE_SECRET_KEY=sb_secret_x\nZEN_JOBS_TRIGGER_TOKEN=t"
+        with Server(Prudent) as s:
+            rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin), STUB_SERVICE_BUNDLE=bundle)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("PRUDENT_SECRETS must not hold: DB_USERNAME DB_PASSWORD", out)
+        self.assertIn("FAIL  the bundles are not what the deploy requires", out)
+        self.assertNotIn("ddl-secret", out)
+        self.assertNotIn("ddl-user", out)
+
+    def test_a_job_bundle_holding_a_service_key_fails_by_name(self):
+        bundle = "APP_DB_USERNAME=rt-user\nDB_PASSWORD=ddl-secret\nDB_URL=jdbc:postgresql://h:5432/postgres\nDB_USERNAME=ddl-user"
+        with Server(Prudent) as s:
+            rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin), STUB_MIGRATE_BUNDLE=bundle)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("PRUDENT_SECRETS_MIGRATE must not hold: APP_DB_USERNAME", out)
+
+    def test_a_bundle_missing_a_key_fails_by_name(self):
+        with Server(Prudent) as s:
+            rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin),
+                                      STUB_MIGRATE_BUNDLE="DB_URL=jdbc:postgresql://h:5432/postgres\nDB_USERNAME=u")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("DB_PASSWORD", out)
+
+    def test_a_db_url_that_differs_between_the_bundles_fails(self):
+        with Server(Prudent) as s:
+            rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin),
+                                      STUB_MIGRATE_BUNDLE="DB_PASSWORD=p\nDB_URL=jdbc:postgresql://other:5432/postgres\nDB_USERNAME=u")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("DB_URL in PRUDENT_SECRETS is not the DB_URL in PRUDENT_SECRETS_MIGRATE", out)
+        self.assertNotIn("other:5432", out)
 
     def test_a_service_that_mounts_no_secret_fails(self):
         # No credentials, so it cannot start; the last good revision keeps serving, which is why a
@@ -401,7 +482,7 @@ class PublicConfigOnTheService(TaskCase):
         self.assertIn("FAIL  the service mounts no secret", out)
 
     def test_a_service_that_mounts_another_secret_or_more_than_one_fails(self):
-        for volumes in ("ZEN_SECRETS", "PRUDENT_SECRETS\nZEN_SECRETS"):
+        for volumes in ("ZEN_SECRETS", "PRUDENT_SECRETS\nZEN_SECRETS", "PRUDENT_SECRETS_MIGRATE"):
             with self.subTest(volumes=volumes), Server(Prudent) as s:
                 rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin),
                                           STUB_SERVICE_VOLUMES=volumes)
@@ -425,42 +506,64 @@ class PublicConfigOnTheService(TaskCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("ok    the service mounts it at /work/config/application.properties", out)
 
-    # ---- the migration job holds the same file, and must stay on the DDL role (ADR-154)
+    # ---- the migration job holds ITS OWN file, the one with the DDL pair (ADR-172)
 
     def test_a_right_migration_job_passes(self):
         with Server(Prudent) as s:
             rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin))
         self.assertEqual(rc, 0, out)
         for line in ("ok    no environment variable of the migration job is a Secret Manager reference",
-                     "ok    the migration job mounts PRUDENT_SECRETS, and only that",
+                     "ok    the migration job mounts PRUDENT_SECRETS_MIGRATE, and only that",
                      "ok    the migration job mounts it at /work/config/application.properties",
-                     "ok    the migration job's APP_DB_USERNAME points at the DDL role",
-                     "ok    the migration job's APP_DB_PASSWORD points at the DDL role"):
+                     "ok    SMTP_USERNAME of the migration job is the placeholder, no credential",
+                     "ok    SMTP_PASSWORD of the migration job is the placeholder, no credential"):
             self.assertIn(line, out)
 
     def test_a_job_with_a_secret_still_bound_as_a_variable_fails_by_name(self):
-        env = "DB_PASSWORD,,DB_PASSWORD\nAPP_DB_USERNAME,${DB_USERNAME},\nAPP_DB_PASSWORD,${DB_PASSWORD},"
+        env = f"DB_PASSWORD,,DB_PASSWORD\nSMTP_USERNAME,{PLACEHOLDER},\nSMTP_PASSWORD,{PLACEHOLDER},"
         with Server(Prudent) as s:
             rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin), STUB_JOB_ENV=env)
         self.assertNotEqual(rc, 0, out)
         self.assertRegex(out, r"FAIL  still bound .*on the migration job: .*DB_PASSWORD")
 
     def test_a_job_holding_a_secret_as_a_plain_variable_fails_by_name(self):
-        env = "DB_URL,jdbc:postgresql://h/db,\nAPP_DB_USERNAME,${DB_USERNAME},\nAPP_DB_PASSWORD,${DB_PASSWORD},"
+        env = f"DB_URL,jdbc:postgresql://h/db,\nSMTP_USERNAME,{PLACEHOLDER},\nSMTP_PASSWORD,{PLACEHOLDER},"
         with Server(Prudent) as s:
             rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin), STUB_JOB_ENV=env)
         self.assertNotEqual(rc, 0, out)
         self.assertIn("FAIL  DB_URL is a plain environment variable of the migration job", out)
 
-    def test_a_job_whose_app_db_is_not_pointed_back_at_the_ddl_role_fails(self):
-        # Absent, empty (which SmallRye does not fall back on) and a literal role are all wrong: the
-        # job would open its datasource as the role that cannot do DDL, or as none.
-        for env in ("", "APP_DB_USERNAME,,\nAPP_DB_PASSWORD,,",
-                    "APP_DB_USERNAME,zen_runtime.ref,\nAPP_DB_PASSWORD,${DB_PASSWORD},"):
+    def test_a_job_given_the_runtime_role_as_variables_fails(self):
+        # The trap of #343, from the other side: APP_DB_* on the job would put its datasource on the
+        # role that cannot do DDL, and a literal one is a credential in configuration.
+        for name in ("APP_DB_USERNAME", "APP_DB_PASSWORD"):
+            env = f"{name},zen_runtime.ref,\nSMTP_USERNAME,{PLACEHOLDER},\nSMTP_PASSWORD,{PLACEHOLDER},"
+            with self.subTest(name=name), Server(Prudent) as s:
+                rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin), STUB_JOB_ENV=env)
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn(f"FAIL  {name} is a plain environment variable of the migration job", out)
+
+    def test_a_job_with_the_real_mail_login_instead_of_the_placeholder_fails(self):
+        env = f"SMTP_USERNAME,relay-user,\nSMTP_PASSWORD,{PLACEHOLDER},"
+        with Server(Prudent) as s:
+            rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin), STUB_JOB_ENV=env)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("FAIL  SMTP_USERNAME of the migration job is not the placeholder", out)
+        self.assertNotIn("relay-user", out)
+
+    def test_a_job_without_the_placeholders_fails_because_the_image_would_not_boot(self):
+        for env in ("", f"SMTP_USERNAME,{PLACEHOLDER},"):
             with self.subTest(env=env), Server(Prudent) as s:
                 rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin), STUB_JOB_ENV=env)
                 self.assertNotEqual(rc, 0, out)
-                self.assertIn("FAIL  the migration job's APP_DB_", out)
+                self.assertIn("is absent from the migration job", out)
+
+    def test_a_job_that_mounts_the_services_bundle_fails(self):
+        # With APP_DB_* in its file the job would open its datasource as zen_runtime and not migrate.
+        with Server(Prudent) as s:
+            rc, out = self.run_verify(s.origin, STUB_SERVICE_ENV=service_env(s.origin), STUB_JOB_VOLUMES="PRUDENT_SECRETS")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("FAIL  the migration job mounts PRUDENT_SECRETS, not exactly PRUDENT_SECRETS_MIGRATE", out)
 
     def test_a_job_that_mounts_nothing_or_the_file_in_the_wrong_place_fails(self):
         for kw, text in ((dict(STUB_JOB_VOLUMES=""), "FAIL  the migration job mounts no secret"),

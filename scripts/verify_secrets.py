@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Assert that a project holds Prudent's one Secret Manager secret and nothing else (ADR-171).
+"""Assert that a project holds Prudent's Secret Manager secrets and nothing else (ADR-171, ADR-172).
 
 This is jlogicsoftware/prudent#343's first acceptance criterion as a command: "`gcloud secrets list`
-returns exactly 1 secret with 1 enabled version". It is what proves a move from one-secret-per-key
-is finished, and it keeps proving it: a secret created by hand, or a rotation that left an older
-version enabled, makes the next run fail naming it.
+returns exactly 1 secret with 1 enabled version", as ADR-172 refined it: Prudent keeps TWO secrets, the
+service's and the migration job's, each with exactly one enabled version. It is what proves a move from
+one-secret-per-key is finished, and it keeps proving it: a secret created by hand, or a rotation that
+left an older version enabled, makes the next run fail naming it.
 
 Secret Manager bills per ACTIVE secret version, and a DISABLED version is as active as an enabled
 one, so a bundle that holds one enabled and one disabled version is a failure here. A DESTROYED
@@ -13,10 +14,11 @@ version is not billed and is ignored.
 It reads names and states only (`secrets list`, `secrets versions list`). It never reads a secret's
 value, so nothing it prints can be one.
 
-    verify_secrets.py --project=PROJECT --secret=PRUDENT_SECRETS
+    verify_secrets.py --project=PROJECT --secret=PRUDENT_SECRETS --secret=PRUDENT_SECRETS_MIGRATE
 
-Exit 0 when the project holds exactly that secret with exactly one active version, which is enabled;
-non-zero otherwise, with every problem listed. Written to Python 3.9 like the other scripts.
+Exit 0 when the project holds exactly the named secrets, each with exactly one active version, which
+is enabled; non-zero otherwise, with every problem listed. Written to Python 3.9 like the other
+scripts.
 """
 
 from __future__ import annotations
@@ -54,20 +56,23 @@ def last(resource_name: str) -> str:
     return resource_name.rsplit("/", 1)[-1]
 
 
-def audit(project: str, secret: str) -> List[str]:
-    """Every way the project differs from "one secret, one active version"; empty when it does not."""
+def audit(project: str, secrets: Sequence[str]) -> List[str]:
+    """Every way the project differs from "these secrets, one active version each"; empty when it does not."""
     problems: List[str] = []
 
     listing = gcloud(["secrets", "list", "--project=" + project])
     names = sorted(last(item.get("name", "")) for item in listing)
-    extra = [n for n in names if n != secret]
-    if secret not in names:
-        problems.append("the secret %s does not exist in %s" % (secret, project))
+    extra = [n for n in names if n not in secrets]
+    for secret in secrets:
+        if secret not in names:
+            problems.append("the secret %s does not exist in %s" % (secret, project))
     if extra:
         problems.append("%d other secret(s) exist and each bills its own versions: %s"
                         % (len(extra), ", ".join(extra)))
 
-    if secret in names:
+    for secret in secrets:
+        if secret not in names:
+            continue
         versions = gcloud(["secrets", "versions", "list", secret, "--project=" + project])
         active = [(last(v.get("name", "")), v.get("state", "ENABLED")) for v in versions
                   if v.get("state", "ENABLED") not in NOT_BILLED]
@@ -84,7 +89,8 @@ def audit(project: str, secret: str) -> List[str]:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--project", required=True)
-    parser.add_argument("--secret", required=True)
+    parser.add_argument("--secret", required=True, action="append",
+                        help="a secret the project must hold; repeat for each one")
     args = parser.parse_args(argv)
     if args.project.startswith("CHANGEME"):
         print("the project is the placeholder %r; set it to the real project id." % args.project,
@@ -99,8 +105,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         for problem in problems:
             print("FAIL  " + problem, file=sys.stderr)
         return 1
-    print("ok    %s holds exactly one secret, %s, with exactly one active version, enabled"
-          % (args.project, args.secret))
+    print("ok    %s holds exactly %d secret(s), %s, each with exactly one active version, enabled"
+          % (args.project, len(args.secret), ", ".join(args.secret)))
     return 0
 
 

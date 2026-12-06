@@ -8,7 +8,8 @@ Two halves, because the risk is in two places:
     refuses by name, and that the three derived values cannot disagree with WEB_API_URL.
   * the Taskfile text of `deploy:cloudrun`, which cannot be run here (it builds a native image and
     calls a cloud). What it can be held to is the shape the acceptance criteria name: the secrets
-    are one mounted file and no environment variable (ADR-154), and the migration job AND the
+    are mounted files and no environment variable (ADR-154), the migration job's file alone holding
+    the DDL pair and the service's file none of it (ADR-172), and the migration job AND the
     service both receive all five public values as literals. A value slipping back into
     --set-secrets, or onto only one of the two, deploys green and is found by a configuration
     check or not at all.
@@ -27,10 +28,12 @@ from typing import Dict, Optional, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ("SUPABASE_URL", "SUPABASE_KEY", "SITE_URL", "CORS_ORIGINS", "AUTH_REDIRECT_URI", "AUTH_REDIRECT_URIS")
 MAIL = ("SMTP_HOST", "SMTP_PORT", "SMTP_FROM")
-# The nine secrets: keys of ONE file the job and the service mount (ADR-154), never a binding.
+# The nine secrets: keys of the TWO files the job and the service mount (ADR-154, ADR-172), never a binding.
 SECRETS = ("DB_URL", "DB_USERNAME", "DB_PASSWORD", "ZEN_JOBS_TRIGGER_TOKEN", "SMTP_USERNAME",
            "SMTP_PASSWORD", "APP_DB_USERNAME", "APP_DB_PASSWORD", "SUPABASE_SECRET_KEY")
-MOUNT = "/work/config/application.properties=PRUDENT_SECRETS:latest"
+SERVICE_MOUNT = "/work/config/application.properties=PRUDENT_SECRETS:latest"
+JOB_MOUNT = "/work/config/application.properties=PRUDENT_SECRETS_MIGRATE:latest"
+DDL = ("DB_USERNAME", "DB_PASSWORD")
 
 GOOD = {
     "WEB_API_URL": "https://svc-123.europe-west1.run.app",
@@ -192,29 +195,49 @@ class TaskfileShape(unittest.TestCase):
                           "--update-secrets", "--remove-secrets", "--clear-secrets"):
             self.assertNotIn(forbidden, self.body)
         self.assertNotRegex(self.body, r"(?m)^\s*SECRETS=")
-        self.assertIn('SECRETS_MOUNT="%s"' % MOUNT, self.body)
+        self.assertIn('SERVICE_SECRETS_MOUNT="%s"' % SERVICE_MOUNT, self.body)
+        self.assertIn('JOB_SECRETS_MOUNT="%s"' % JOB_MOUNT, self.body)
 
     def test_the_switch_is_one_set_secrets_call_on_each_of_the_job_and_the_service(self):
         # --set-secrets replaces the whole list, so one call drops the bindings an older deploy made
         # and adds the file together. Remove-then-add leaves a revision with no credentials.
-        for where, call in (("migration job", self.gcloud_call("jobs deploy")), ("service", self.gcloud_call("deploy"))):
+        for where, call, mount in (("migration job", self.gcloud_call("jobs deploy"), "JOB_SECRETS_MOUNT"),
+                                   ("service", self.gcloud_call("deploy"), "SERVICE_SECRETS_MOUNT")):
             with self.subTest(where=where):
                 self.assertEqual(call.count("--set-secrets"), 1)
-                self.assertIn('--set-secrets="${SECRETS_MOUNT}"', call)
+                self.assertIn('--set-secrets="${%s}"' % mount, call)
         self.assertEqual(len(re.findall(r"(?m)^\s*--set-secrets=", self.body)), 2)
+
+    def test_each_resource_mounts_its_own_file_and_never_the_others(self):
+        # The service must not be given the file that holds the DDL pair (#156), and the job must not be
+        # given the one that holds APP_DB_*, which would put its datasource on the role that cannot do DDL.
+        job, service = self.gcloud_call("jobs deploy"), self.gcloud_call("deploy")
+        self.assertNotIn("JOB_SECRETS_MOUNT", service)
+        self.assertNotIn("SERVICE_SECRETS_MOUNT", job)
+        self.assertEqual(self.body.count("PRUDENT_SECRETS_MIGRATE:latest"), 1)
+        self.assertEqual(self.body.count("PRUDENT_SECRETS:latest"), 1)
+
+    def test_the_service_is_given_no_ddl_credential_anywhere_in_its_call(self):
+        service = self.gcloud_call("deploy")
+        for name in DDL:
+            self.assertNotIn(name, service)
+        self.assertNotIn("MIGRATE", service)
 
     def test_the_mount_is_where_quarkus_reads_it_from(self):
         # Quarkus loads $PWD/config/application.properties, and the native image's WORKDIR is /work/.
         dockerfile = (ROOT / "server/src/main/docker/Dockerfile.native-micro").read_text()
         self.assertRegex(dockerfile, r"(?m)^WORKDIR /work/?\s*$")
-        self.assertTrue(MOUNT.startswith("/work/config/application.properties="))
+        for mount in (SERVICE_MOUNT, JOB_MOUNT):
+            self.assertTrue(mount.startswith("/work/config/application.properties="))
 
     def test_the_one_name_is_the_same_everywhere_it_is_written(self):
         text = (ROOT / "Taskfile.yml").read_text()
         helper = (ROOT / "scripts/secret_bundle.sh").read_text()
         self.assertRegex(text, r"(?m)^      ZEN_SECRETS_NAME: PRUDENT_SECRETS$")
-        self.assertRegex(helper, r"(?m)^BUNDLE_NAME=PRUDENT_SECRETS$")
+        self.assertRegex(helper, r"(?m)^SERVICE_NAME=PRUDENT_SECRETS$")
+        self.assertRegex(helper, r"(?m)^MIGRATE_NAME=PRUDENT_SECRETS_MIGRATE$")
         self.assertIn("=PRUDENT_SECRETS:latest", self.body)
+        self.assertIn("=PRUDENT_SECRETS_MIGRATE:latest", self.body)
 
     def test_the_bundle_is_read_before_anything_is_built_pushed_or_migrated(self):
         # Without this a key missing from the file boots with its value empty where there is a
@@ -226,21 +249,32 @@ class TaskfileShape(unittest.TestCase):
             with self.subTest(later=later):
                 self.assertLess(check, self.body.index(later))
 
-    def test_the_runtime_login_reads_the_four_values_from_the_bundle(self):
-        for key in ("DB_URL", "DB_USERNAME", "DB_PASSWORD", "APP_DB_PASSWORD"):
-            self.assertIn("$(sh scripts/secret_bundle.sh get %s)" % key, self.body)
+    def test_the_runtime_login_reads_the_ddl_values_from_the_jobs_bundle_and_the_role_from_the_services(self):
+        # The login runs as the DDL role, which only the job's bundle holds, and sets the password the
+        # service's bundle gives zen_runtime: reading either from the wrong bundle fails the deploy.
+        for key in ("DB_URL", "DB_USERNAME", "DB_PASSWORD"):
+            self.assertIn("$(sh scripts/secret_bundle.sh get migrate %s)" % key, self.body)
+        self.assertIn("$(sh scripts/secret_bundle.sh get service APP_DB_PASSWORD)", self.body)
+        self.assertNotRegex(self.body, r"secret_bundle\.sh get (service )?DB_(USERNAME|PASSWORD)")
 
-    def test_the_migration_job_is_pointed_back_at_the_ddl_role_and_the_service_is_not(self):
-        # The job shares the file, which holds APP_DB_*; unmentioned, the datasource would serve as
-        # the role that cannot do DDL. They are REFERENCES, not empty values (SecretBundleConfigTest
-        # runs Prudent's application.properties through SmallRye for both).
-        self.assertIn("JOB_DDL_ROLE_USERNAME='APP_DB_USERNAME=${DB_USERNAME}'", self.body)
-        self.assertIn("JOB_DDL_ROLE_PASSWORD='APP_DB_PASSWORD=${DB_PASSWORD}'", self.body)
+    def test_the_job_is_given_the_mail_placeholder_and_the_service_is_not(self):
+        # The packaged image fails configuration validation without a value for the mail login (ADR-073),
+        # and the job never sends mail, so it gets a placeholder and not the relay's real login.
         job, service = self.gcloud_call("jobs deploy"), self.gcloud_call("deploy")
-        self.assertIn('--set-env-vars="${JOB_DDL_ROLE_USERNAME}"', job)
-        self.assertIn('--set-env-vars="${JOB_DDL_ROLE_PASSWORD}"', job)
-        self.assertNotIn("JOB_DDL_ROLE", service)
-        self.assertNotRegex(self.body, r"APP_DB_(USERNAME|PASSWORD)=['\"]?\s")  # never set to nothing
+        self.assertIn('--set-env-vars="${JOB_UNUSED_SMTP_USERNAME}"', job)
+        self.assertIn('--set-env-vars="${JOB_UNUSED_SMTP_PASSWORD}"', job)
+        self.assertIn('JOB_UNUSED_SMTP_USERNAME="SMTP_USERNAME=$(sh scripts/secret_bundle.sh placeholder)"', self.body)
+        self.assertIn('JOB_UNUSED_SMTP_PASSWORD="SMTP_PASSWORD=$(sh scripts/secret_bundle.sh placeholder)"', self.body)
+        self.assertNotIn("JOB_UNUSED", service)
+
+    def test_the_job_is_no_longer_pointed_back_at_db_because_its_file_has_no_app_db(self):
+        # ADR-154 gave the job APP_DB_USERNAME=${DB_USERNAME} and APP_DB_PASSWORD=${DB_PASSWORD}, because
+        # the one shared file held the runtime role. Its own file holds none, so the datasource falls
+        # back to DB_* by itself (SecretBundleConfigTest); the references would be dead weight and
+        # a way to put the runtime role back.
+        self.assertNotIn("JOB_DDL_ROLE", self.body)
+        self.assertNotRegex(self.body, r'--set-env-vars="[^"]*APP_DB_')
+        # (The runtime login's own `APP_DB_PASSWORD="${app_pass}"` is a shell assignment for one script.)
 
     def test_no_secret_is_named_on_either_command_line(self):
         for call in (self.gcloud_call("jobs deploy"), self.gcloud_call("deploy")):

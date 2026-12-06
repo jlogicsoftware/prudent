@@ -53,10 +53,12 @@ includes:
       # redirect or the server refuses it as invalid_redirect (jZen #81). Must equal the server's
       # %dev.auth.redirect-uris and the value registered in the platform manifests, exactly.
       ZEN_AUTH_REDIRECT_URI: prudent://auth-callback
-      # The ONE Secret Manager secret Prudent keeps its secrets in (ADR-154), so that
-      # `task zen:secrets:set|bundle` write the secret `deploy:cloudrun` mounts and not jZen's
-      # default `ZEN_SECRETS`. scripts/secret_bundle.sh and the mount in deploy:cloudrun carry the
-      # same name; test_secret_bundle.py fails when the three disagree.
+      # The SERVICE's Secret Manager secret (ADR-154), so that `task zen:secrets:set|bundle` write the
+      # secret `deploy:cloudrun` mounts on the service and not jZen's default `ZEN_SECRETS`. The
+      # migration job's secret, PRUDENT_SECRETS_MIGRATE, cannot be written through this include: a
+      # variable here beats one passed on the command line (tried), so it is written by
+      # scripts/secret_bundle.sh set|bundle, which names both (ADR-172). That script and the mounts in
+      # deploy:cloudrun carry the same names; test_secret_bundle.py fails when they disagree.
       ZEN_SECRETS_NAME: PRUDENT_SECRETS
   # THE SAME FILE A SECOND TIME, FOR PRUDENT LOCAL'S STORE MESSAGES (ADR-111). They are not the wire
   # contract: local/prudent_local_store keeps its own protos beside itself and generates into its own
@@ -737,29 +739,34 @@ tasks:
                                       and deploy:check-origin-config, and the messages they give;
                                       and that verify:deploy fails when the running service holds
                                       a public value as a secret or for another origin (#166), holds
-                                      any of the nine secrets as a variable, or does not mount
-                                      PRUDENT_SECRETS and only that, as /work/config/application.properties,
-                                      and the same for the migration job, whose APP_DB_* must point
-                                      back at DB_* (ADR-154).
+                                      any of the nine secrets as a variable (the DDL pair above all), or
+                                      does not mount PRUDENT_SECRETS and only that, as
+                                      /work/config/application.properties, and the same for the migration
+                                      job and PRUDENT_SECRETS_MIGRATE, which may carry only the mail
+                                      placeholder as a variable (ADR-154, ADR-172); and that a service
+                                      bundle holding the DDL pair, or a job bundle holding a service key,
+                                      fails the run.
         test_public_config.py         scripts/public_config.sh (what it accepts, refuses by name and
                                       derives) and the shape of deploy:cloudrun's gcloud calls: the
-                                      nine secrets as ONE mounted file and no binding, in one
-                                      --set-secrets call on the job and the service, the job's
-                                      APP_DB_* pointed back at DB_*, the five public values and the
-                                      three mail values as literals on the job AND the service.
+                                      secrets as mounted files and no binding, in one --set-secrets
+                                      call on the job (PRUDENT_SECRETS_MIGRATE) and one on the service
+                                      (PRUDENT_SECRETS), the job given the mail placeholder, the five
+                                      public values and the three mail values as literals on both.
 
         test_secret_bundle.py         scripts/secret_bundle.sh over jZen's zen-secrets.py and a stub
-                                      gcloud (ADR-154): the keys `check` names, that no value is ever
-                                      printed, what `get` returns; and `task deploy:cloudrun` itself,
-                                      which must fail on a bundle with a key removed before the build,
-                                      the push or the migration, naming the key.
+                                      gcloud (ADR-154, ADR-172): the keys `check` names in either
+                                      bundle, a DDL key in the service's bundle or a service key in the
+                                      job's, a DB_URL that differs, that no value is ever printed, what
+                                      `get` returns; and `task deploy:cloudrun` itself, which must fail
+                                      on a bundle with a key removed before the build, the push or the
+                                      migration, naming the key.
 
-        test_verify_secrets.py        `task verify:secrets` (ADR-171): a project with one secret and one
-                                      active version passes; a leftover per-key secret, a missing
-                                      bundle, a second enabled or a disabled version, a failed read
-                                      and an answer that is not JSON fail, naming what is wrong and
-                                      printing no value; and that no executable text of the repository
-                                      reads or creates an individual secret.
+        test_verify_secrets.py        `task verify:secrets` (ADR-171, ADR-172): a project with exactly the
+                                      two secrets, one active version each, passes; a leftover per-key
+                                      secret, a missing bundle, a second enabled or a disabled version, a
+                                      failed read and an answer that is not JSON fail, naming what is
+                                      wrong and printing no value; and that no executable text of the
+                                      repository reads or creates an individual secret.
 
         test_deploy_cleanup.py        the pin and the cleanup (ADR-087, #165): `task deploy:pin` and
                                       `task deploy:cleanup` against a stub gcloud that records its
@@ -1201,26 +1208,34 @@ tasks:
         smoke_env() {
           printf '%s ' \
             -e DB_URL=jdbc:postgresql://${SMOKE_DB}:5432/postgres \
-            -e DB_USERNAME=postgres -e DB_PASSWORD=smoke \
             -e SUPABASE_URL="http://host.docker.internal:54331" -e SUPABASE_KEY="${SB_PUBLISHABLE_KEY}" \
             -e SITE_URL=http://localhost:$PORT \
             -e AUTH_REDIRECT_URI=http://localhost:$PORT/auth/callback \
             -e CORS_ORIGINS=http://localhost:$PORT \
             -e ZEN_I18N_SUPPORTED=en,uk,pl \
-            -e SMTP_HOST=smtp.invalid -e SMTP_FROM=noreply@prudent.invalid \
-            -e SMTP_USERNAME=smoke -e SMTP_PASSWORD=smoke
+            -e SMTP_HOST=smtp.invalid -e SMTP_FROM=noreply@prudent.invalid
         }
-        # A serving %prod process refuses to start without the secret key, and without a publishable
+        # WHAT EACH HALF IS GIVEN IS WHAT IT IS GIVEN ON CLOUD RUN (ADR-172), and nothing more: the
+        # migration job holds the DDL pair and the mail login's placeholder, the serving container the
+        # runtime role (below), the mail login and the secret key, and NO DDL credential. A serving
+        # %prod process refuses to start without the secret key, and without a publishable
         # SUPABASE_KEY (ADR-075); the migration job does not need the secret key and is deliberately
-        # not given it, as on Cloud Run.
-        serving_env() { printf '%s ' -e SUPABASE_SECRET_KEY="${SB_SECRET_KEY}"; }
+        # not given it.
+        placeholder=$(sh scripts/secret_bundle.sh placeholder)
+        job_env() {
+          printf '%s ' -e DB_USERNAME=postgres -e DB_PASSWORD=smoke \
+            -e SMTP_USERNAME="${placeholder}" -e SMTP_PASSWORD="${placeholder}"
+        }
+        serving_env() {
+          printf '%s ' -e SUPABASE_SECRET_KEY="${SB_SECRET_KEY}" -e SMTP_USERNAME=smoke -e SMTP_PASSWORD=smoke
+        }
         migrate_only() {
           # The container of the run before, if there was one. Its removal is checked, not hidden.
           if docker container inspect "$SMOKE_MIGRATE" >/dev/null 2>&1; then
             docker rm -f "$SMOKE_MIGRATE" >/dev/null
           fi
           docker run --name "$SMOKE_MIGRATE" --network "$NET" --platform=linux/amd64 \
-            $(smoke_env) -e ZEN_MIGRATE_ONLY=true -e QUARKUS_HTTP_HOST_ENABLED=false \
+            $(smoke_env) $(job_env) -e ZEN_MIGRATE_ONLY=true -e QUARKUS_HTTP_HOST_ENABLED=false \
             "$@" "$IMG" >/dev/null 2>&1
         }
         psql_smoke() { docker exec -i "$SMOKE_DB" psql -qtAX -U postgres -d postgres -c "$1"; }
@@ -1316,6 +1331,14 @@ tasks:
           exit 1
         fi
         printf '  \033[32mok\033[0m   %-24s %-9s %s\n' serving boot "healthy, no Flyway migration activity"
+        # The serving container was started with no DDL credential, as the deploy now starts the
+        # service (ADR-172, #156), and it came up healthy and answered. This reads the container's own
+        # environment back, so the claim is about what it holds and not about the command above.
+        if docker inspect "$SMOKE_APP" | grep -qE '"DB_(USERNAME|PASSWORD)='; then
+          echo "The SERVING container holds a DDL credential (DB_USERNAME or DB_PASSWORD) in its environment."
+          exit 1
+        fi
+        printf '  \033[32mok\033[0m   %-24s %-9s %s\n' serving no-ddl-credential "booted and served with neither DB_USERNAME nor DB_PASSWORD"
 
         SERVICE_URL=http://localhost:$PORT task verify:endpoints
 
@@ -1431,7 +1454,7 @@ tasks:
 
       The file holds no secret and the loader refuses one by name and by shape
       (scripts/with_env_file.sh, proved by test:public-config). The nine secrets stay in Secret
-      Manager, as the keys of one properties file mounted into the container (ADR-154). When the environment changes, the file changes in the same PR:
+      Manager, as the keys of two properties files mounted into the containers (ADR-154, ADR-172). When the environment changes, the file changes in the same PR:
       a stale file fails loudly before the build, because deploy:check-origin-config compares
       WEB_API_URL with the project's real number.
 
@@ -1548,23 +1571,47 @@ tasks:
                 --member=serviceAccount:prudent-runtime@PROJECT.iam.gserviceaccount.com \
                 --role=roles/secretmanager.secretAccessor
 
-        2. THE NINE SECRETS, KEPT AS ONE SECRET, PRUDENT_SECRETS (ADR-154). Secret Manager bills per
-           active secret VERSION, so nine secrets cost nine times what one does. They are the nine
-           KEYS of one Java properties file stored as a single secret, which this deploy mounts at
-           /work/config/application.properties (the native image's WORKDIR is /work/). Quarkus reads
-           $PWD/config/application.properties at runtime on its own, at config ordinal 260 — above
-           the jar's application.properties (250), below environment variables (300) — so
+        2. THE NINE SECRETS, KEPT AS TWO SECRETS (ADR-154, ADR-172). Secret Manager bills per active
+           secret VERSION, so nine secrets cost nine times what one does. They are the keys of two
+           Java properties files, each stored as a single secret, split by WHO READS THEM:
+
+             PRUDENT_SECRETS          the SERVICE's  DB_URL, APP_DB_USERNAME, APP_DB_PASSWORD,
+                                      ZEN_JOBS_TRIGGER_TOKEN, SMTP_USERNAME, SMTP_PASSWORD,
+                                      SUPABASE_SECRET_KEY
+             PRUDENT_SECRETS_MIGRATE  the MIGRATION JOB's  DB_URL, DB_USERNAME, DB_PASSWORD
+
+           WHY TWO, NOT ONE. DB_USERNAME and DB_PASSWORD are the DDL role's, which bypasses
+           row-level security. The service connects as the least-privilege role (APP_DB_*) and has no
+           use for them, so a service that holds them hands a compromised process the one role RLS
+           does not apply to (jlogicsoftware/prudent#156). Only the migration job connects as the DDL
+           role. The price is one more secret version, about PLN 0.2 a month. DB_URL is in both,
+           because both connect to the one database; the preflight fails if the two differ. The
+           service's file has NO DDL key and the job's file has NONE of the service's (above all not
+           APP_DB_*: the job would then open its datasource as the role that cannot do DDL);
+           the preflight and verify:deploy fail on either.
+
+           The deploy mounts each at /work/config/application.properties (the native image's WORKDIR
+           is /work/), PRUDENT_SECRETS on the service and PRUDENT_SECRETS_MIGRATE on the migration job.
+           Quarkus reads $PWD/config/application.properties at runtime on its own, at config ordinal
+           260 — above the jar's application.properties (250), below environment variables (300) — so
            ${DB_PASSWORD} and every other reference resolves against it and the application is
            unchanged; the public values passed as --set-env-vars still win.
 
-           THE DEPLOY READS THE FILE FIRST. A missing secret used to fail the deploy because
+           THE JOB ALSO GETS TWO PLAIN VARIABLES, SMTP_USERNAME and SMTP_PASSWORD, set to
+           `scripts/secret_bundle.sh placeholder`, which is no credential. The packaged image fails
+           configuration validation without a value for them (ADR-073) and the job never sends mail,
+           so it is given a placeholder and not the relay's real login. verify:deploy fails if the
+           job holds any other of the nine as a variable, or those two as anything but the placeholder.
+
+           THE DEPLOY READS BOTH FILES FIRST. A missing secret used to fail the deploy because
            --set-secrets refused it, which is the point: a service that boots without one is a
            service whose security control is absent rather than failing. A missing KEY inside a
            file would surface only at boot, and where a default exists (`${SUPABASE_SECRET_KEY:}`,
            `${ZEN_JOBS_TRIGGER_TOKEN:}`) not even then: admin calls would fail and the jobs
            endpoint would reject every tick, quietly. So the first thing deploy:cloudrun does,
            before the build and before anything is migrated, is scripts/secret_bundle.sh check,
-           which fails naming every key the bundle lacks (never a value).
+           which fails naming every key either bundle lacks or holds and should not, and a DB_URL
+           that differs between them (never a value).
 
            The six public values (SUPABASE_URL, SUPABASE_KEY, SITE_URL,
            CORS_ORIGINS, AUTH_REDIRECT_URI, AUTH_REDIRECT_URIS), and the mail relay's SMTP_HOST, SMTP_PORT and
@@ -1581,38 +1628,43 @@ tasks:
            the secret; every `set` adds a version of the WHOLE file and destroys the older ones,
            because a version left enabled keeps billing (jZen's zen:secrets:set, ADR-091). A value
            with a newline or a `${` in it is refused by key name, never stored. Nothing here creates
-           one secret per key any more:
+           one secret per key any more. Both bundles are written through scripts/secret_bundle.sh,
+           which names them (jZen's `task zen:secrets:set` is fixed to the service's by the include and
+           cannot write the job's):
 
              export GCP_PROJECT=PROJECT
-             set_key() { printf '%s' "$2" | task zen:secrets:set KEY="$1"; }
-             set_key SUPABASE_SECRET_KEY     <a secret key, sb_secret_… — server-side only, NEVER a client>
-             set_key DB_URL                  jdbc:postgresql://<pooler db_host>:5432/postgres
-             set_key DB_USERNAME             postgres.REF         # DDL role: migrations run as this
-             set_key DB_PASSWORD             <the database password chosen above>
-             set_key APP_DB_USERNAME         zen_runtime.REF      # least privilege at runtime
-             set_key APP_DB_PASSWORD         <a new password; deploy:cloudrun applies it, see 2b>
-             openssl rand -base64 32 | task zen:secrets:set KEY=ZEN_JOBS_TRIGGER_TOKEN
-             set_key SMTP_USERNAME           <the mail relay's login>
-             set_key SMTP_PASSWORD           <the relay's password or API key>
-             sh scripts/secret_bundle.sh check       # names any of the nine that is missing
+             set_key() { printf '%s' "$3" | sh scripts/secret_bundle.sh set "$1" "$2"; }
+             set_key service SUPABASE_SECRET_KEY   <a secret key, sb_secret_… — server-side only, NEVER a client>
+             set_key service DB_URL                jdbc:postgresql://<pooler db_host>:5432/postgres
+             set_key service APP_DB_USERNAME       zen_runtime.REF      # least privilege at runtime
+             set_key service APP_DB_PASSWORD       <a new password; deploy:cloudrun applies it, see 2b>
+             openssl rand -base64 32 | sh scripts/secret_bundle.sh set service ZEN_JOBS_TRIGGER_TOKEN
+             set_key service SMTP_USERNAME         <the mail relay's login>
+             set_key service SMTP_PASSWORD         <the relay's password or API key>
+             set_key migrate DB_URL                jdbc:postgresql://<pooler db_host>:5432/postgres   # the SAME value
+             set_key migrate DB_USERNAME           postgres.REF         # DDL role: migrations run as this
+             set_key migrate DB_PASSWORD           <the database password chosen above>
+             sh scripts/secret_bundle.sh check     # names any key missing or misplaced, in either
 
-           (`task zen:secrets:set` needs ZEN_SECRETS_NAME to be PRUDENT_SECRETS, which the zen:
-           include above already sets; and `zen:secrets:check` is NOT the check to run, because its
-           list of required keys is jZen's — scripts/secret_bundle.sh is Prudent's.)
+           (`zen:secrets:check` is NOT the check to run, because its list of required keys is
+           jZen's — scripts/secret_bundle.sh is Prudent's.)
 
            MOVING AN EXISTING DEPLOYMENT FROM ONE-SECRET-PER-KEY (once; skip on a new environment).
            The switch is ONE deploy, because --set-secrets replaces the whole list: dropping the nine
-           env-var bindings and adding the file happen in a single call, and the migration job, which
-           runs first, is the canary — if it cannot boot on the file nothing is deployed and the
-           previous revision keeps serving on the per-key secrets, which are still there. Two calls
-           (remove, then add) leave a revision with no credentials in between, and it will not start.
+           env-var bindings and adding the file happen in a single call on each resource, and the
+           migration job, which runs first, is the canary — if it cannot boot on its file nothing is
+           deployed and the previous revision keeps serving on the per-key secrets, which are still
+           there. Two calls (remove, then add) leave a revision with no credentials in between, and it
+           will not start. No environment is on a single nine-key PRUDENT_SECRETS (ADR-154 was never
+           applied to one), so no move from that is written.
 
-             a. Build the bundle from the nine secrets (reads them, deletes nothing, refuses if
-                PRUDENT_SECRETS exists already). It has to name the keys, because jZen's default
-                list holds SUPABASE_KEY, which Prudent does not keep as a secret (ADR-085):
+             a. Build the two bundles from the nine secrets (reads them, deletes nothing, refuses if
+                a bundle exists already). Each takes the keys named in its own list, so DB_URL is read
+                once into each, and jZen's default list (which holds SUPABASE_KEY, a plain variable
+                here, ADR-085) is not used:
 
-                  GCP_PROJECT=PROJECT task zen:secrets:bundle \
-                    FROM="DB_URL DB_USERNAME DB_PASSWORD APP_DB_USERNAME APP_DB_PASSWORD ZEN_JOBS_TRIGGER_TOKEN SMTP_USERNAME SMTP_PASSWORD SUPABASE_SECRET_KEY"
+                  GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh bundle service
+                  GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh bundle migrate
                   GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh check
 
                 A source secret whose value ends in a newline is refused by name: recreate it with
@@ -1622,9 +1674,9 @@ tasks:
                 `task deploy:persistent`).
 
              c. Verify before deleting anything: `task verify:deploy` (it fails when the service
-                holds any secret as an env var, or does not mount PRUDENT_SECRETS as the file
-                application.properties in /work/config; the same checks run on the migration job,
-                whose APP_DB_* must point back at DB_*), the readiness
+                or the job holds any secret as an env var, apart from the job's mail placeholder, or
+                does not mount its own bundle as the file application.properties in /work/config;
+                it reads both bundles and fails when the service's holds the DDL pair), the readiness
                 probe, an admin call that uses SUPABASE_SECRET_KEY (a person's erasure), and that the
                 jobs tick returns 2xx:
 
@@ -1633,7 +1685,8 @@ tasks:
                   gcloud run jobs describe SERVICE-migrate --project=PROJECT --region=REGION \
                     | grep -E 'secretName|secretKeyRef'
 
-                Want one `secretName: PRUDENT_SECRETS` from each and no `secretKeyRef` at all.
+                Want `secretName: PRUDENT_SECRETS` from the first, `secretName: PRUDENT_SECRETS_MIGRATE`
+                from the second and no `secretKeyRef` at all.
 
              d. Only then delete the nine old secrets. This is irreversible, so no task does it:
 
@@ -1642,14 +1695,16 @@ tasks:
                            ZEN_JOBS_TRIGGER_TOKEN SMTP_USERNAME SMTP_PASSWORD SUPABASE_SECRET_KEY; do
                     gcloud secrets delete "$s" --project=PROJECT --quiet
                   done
-                  GCP_PROJECT=PROJECT task verify:secrets    # want ok: PRUDENT_SECRETS, nothing else,
-                                                             # one active version (names and states only)
+                  GCP_PROJECT=PROJECT task verify:secrets    # want ok: the two bundles, nothing else,
+                                                             # one active version each (names and states only)
 
                 Cloud Run keeps older revisions, and the ones from before the switch still bind the
                 nine secrets: after (d) a rollback onto one of those fails at boot, so roll forward.
 
-           ROTATING ONE VALUE is `printf '%s' "$VALUE" | task zen:secrets:set KEY=NAME`, then a
-           deploy (the file is read when an instance starts). See docs/persistent-environment.md.
+           ROTATING ONE VALUE is `printf '%s' "$VALUE" | sh scripts/secret_bundle.sh set service NAME`
+           (`migrate` for DB_USERNAME or DB_PASSWORD, and DB_URL in BOTH), then a deploy (the file is read when an instance starts). Each rotation destroys the
+           bundle's older versions; the deploy that follows is what proves the new one.
+           See docs/persistent-environment.md.
 
            SUPABASE_KEY AND SUPABASE_SECRET_KEY ARE SUPABASE'S CURRENT API KEYS, NOT THE LEGACY
            anon/service_role JWTs (ADR-075), and a serving %prod process refuses to start on anything
@@ -1695,12 +1750,13 @@ tasks:
            git), and a service started before it has a login dies on its first connection with
            `FATAL: (EAUTHQUERY) user not found in the database`, which reads like a bad
            APP_DB_USERNAME and is not. The task reads DB_URL, DB_USERNAME, DB_PASSWORD and
-           APP_DB_PASSWORD out of the bundle (scripts/secret_bundle.sh get) and runs, as the DDL
-           role, `ALTER ROLE zen_runtime WITH LOGIN PASSWORD …`, so the role and the secret cannot
+           APP_DB_PASSWORD out of the bundles (scripts/secret_bundle.sh get: the first three from
+           the migration job's, the last from the service's) and runs, as the DDL role,
+           `ALTER ROLE zen_runtime WITH LOGIN PASSWORD …`, so the role and the secret cannot
            disagree. It runs on EVERY deploy, which makes rotating APP_DB_PASSWORD a `zen:secrets:set`
            plus a deploy. It needs Docker (a throwaway psql container; the image is a shared public
            one, postgres:17-alpine, and is left behind) and the deployer's own permission to read
-           the bundle.
+           both bundles.
 
         3. The scheduler entry that drives zen-jobs, INCLUDING Prudent's GDPR sweep (ADR-019).
            Without it the retention cascade never runs in production, and nothing reports that:
@@ -1709,7 +1765,7 @@ tasks:
              gcloud scheduler jobs create http prudent-jobs-tick \
                --location=REGION --project=PROJECT --schedule="0 * * * *" \
                --uri="https://<service host>/api/v1/jobs/trigger" --http-method=POST \
-               --headers="X-Zen-Job-Token=$(GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh get ZEN_JOBS_TRIGGER_TOKEN)"
+               --headers="X-Zen-Job-Token=$(GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh get service ZEN_JOBS_TRIGGER_TOKEN)"
 
         4. TEARDOWN of a throwaway environment removes EVERYTHING it created, and finishes by
            proving it.
@@ -1780,11 +1836,13 @@ tasks:
         command -v gcloud >/dev/null || { echo "gcloud not found."; exit 1; }
         gcloud auth print-access-token >/dev/null 2>&1 || { echo "Not authenticated: gcloud auth login"; exit 1; }
         # The nine secrets, read NOW and named if any is missing (ADR-154), before the build, the
-        # push or the migration. They are the keys of one file, so a missing one no longer makes
+        # push or the migration. They are the keys of two files, so a missing one no longer makes
         # --set-secrets refuse: it would boot with the value empty where application.properties
         # has a default (`${SUPABASE_SECRET_KEY:}`, `${ZEN_JOBS_TRIGGER_TOKEN:}`), and nothing
-        # would say so. This prints key names only, never a value. The command is bare, so a
-        # bundle that cannot be read stops the deploy.
+        # would say so. The same read fails on a key in the wrong file (the DDL pair in the service's,
+        # a service key in the job's) and on a DB_URL that differs between them (ADR-172). This prints
+        # key names only, never a value. The command is bare, so a bundle that cannot be read stops
+        # the deploy.
         sh scripts/secret_bundle.sh check
         # The public configuration, checked now: a missing or malformed value is found in seconds
         # and not after ten minutes of native build. Sourced, so it also exports the three values
@@ -1830,12 +1888,14 @@ tasks:
         set -eu
         IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/${ARTIFACT_REPO}/prudent-server:{{.IMAGE_TAG}}"
 
-        # Nine genuine secrets (#166, ADR-073, ADR-075, ADR-085), kept as the keys of ONE secret,
-        # PRUDENT_SECRETS (ADR-154): a properties file that the job AND the service mount at
-        # /work/config/application.properties, the WORKDIR of the native image. Quarkus loads
+        # Nine genuine secrets (#166, ADR-073, ADR-075, ADR-085), kept as the keys of TWO secrets
+        # (ADR-154, ADR-172), each a properties file mounted at /work/config/application.properties,
+        # the WORKDIR of the native image: PRUDENT_SECRETS on the service, PRUDENT_SECRETS_MIGRATE on
+        # the migration job. The DDL role (DB_USERNAME, DB_PASSWORD) is in the job's alone, so the
+        # running service cannot use a role that bypasses row-level security (#156). Quarkus loads
         # $PWD/config/application.properties at runtime at ordinal 260 — above the jar's own
         # (250), below environment variables (300) — so the `${DB_PASSWORD}` references resolve and
-        # the literals below still win. ONE flag, ONE call: --set-secrets replaces the whole
+        # the literals below still win. ONE flag, ONE call each: --set-secrets replaces the whole
         # list, so the nine env-var bindings an older deploy made go and the file arrives in the
         # same revision. Never as remove-then-add: the revision between the two has no
         # credentials and will not start.
@@ -1845,22 +1905,24 @@ tasks:
         # because the packaged image fails config validation without them on either. SITE_URL,
         # CORS_ORIGINS and AUTH_REDIRECT_URI come out of public_config.sh, derived from WEB_API_URL.
         . scripts/public_config.sh
-        SECRETS_MOUNT="/work/config/application.properties=PRUDENT_SECRETS:latest"
+        SERVICE_SECRETS_MOUNT="/work/config/application.properties=PRUDENT_SECRETS:latest"
+        JOB_SECRETS_MOUNT="/work/config/application.properties=PRUDENT_SECRETS_MIGRATE:latest"
 
-        # THE MIGRATION JOB MUST NOT SERVE AS THE LEAST-PRIVILEGE ROLE. It used to lack APP_DB_*,
-        # because they were bound to the service alone. With one shared file it can read them, and
-        # `%prod.quarkus.datasource.username=${APP_DB_USERNAME:${DB_USERNAME}}` would put anything
-        # that opens the application datasource on zen_runtime, which has no DDL rights. So the job
-        # gets APP_DB_* as environment variables (which beat the file) that REFERENCE the DDL keys.
-        # Not empty strings, which is what an obvious fix would try: SmallRye treats an empty value
-        # as missing when a property is READ, but not when `${A:default}` is EXPANDED — an empty A
-        # wins, the default is never used, and the datasource would get no role at all.
-        # SecretBundleConfigTest proves both against Prudent's own application.properties, and that
-        # Flyway connects as DB_* whatever APP_DB_* says. Single-quoted, so neither this shell nor
-        # go-task expands them: `${DB_USERNAME}` is the NAME of a key in the file, resolved by
-        # Quarkus, and no credential is written into the job's configuration.
-        JOB_DDL_ROLE_USERNAME='APP_DB_USERNAME=${DB_USERNAME}'
-        JOB_DDL_ROLE_PASSWORD='APP_DB_PASSWORD=${DB_PASSWORD}'
+        # THE MIGRATION JOB READS NO APP_DB_*, AND THAT IS WHAT KEEPS IT ON THE DDL ROLE.
+        # `%prod.quarkus.datasource.username=${APP_DB_USERNAME:${DB_USERNAME}}` puts anything that
+        # opens the application datasource on zen_runtime, which has no DDL rights, whenever the
+        # file holds APP_DB_*. Its file does not (ADR-172; with one shared file it did, and the job
+        # had to be given references back to DB_* to stay off that role), so the datasource falls
+        # back to DB_*, and Flyway connects as DB_* whatever APP_DB_* says. SecretBundleConfigTest
+        # proves both against Prudent's own application.properties, and the preflight and
+        # verify:deploy fail when a service key is in the job's file.
+        #
+        # What the job does need beyond its file is a value for the mail login: the packaged image
+        # fails configuration validation without one (ADR-073), the job never sends mail, and the
+        # real relay login is the service's alone. So it is given the placeholder, a plain variable
+        # that is no credential (secret_bundle.sh owns the value; verify:deploy checks it).
+        JOB_UNUSED_SMTP_USERNAME="SMTP_USERNAME=$(sh scripts/secret_bundle.sh placeholder)"
+        JOB_UNUSED_SMTP_PASSWORD="SMTP_PASSWORD=$(sh scripts/secret_bundle.sh placeholder)"
 
         # ZEN_I18N_SUPPORTED is carried EXPLICITLY on every deploy. --set-env-vars replaces the
         # whole environment, so a value set by hand on the service is wiped by the next deploy;
@@ -1883,9 +1945,9 @@ tasks:
         # right (`Bad syntax for dict arg: [//auth-callback]`, jZen #90).
 
         # ── The deploy's first half: migrate, with the image just built, before anything serves.
-        # Runs on the DDL credentials: the same file as the service, with APP_DB_* pointed back at
-        # DB_* (above). It runs first, so it is the canary for the mount: a job that cannot read
-        # the file, or finds no DB_*, fails here and nothing is deployed.
+        # Runs on the DDL credentials, which only its file holds (above). It runs first, so it is
+        # the canary for the mount: a job that cannot read the file, or finds no DB_*, fails here
+        # and nothing is deployed.
         echo ">> migration job"
         gcloud run jobs deploy "${SERVICE_NAME}-migrate" \
           --image="${IMAGE}" --region="${GCP_REGION}" --project="${GCP_PROJECT}" \
@@ -1901,9 +1963,9 @@ tasks:
           --set-env-vars="SMTP_HOST=${SMTP_HOST}" \
           --set-env-vars="SMTP_PORT=${SMTP_PORT}" \
           --set-env-vars="SMTP_FROM=${SMTP_FROM}" \
-          --set-env-vars="${JOB_DDL_ROLE_USERNAME}" \
-          --set-env-vars="${JOB_DDL_ROLE_PASSWORD}" \
-          --set-secrets="${SECRETS_MOUNT}" \
+          --set-env-vars="${JOB_UNUSED_SMTP_USERNAME}" \
+          --set-env-vars="${JOB_UNUSED_SMTP_PASSWORD}" \
+          --set-secrets="${JOB_SECRETS_MOUNT}" \
           --quiet
 
         # The exit code IS the gate. Nothing here tolerates a non-zero: a migration that failed
@@ -1923,15 +1985,16 @@ tasks:
         # ── Between the halves: the runtime role gets its login. The migration (above) is what
         # creates zen_runtime, NOLOGIN and passwordless on purpose; the service connects as it, so
         # a revision started before this step dies on its first connection (#45, ADR-065). The
-        # values are read from the bundle rather than from the shell, so the role and the file the
-        # service is given cannot disagree (scripts/secret_bundle.sh get, over jZen's zen-secrets.py;
-        # a key the bundle lacks fails and names it). Plain assignments, not `VAR=$(…) cmd`:
+        # values are read from the bundles rather than from the shell, so the role and the files the
+        # job and the service are given cannot disagree (scripts/secret_bundle.sh get, over jZen's
+        # zen-secrets.py; a key the bundle lacks fails and names it). The DDL pair and the address
+        # come from the job's bundle, the runtime role's password from the service's. Plain assignments, not `VAR=$(…) cmd`:
         # under `set -e` only a standalone assignment stops the task when the read fails.
         echo ">> runtime login"
-        db_url=$(sh scripts/secret_bundle.sh get DB_URL)
-        db_user=$(sh scripts/secret_bundle.sh get DB_USERNAME)
-        db_pass=$(sh scripts/secret_bundle.sh get DB_PASSWORD)
-        app_pass=$(sh scripts/secret_bundle.sh get APP_DB_PASSWORD)
+        db_url=$(sh scripts/secret_bundle.sh get migrate DB_URL)
+        db_user=$(sh scripts/secret_bundle.sh get migrate DB_USERNAME)
+        db_pass=$(sh scripts/secret_bundle.sh get migrate DB_PASSWORD)
+        app_pass=$(sh scripts/secret_bundle.sh get service APP_DB_PASSWORD)
         DB_URL="${db_url}" DB_USERNAME="${db_user}" DB_PASSWORD="${db_pass}" \
           APP_DB_PASSWORD="${app_pass}" sh scripts/ensure_runtime_login.sh
 
@@ -1954,7 +2017,7 @@ tasks:
           --set-env-vars="SMTP_HOST=${SMTP_HOST}" \
           --set-env-vars="SMTP_PORT=${SMTP_PORT}" \
           --set-env-vars="SMTP_FROM=${SMTP_FROM}" \
-          --set-secrets="${SECRETS_MOUNT}" \
+          --set-secrets="${SERVICE_SECRETS_MOUNT}" \
           --quiet
 
       # The deploy is not finished until the origin the bundle calls answers as Prudent.
@@ -2143,13 +2206,14 @@ tasks:
         echo "These URLs are deliberately not written anywhere in this repository."
 
   verify:secrets:
-    desc: Assert the project holds Prudent's one Secret Manager secret, with one active version, and nothing else
+    desc: Assert the project holds Prudent's two Secret Manager secrets, one active version each, and nothing else
     silent: true
     summary: |
-      The first acceptance criterion of jlogicsoftware/prudent#343 as a command (ADR-171): after a move
-      from one secret per key, `gcloud secrets list` shows exactly PRUDENT_SECRETS, and that secret has
-      exactly one ACTIVE version. Secret Manager bills per active version, and a disabled version is as
-      active as an enabled one; a destroyed one is not billed and is ignored.
+      The first acceptance criterion of jlogicsoftware/prudent#343 as a command (ADR-171), as ADR-172
+      refined it to two secrets: after a move from one secret per key, `gcloud secrets list` shows
+      exactly PRUDENT_SECRETS (the service's) and PRUDENT_SECRETS_MIGRATE (the migration job's), and each
+      has exactly one ACTIVE version. Secret Manager bills per active version, and a disabled version is
+      as active as an enabled one; a destroyed one is not billed and is ignored.
 
       Run it AFTER the nine old secrets are deleted (runbook step 2, "MOVING AN EXISTING DEPLOYMENT",
       step d), never before: with them still there it fails, naming each one, which is correct. It is
@@ -2167,9 +2231,11 @@ tasks:
           echo "GCP_PROJECT is not set; verify:secrets will not guess which project to read." >&2
           exit 1
         fi
-        # The name comes from the one place that owns it, so the audit and the mount cannot differ.
-        secret=$(sh scripts/secret_bundle.sh name)
-        python3 scripts/verify_secrets.py --project="${GCP_PROJECT}" --secret="${secret}"
+        # The names come from the one place that owns them, so the audit and the mounts cannot differ.
+        service_secret=$(sh scripts/secret_bundle.sh name service)
+        migrate_secret=$(sh scripts/secret_bundle.sh name migrate)
+        python3 scripts/verify_secrets.py --project="${GCP_PROJECT}" \
+          --secret="${service_secret}" --secret="${migrate_secret}"
 
   verify:deploy:
     desc: Assert a deployed Prudent is actually correct — configuration included, not just code
@@ -2321,34 +2387,60 @@ tasks:
           else printf '  FAIL  %s (expected %s, got %s)\n' "$1" "$2" "$3"; fail=1; fi
         }
         code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
-        # What one resource (the service or the migration job) says about its secrets, ADR-154. The
-        # nine are the keys of ONE file it mounts, and none of them is an environment variable of
-        # it. Two ways to get that wrong, and both are silent: a secret still bound as an env var
-        # (an older deploy, or a hand edit) keeps billing a version and takes the place of the
-        # file's value, since an environment variable beats the file; and one held as a plain value
-        # sits in configuration anyone with run.services.get can read. A resource that does not
-        # mount the file, or mounts it somewhere Quarkus does not look, has no credentials: a
-        # service then does not start, but the last good revision keeps serving, which is why the
-        # deploy would otherwise look fine. $6 lists names allowed as plain variables (the job's).
-        report_secrets() { # label vars vols item-path mount-path allowed
+        # What one resource (the service or the migration job) says about its secrets, ADR-154 and
+        # ADR-172. The nine are the keys of the ONE file it mounts, and none of them is an environment
+        # variable of it (but for the job's mail placeholder, below). Two ways to get that wrong, and
+        # both are silent: a secret still bound as an env var (an older deploy, or a hand edit) keeps
+        # billing a version and takes the place of the file's value, since an environment variable
+        # beats the file; and one held as a plain value sits in configuration anyone with
+        # run.services.get can read. A resource that does not mount ITS file, or mounts it somewhere
+        # Quarkus does not look, has no credentials: a service then does not start, but the last good
+        # revision keeps serving, which is why the deploy would otherwise look fine. And a resource
+        # that mounts the OTHER resource's file would hold what it must not: the service the DDL pair,
+        # the job the runtime role (which would put its datasource on the role that cannot do DDL).
+        # $1 is the label, $6 the bundle it must mount (service or migrate), $7 the names allowed as
+        # plain variables and $8 the value those must have. The mounts are checked by NAME here and the
+        # CONTENT of each bundle by secret_bundle.sh check, below.
+        report_secrets() { # label vars vols item-path mount-path bundle allowed placeholder
           r_bound=$(printf '%s\n' "$2" | awk -F, 'NF >= 3 && $2 == "" && $3 != "" { print $1 }' | tr '\n' ' ')
           if [ -z "${r_bound}" ]; then printf '  ok    no environment variable of the %s is a Secret Manager reference\n' "$1"
-          else printf '  FAIL  still bound as Secret Manager environment variables on the %s: %s(they belong in PRUDENT_SECRETS, see docs/persistent-environment.md)\n' "$1" "${r_bound}"; fail=1; fi
-          # The nine names come from the one list (scripts/secret_bundle.sh keys). A standalone
+          else printf '  FAIL  still bound as Secret Manager environment variables on the %s: %s(they belong in a mounted bundle, see docs/persistent-environment.md)\n' "$1" "${r_bound}"; fail=1; fi
+          # The nine names are the two bundles' lists (scripts/secret_bundle.sh keys). A standalone
           # assignment, so a list that cannot be read stops the task instead of an empty loop passing.
-          r_keys=$(sh scripts/secret_bundle.sh keys)
-          for n in ${r_keys}; do
-            case " $6 " in *" ${n} "*) continue ;; esac
+          r_keys_service=$(sh scripts/secret_bundle.sh keys service)
+          r_keys_migrate=$(sh scripts/secret_bundle.sh keys migrate)
+          for n in $(printf '%s\n%s\n' "${r_keys_service}" "${r_keys_migrate}" | sort -u); do
             if [ -n "$(env_value "$2" "$n")" ]; then
-              printf '  FAIL  %s is a plain environment variable of the %s: the credential is readable in its configuration and overrides the file\n' "$n" "$1"; fail=1
+              case " $7 " in
+                *" ${n} "*)
+                  if [ "$(env_value "$2" "$n")" = "$8" ]; then
+                    printf '  ok    %s of the %s is the placeholder, no credential\n' "$n" "$1"
+                  else
+                    printf '  FAIL  %s of the %s is not the placeholder: a credential is readable in its configuration\n' "$n" "$1"; fail=1
+                  fi ;;
+                *)
+                  case "$n" in
+                    DB_USERNAME|DB_PASSWORD)
+                      printf '  FAIL  %s, a DDL credential, is a plain environment variable of the %s: it is readable in its configuration and overrides the file\n' "$n" "$1"; fail=1 ;;
+                    *)
+                      printf '  FAIL  %s is a plain environment variable of the %s: the credential is readable in its configuration and overrides the file\n' "$n" "$1"; fail=1 ;;
+                  esac ;;
+              esac
             fi
           done
-          if [ "$3" = PRUDENT_SECRETS ]; then
-            printf '  ok    the %s mounts PRUDENT_SECRETS, and only that\n' "$1"
+          # A placeholder the job needs but lacks fails the image's configuration validation at boot.
+          for n in $7; do
+            if [ -z "$(env_value "$2" "$n")" ]; then
+              printf '  FAIL  %s is absent from the %s: the image fails its configuration validation without a value\n' "$n" "$1"; fail=1
+            fi
+          done
+          r_want=$(sh scripts/secret_bundle.sh name "$6")
+          if [ "$3" = "${r_want}" ]; then
+            printf '  ok    the %s mounts %s, and only that\n' "$1" "${r_want}"
           elif [ -z "$3" ]; then
-            printf '  FAIL  the %s mounts no secret: PRUDENT_SECRETS is missing, so it has no credentials\n' "$1"; fail=1
+            printf '  FAIL  the %s mounts no secret: %s is missing, so it has no credentials\n' "$1" "${r_want}"; fail=1
           else
-            printf '  FAIL  the %s mounts %s, not exactly PRUDENT_SECRETS\n' "$1" "$(printf '%s' "$3" | tr '\n' ' ')"; fail=1
+            printf '  FAIL  the %s mounts %s, not exactly %s\n' "$1" "$(printf '%s' "$3" | tr '\n' ' ')" "${r_want}"; fail=1
           fi
           # Where Quarkus reads it: $PWD/config/application.properties, and the image's WORKDIR is
           # /work/. The volume's file name and the container's mount directory together are that path.
@@ -2454,21 +2546,26 @@ tasks:
             sb_publishable_?*) printf '  ok    SUPABASE_KEY is a publishable key\n' ;;
             *) printf '  FAIL  SUPABASE_KEY is not a publishable key (sb_publishable_…)\n'; fail=1 ;;
           esac
-          # The service's secrets, and then the job's: see report_secrets above (ADR-154).
-          report_secrets service "${VARS}" "${VOLS}" "${VPATH}" "${MPATH}" ""
-          # The migration job, which must also serve as the DDL role although the file holds the
-          # least-privilege one: its APP_DB_* are the REFERENCES that put it back on DB_*, and
-          # that is the only way two of the nine may be variables of anything. An empty value here
-          # would silently leave its datasource with no role (SecretBundleConfigTest).
+          # The service's secrets, and then the job's: see report_secrets above (ADR-154, ADR-172).
+          # The service may hold none of the nine as a variable, the DDL pair above all. The job
+          # holds the DDL pair in its file, and its only variables among the nine are the mail login,
+          # as the placeholder (the image needs a value, the job never sends mail).
+          report_secrets service "${VARS}" "${VOLS}" "${VPATH}" "${MPATH}" service "" ""
           if [ "${JOBSTATE}" = read ]; then
-            report_secrets "migration job" "${JVARS}" "${JVOLS}" "${JVPATH}" "${JMPATH}" "APP_DB_USERNAME APP_DB_PASSWORD"
-            for pair in 'APP_DB_USERNAME=${DB_USERNAME}' 'APP_DB_PASSWORD=${DB_PASSWORD}'; do
-              n="${pair%%=*}"; want="${pair#*=}"
-              got=$(env_value "${JVARS}" "$n")
-              check "the migration job's ${n} points at the DDL role" "${want}" "${got}"
-            done
+            job_placeholder=$(sh scripts/secret_bundle.sh placeholder)
+            report_secrets "migration job" "${JVARS}" "${JVOLS}" "${JVPATH}" "${JMPATH}" migrate "SMTP_USERNAME SMTP_PASSWORD" "${job_placeholder}"
           else
             printf '  FAIL  could not read the migration job %s-migrate to check its secrets\n' "${SERVICE_NAME}"; fail=1
+          fi
+          # What the two mounted files HOLD, which the names above cannot show: the service's must carry
+          # no DDL key and the job's none of the service's (#156), and DB_URL must be one value. The
+          # same check the deploy ran before it built anything (secret_bundle.sh reads the secrets and
+          # prints key names, never a value). It fails on its own account, so a bundle edited after the
+          # deploy is found by the next verification, not at the next boot.
+          if sh scripts/secret_bundle.sh check; then
+            printf '  ok    the bundles hold the keys they should and none that belong to the other\n'
+          else
+            printf '  FAIL  the bundles are not what the deploy requires (see above): the service must not hold the DDL pair\n'; fail=1
           fi
         elif [ "${SVC}" = unreadable ]; then
           printf '  FAIL  could not read the configuration of %s to check its public values\n' "${SERVICE_NAME}"

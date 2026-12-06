@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Proof that `task verify:secrets` can fail, and that no task reads an individual secret (ADR-171).
+"""Proof that `task verify:secrets` can fail, and that no task reads an individual secret (ADR-171, ADR-172).
 
 jlogicsoftware/prudent#343's acceptance criteria are "exactly one secret, with one enabled version"
-and "no task reads an individual secret". Both are claims about a state of the world that a deploy
+(since ADR-172, exactly two, the service's and the migration job's, one enabled version each) and "no
+task reads an individual secret". Both are claims about a state of the world that a deploy
 can drift away from without any test noticing: a secret created by hand, a rotation that leaves an
 older version enabled, a new task that reads `DB_PASSWORD` the old way. This file holds them.
 
@@ -30,6 +31,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BUNDLE = "PRUDENT_SECRETS"
+MIGRATE = "PRUDENT_SECRETS_MIGRATE"
+BUNDLES = (BUNDLE, MIGRATE)
 OLD_NINE = ("DB_URL", "DB_USERNAME", "DB_PASSWORD", "APP_DB_USERNAME", "APP_DB_PASSWORD",
             "ZEN_JOBS_TRIGGER_TOKEN", "SMTP_USERNAME", "SMTP_PASSWORD", "SUPABASE_SECRET_KEY")
 
@@ -74,9 +77,10 @@ class Audit(unittest.TestCase):
         self.log.write_text("")
         self.project = self.tmp / "project.json"
 
-    def serve(self, secrets=(BUNDLE,), versions=None):
+    def serve(self, secrets=BUNDLES, versions=None):
         self.project.write_text(json.dumps(
-            {"secrets": list(secrets), "versions": {BUNDLE: ["ENABLED"]} if versions is None else versions}))
+            {"secrets": list(secrets),
+             "versions": {BUNDLE: ["ENABLED"], MIGRATE: ["ENABLED"]} if versions is None else versions}))
 
     def run_task(self, **extra):
         task = shutil.which("task")
@@ -89,21 +93,21 @@ class Audit(unittest.TestCase):
                            timeout=120)
         return p.returncode, p.stdout + p.stderr
 
-    def test_one_secret_with_one_enabled_version_passes(self):
+    def test_the_two_secrets_with_one_enabled_version_each_pass(self):
         self.serve()
         rc, out = self.run_task()
         self.assertEqual(rc, 0, out)
-        self.assertIn("exactly one secret, %s, with exactly one active version" % BUNDLE, out)
+        self.assertIn("exactly 2 secret(s), %s, %s, each with exactly one active version" % BUNDLES, out)
 
     def test_destroyed_versions_are_not_billed_and_are_ignored(self):
         # What `zen:secrets:set` leaves behind after a rotation: the old versions, destroyed.
-        self.serve(versions={BUNDLE: ["DESTROYED", "DESTROYED", "ENABLED"]})
+        self.serve(versions={BUNDLE: ["DESTROYED", "DESTROYED", "ENABLED"], MIGRATE: ["DESTROYED", "ENABLED"]})
         rc, out = self.run_task()
         self.assertEqual(rc, 0, out)
 
     def test_the_nine_old_secrets_still_there_fail_and_each_is_named(self):
         # The state between the deploy and the deletion, which is the one this task exists to end.
-        self.serve(secrets=(BUNDLE,) + OLD_NINE, versions={BUNDLE: ["ENABLED"]})
+        self.serve(secrets=BUNDLES + OLD_NINE)
         rc, out = self.run_task()
         self.assertNotEqual(rc, 0, out)
         for name in OLD_NINE:
@@ -111,43 +115,63 @@ class Audit(unittest.TestCase):
                 self.assertIn(name, out)
 
     def test_one_leftover_secret_fails(self):
-        self.serve(secrets=(BUNDLE, "SMTP_PASSWORD"))
+        self.serve(secrets=BUNDLES + ("SMTP_PASSWORD",))
         rc, out = self.run_task()
         self.assertNotEqual(rc, 0, out)
         self.assertIn("SMTP_PASSWORD", out)
 
-    def test_a_project_without_the_bundle_fails_and_names_it(self):
+    def test_a_project_without_the_bundles_fails_and_names_both(self):
         self.serve(secrets=(), versions={})
         rc, out = self.run_task()
         self.assertNotEqual(rc, 0, out)
-        self.assertIn(BUNDLE, out)
+        for name in BUNDLES:
+            self.assertIn("the secret %s does not exist" % name, out)
 
-    def test_a_second_enabled_version_fails_because_it_keeps_billing(self):
-        # A rotation that added a version and did not destroy the old one.
-        self.serve(versions={BUNDLE: ["ENABLED", "ENABLED"]})
-        rc, out = self.run_task()
-        self.assertNotEqual(rc, 0, out)
-        self.assertIn("2 active version(s)", out)
-
-    def test_a_disabled_version_bills_like_an_enabled_one(self):
-        self.serve(versions={BUNDLE: ["DISABLED", "ENABLED"]})
-        rc, out = self.run_task()
-        self.assertNotEqual(rc, 0, out)
-        self.assertIn("2 active version(s)", out)
-
-    def test_a_bundle_whose_only_version_is_not_enabled_fails(self):
-        for state in ("DISABLED", "DESTROYED"):
-            with self.subTest(state=state):
-                self.serve(versions={BUNDLE: [state]})
+    def test_each_bundle_missing_alone_is_named(self):
+        # The state of #343 as merged (one secret), which is no longer the whole of it.
+        for have, lacks in ((BUNDLE, MIGRATE), (MIGRATE, BUNDLE)):
+            with self.subTest(lacks=lacks):
+                self.serve(secrets=(have,), versions={have: ["ENABLED"]})
                 rc, out = self.run_task()
                 self.assertNotEqual(rc, 0, out)
+                self.assertIn("the secret %s does not exist" % lacks, out)
+                self.assertNotIn("the secret %s does not exist" % have, out)
+
+    def test_a_second_enabled_version_of_either_fails_because_it_keeps_billing(self):
+        # A rotation that added a version and did not destroy the old one.
+        for name in BUNDLES:
+            with self.subTest(name=name):
+                versions = {BUNDLE: ["ENABLED"], MIGRATE: ["ENABLED"]}
+                versions[name] = ["ENABLED", "ENABLED"]
+                self.serve(versions=versions)
+                rc, out = self.run_task()
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn("%s has 2 active version(s)" % name, out)
+
+    def test_a_disabled_version_bills_like_an_enabled_one(self):
+        self.serve(versions={BUNDLE: ["ENABLED"], MIGRATE: ["DISABLED", "ENABLED"]})
+        rc, out = self.run_task()
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("%s has 2 active version(s)" % MIGRATE, out)
+
+    def test_a_bundle_whose_only_version_is_not_enabled_fails(self):
+        for name in BUNDLES:
+            for state in ("DISABLED", "DESTROYED"):
+                with self.subTest(name=name, state=state):
+                    versions = {BUNDLE: ["ENABLED"], MIGRATE: ["ENABLED"]}
+                    versions[name] = [state]
+                    self.serve(versions=versions)
+                    rc, out = self.run_task()
+                    self.assertNotEqual(rc, 0, out)
 
     def test_every_problem_is_reported_not_only_the_first(self):
-        self.serve(secrets=(BUNDLE, "DB_URL"), versions={BUNDLE: ["ENABLED", "ENABLED"]})
+        self.serve(secrets=BUNDLES + ("DB_URL",),
+                   versions={BUNDLE: ["ENABLED", "ENABLED"], MIGRATE: ["ENABLED", "DISABLED"]})
         rc, out = self.run_task()
         self.assertNotEqual(rc, 0, out)
         self.assertIn("DB_URL", out)
-        self.assertIn("2 active version(s)", out)
+        self.assertIn("%s has 2 active version(s)" % BUNDLE, out)
+        self.assertIn("%s has 2 active version(s)" % MIGRATE, out)
 
     def test_a_read_that_fails_is_a_failure_and_not_an_empty_project(self):
         self.serve()
@@ -184,13 +208,15 @@ class Audit(unittest.TestCase):
         self.assertNotEqual(rc, 0, out)
         self.assertEqual(self.log.read_text(), "")
 
-    def test_the_audited_name_is_the_one_the_deploy_mounts(self):
-        # One owner (scripts/secret_bundle.sh): if the mount's name moved and the audit's did not, the
+    def test_the_audited_names_are_the_ones_the_deploy_mounts(self):
+        # One owner (scripts/secret_bundle.sh): if a mount's name moved and the audit's did not, the
         # audit would pass over a bundle nothing reads.
-        p = subprocess.run(["sh", str(ROOT / "scripts" / "secret_bundle.sh"), "name"], capture_output=True,
-                           text=True, env={"PATH": os.environ.get("PATH", "")})
-        self.assertEqual(p.stdout.strip(), BUNDLE)
-        self.assertIn("=%s:latest" % BUNDLE, (ROOT / "Taskfile.yml").read_text())
+        for which, name in (("service", BUNDLE), ("migrate", MIGRATE)):
+            with self.subTest(which=which):
+                p = subprocess.run(["sh", str(ROOT / "scripts" / "secret_bundle.sh"), "name", which],
+                                   capture_output=True, text=True, env={"PATH": os.environ.get("PATH", "")})
+                self.assertEqual(p.stdout.strip(), name)
+                self.assertIn("=%s:latest" % name, (ROOT / "Taskfile.yml").read_text())
 
 
 class NoIndividualSecretIsReadOrMade(unittest.TestCase):

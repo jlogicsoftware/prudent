@@ -13,6 +13,65 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-172 — Two secrets, not one: the service's file holds no DDL credential, and the migration job's file holds only the DDL pair and the database address
+
+**Date:** 2026-12-06. **Status:** accepted; **not yet in effect on any environment** (nothing was deployed or moved, see Consequence).
+**Refines:** ADR-154, ADR-171. **Supersedes** the "exactly one secret" wording of jlogicsoftware/prudent#343 (ADR-154's "ONE Secret Manager secret",
+ADR-171's "exactly `PRUDENT_SECRETS`"). Issue jlogicsoftware/prudent#156.
+
+### Context
+
+The service connects as the least-privilege role `zen_runtime` (`APP_DB_*`), to which row-level security applies. Only the migration job needs the DDL
+role (`DB_USERNAME`, `DB_PASSWORD`), which bypasses it. ADR-154 put all nine keys in one file mounted on both, so the running service held the DDL
+pair too, which undoes the reason the second role exists (#156). Before ADR-154 the same happened for a different reason: `%prod.quarkus.flyway.username`
+and `.password` had no default, so the service could not start without the pair even though it never migrates at boot.
+
+The owner decided the shape: two secrets, split by who reads them. The extra cost is one more active secret version, about PLN 0.2 a month, against
+the bill ADR-154 removed (nine versions).
+
+### Decision
+
+- **`PRUDENT_SECRETS`** (the service's, mounted on the service) holds `DB_URL`, `APP_DB_USERNAME`, `APP_DB_PASSWORD`, `ZEN_JOBS_TRIGGER_TOKEN`,
+  `SMTP_USERNAME`, `SMTP_PASSWORD`, `SUPABASE_SECRET_KEY` and **no** `DB_USERNAME` or `DB_PASSWORD`.
+- **`PRUDENT_SECRETS_MIGRATE`** (mounted on the migration job only) holds `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` and **none** of the service's keys. Above all
+  not `APP_DB_*`: the datasource reads `${APP_DB_USERNAME:${DB_USERNAME}}`, so a job whose file has no `APP_DB_*` serves as the DDL role (ADR-154), and one
+  that had them would open as the role that cannot do DDL.
+- **`DB_URL` is in both**, since both connect to one database; `secret_bundle.sh check` compares the two without printing either and fails if they differ.
+- **`scripts/secret_bundle.sh` owns the lists and names which bundle** (`check [service|migrate]`, `get|set|bundle|keys|forbidden|name service|migrate`,
+  `placeholder`). `check` fails naming every missing key and every key in the wrong bundle, never a value (jZen's `check`, then jZen's `has` per forbidden key).
+  `set` and `bundle` exist because `zen:secrets:set` cannot write the second secret: the Taskfile's `zen:` include fixes `ZEN_SECRETS_NAME` and an include's
+  variable beats a command-line one (found by trying it), so the runbook uses the wrapper for both bundles.
+- **The runtime login** reads the DDL pair from the migrate bundle and `APP_DB_PASSWORD` from the service bundle, in one place each.
+- **The migration job needs the mail login's names but not its values.** The packaged image fails configuration validation without a value for
+  `SMTP_USERNAME` and `SMTP_PASSWORD` (ADR-073), and the job never sends mail. It is given `unused-by-the-migration-job`, a value that is no credential, as a
+  plain variable; the other option, putting the real relay login in the migrate bundle, would hand the job a secret it has no use for.
+- **`application.properties`:** `%prod.quarkus.flyway.username` and `.password` default to `no-ddl-role` (`${DB_USERNAME:no-ddl-role}`). **An empty default
+  was tried first and fails**: with a Flyway `jdbc-url` set Quarkus refuses an empty user or password at boot even though Flyway never migrates there, and only
+  `task test:native` (a real service started without the pair) showed it; a SmallRye-only test cannot. The default is no role and no password, so it grants nothing,
+  and Flyway never connects in a serving process. It does not weaken the job: the job's datasource has no default, so a job without the pair still fails at boot.
+- **`task verify:secrets`** now takes two names and requires exactly `PRUDENT_SECRETS` and `PRUDENT_SECRETS_MIGRATE`, each with exactly one active version, enabled.
+- **`task verify:deploy`** fails when the service holds `DB_USERNAME` or `DB_PASSWORD` as a variable, when the service does not mount `PRUDENT_SECRETS` and only
+  that, or when the job mounts anything but `PRUDENT_SECRETS_MIGRATE` (the service's secret in particular). It also runs `secret_bundle.sh check` over both bundles.
+- **The native smoke (`task test:native`)** starts the serving container with a file that has no DDL key and the job with the migrate file, and asserts that the
+  serving process is not handed any DDL credential.
+
+### Not changed, and deliberately
+
+- **Rotation destroys the older versions when the new one is added**, for both secrets (ADR-171).
+- **The persistent environment is not moved here.** It still holds nine separate secrets; `docs/persistent-environment.md` section 3 has the sequence
+  to two bundles, with the one irreversible step marked. No session runs it.
+
+### Consequence
+
+- Verified offline: the Python suites for `secret_bundle.sh`, `verify_secrets.py`, the deploy tasks, the public-configuration gate and the native smoke's
+  assertions, and `SecretBundleConfigTest` (the two real files parsed by SmallRye: the service resolves with no DDL key and the job resolves as the DDL role).
+- **Not verified, and waiting for a real project:** that Cloud Run mounts the migrate file where Quarkus reads it (ADR-154's "Not proven" stands for the second
+  mount too); `verify:secrets` and `secret_bundle.sh set|bundle|check` against a real Secret Manager; that the job really fails without the mail placeholders
+  in a real run (the offline proof is the unresolved-expression test and ADR-073); and the issue's acceptance item "a real fresh deploy reaches
+  `verify:deploy` green with the service environment containing no DDL secret", which stays open until the owner runs it.
+
+---
+
 ## ADR-171 — `task verify:secrets` proves the project holds one secret with one active version, and a test holds that no task reads an individual secret
 
 **Date:** 2026-12-06. **Status:** accepted. **Refines:** ADR-154. Issue jlogicsoftware/prudent#343.
