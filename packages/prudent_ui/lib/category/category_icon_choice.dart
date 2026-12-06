@@ -9,12 +9,16 @@ class CategoryIconChoice extends StatelessWidget {
   const CategoryIconChoice({
     super.key,
     required this.icon,
+    required this.label,
     required this.color,
     required this.selected,
     required this.onTap,
   });
 
   final IconData icon;
+
+  /// The icon's spoken name; the glyph alone says nothing to a screen reader.
+  final String label;
   final Color color;
   final bool selected;
   final VoidCallback onTap;
@@ -23,27 +27,34 @@ class CategoryIconChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AdaptiveInkWell(
-      onTap: onTap,
-      child: Center(
-        child: Container(
-          width: _diameter,
-          height: _diameter,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color:
-                  selected
-                      ? Theme.of(context).colorScheme.primary
-                      : Colors.transparent,
-              width: 2,
+    return Semantics(
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      label: label,
+      excludeSemantics: true,
+      child: AdaptiveInkWell(
+        onTap: onTap,
+        child: Center(
+          child: Container(
+            width: _diameter,
+            height: _diameter,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color:
+                    selected
+                        ? Theme.of(context).colorScheme.primary
+                        : Colors.transparent,
+                width: 2,
+              ),
             ),
-          ),
-          child: Icon(
-            icon,
-            size: 30,
-            color: color.computeLuminance() > 0.5 ? Colors.black : Colors.white,
+            child: Icon(
+              icon,
+              size: 30,
+              color: color.computeLuminance() > 0.5 ? Colors.black : Colors.white,
+            ),
           ),
         ),
       ),

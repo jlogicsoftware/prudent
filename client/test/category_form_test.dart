@@ -1,6 +1,8 @@
 // The category form (jlogicsoftware/prudent#103) on the framework's buttons, and its two domain
 // grids — colour and icon — which stay Prudent's own but must be reachable by keyboard and show
 // where focus is. What is asserted is what reaches onSave, and that a key press alone can pick.
+import 'dart:ui' show Tristate;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -104,6 +106,32 @@ void main() {
   });
 
   group('colour and icon grids', () {
+    testWidgets('each colour and icon is named, and only the picked one is selected', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+
+      // The default colour, black, is not one of the ten offered, so none starts selected.
+      final blue = tester.getSemantics(find.byType(CategoryColorSwatch).first);
+      expect(blue.label, 'Blue');
+      expect(blue.flagsCollection.isSelected, Tristate.isFalse);
+      expect(blue.flagsCollection.isButton, isTrue);
+      expect(tester.getSemantics(find.byType(CategoryColorSwatch).at(1)).label, 'Red');
+
+      final firstIcon = tester.getSemantics(find.byType(CategoryIconChoice).first);
+      expect(firstIcon.label, isNot(isEmpty));
+      expect(firstIcon.flagsCollection.isSelected, Tristate.isTrue);
+      expect(
+        tester.getSemantics(find.byType(CategoryIconChoice).at(1)).flagsCollection.isSelected,
+        Tristate.isFalse,
+      );
+
+      await tester.tap(find.byType(CategoryColorSwatch).at(1));
+      await tester.pump();
+      expect(tester.getSemantics(find.byType(CategoryColorSwatch).at(1)).flagsCollection.isSelected, Tristate.isTrue);
+      expect(tester.getSemantics(find.byType(CategoryColorSwatch).first).flagsCollection.isSelected, Tristate.isFalse);
+      handle.dispose();
+    });
+
     testWidgets('a tap still picks a colour and an icon', (tester) async {
       await open(tester);
       await tester.enterText(textInput('Title'), 'Rent');

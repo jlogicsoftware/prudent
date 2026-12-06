@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fixnum/fixnum.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,8 @@ import 'package:intl/intl.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
+import '../form_error_text.dart';
+import '../form_save_error.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../money.dart';
 import '../providers.dart';
@@ -18,7 +22,7 @@ import 'transfer_leg.dart';
 class NewTransfer extends ConsumerStatefulWidget {
   const NewTransfer({super.key, required this.onSave});
 
-  final void Function({
+  final FutureOr<void> Function({
     required String title,
     required String fromAmountInput,
     required String fromCurrency,
@@ -41,6 +45,8 @@ class _NewTransferState extends ConsumerState<NewTransfer> {
   DateTime? _selectedDate;
   String? _fromAccountId;
   String? _toAccountId;
+  bool _saving = false;
+  String? _failure;
   String? _fromCurrency;
   String? _toCurrency;
 
@@ -87,7 +93,7 @@ class _NewTransferState extends ConsumerState<NewTransfer> {
     return canonical == null ? null : parseMinorUnits(canonical);
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final t = PrudentLocalizations.of(context);
     final fromMagnitude = _magnitude(_fromAmountController);
     final toMagnitude = _magnitude(_toAmountController);
@@ -105,17 +111,31 @@ class _NewTransferState extends ConsumerState<NewTransfer> {
       return;
     }
 
-    widget.onSave(
-      title: _titleController.text.trim(),
-      fromAmountInput: formatMinorUnits(fromMagnitude),
-      fromCurrency: _fromCurrency!,
-      toAmountInput: formatMinorUnits(toMagnitude),
-      toCurrency: _toCurrency!,
-      date: DateFormat('yyyy-MM-dd').format(_selectedDate!),
-      fromAccountId: _fromAccountId!,
-      toAccountId: _toAccountId!,
-    );
-    Navigator.pop(context);
+    setState(() {
+      _saving = true;
+      _failure = null;
+    });
+    try {
+      await widget.onSave(
+        title: _titleController.text.trim(),
+        fromAmountInput: formatMinorUnits(fromMagnitude),
+        fromCurrency: _fromCurrency!,
+        toAmountInput: formatMinorUnits(toMagnitude),
+        toCurrency: _toCurrency!,
+        date: DateFormat('yyyy-MM-dd').format(_selectedDate!),
+        fromAccountId: _fromAccountId!,
+        toAccountId: _toAccountId!,
+      );
+    } catch (error) {
+      // The sheet stays open with what was typed, and says the transfer was not saved.
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _failure = transferSaveErrorText(t, error);
+      });
+      return;
+    }
+    if (mounted) Navigator.pop(context);
   }
 
   @override
@@ -210,6 +230,7 @@ class _NewTransferState extends ConsumerState<NewTransfer> {
                 onCurrencyChanged: (value) => setState(() => _toCurrency = value),
               ),
             ],
+            if (_failure != null) FormErrorText(_failure!),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -219,7 +240,7 @@ class _NewTransferState extends ConsumerState<NewTransfer> {
                   onPressed: () => Navigator.pop(context),
                   variant: ZenButtonVariant.text,
                 ),
-                ZenButton(label: t.transfersSave, onPressed: _submit),
+                ZenButton(label: t.transfersSave, isLoading: _saving, onPressed: _submit),
               ],
             ),
           ],

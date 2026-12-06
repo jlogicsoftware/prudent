@@ -55,6 +55,7 @@
   "dataEraseHint": "Usuwa dane Prudent Local tylko na tym urządzeniu. Twoje inne urządzenia zachowują swoje, podobnie folder synchronizacji i iCloud; to urządzenie odzyska je podczas synchronizacji.",
   "dataEraseButton": "Wymaż kopię na tym urządzeniu",
   "dataEraseConfirm": "Wymazać kopię na tym urządzeniu? Twoje inne urządzenia zachowają swoje.",
+  "dataEraseConfirmNoSync": "Wymazać kopię na tym urządzeniu? Żadne inne urządzenie ani folder nie przechowuje Twoich danych, więc znikną bezpowrotnie. Najpierw zapisz kopię danych, jeśli chcesz je zachować.",
   "dataErased": "Kopia na tym urządzeniu została wymazana.",
   "dataEraseFailed": "Nie udało się wymazać kopii na tym urządzeniu.",
   "dataEverywhereTitle": "Wymaż wszędzie",
