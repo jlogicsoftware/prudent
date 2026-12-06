@@ -86,6 +86,10 @@ abstract final class IntegrityRefusals {
   /// A repair of a balance found a change to it that two devices disagree about, still waiting for
   /// the person.
   static const String unsettled = 'integrity.unsettled';
+
+  /// A repair of an occurrence found its payment, or its skip, in a conflict two devices have not
+  /// settled yet. Nothing was changed. Not [unsettled], whose words speak of a balance.
+  static const String paymentUnsettled = 'integrity.payment_unsettled';
 }
 
 /// One thing the person can do about an [IntegrityIssue].

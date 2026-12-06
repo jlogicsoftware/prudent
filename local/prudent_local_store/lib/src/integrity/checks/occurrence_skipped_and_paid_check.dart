@@ -55,6 +55,11 @@ final class OccurrenceSkippedAndPaidCheck implements IntegrityCheck {
   static bool _skipped(PrudentLocalStore store, String stateId) =>
       store.occurrences.get(stateId).dataOrNull?.skipped ?? false;
 
+  static const _unsettled = ZenConflictError(
+    'This payment is not settled; settle its conflicts first.',
+    internalData: {'code': IntegrityRefusals.paymentUnsettled},
+  );
+
   /// Takes the skip back on the state as it stands when the person acts, and only while the state is
   /// still skipped and the confirming record is still there: with the payment deleted elsewhere, the
   /// skip is the whole truth and is not the person's to take back from here (ADR-149).
@@ -69,6 +74,25 @@ final class OccurrenceSkippedAndPaidCheck implements IntegrityCheck {
     String stateId,
     String confirming,
   ) async {
+    // A payment or a state that two devices changed differently is not settled: the write below
+    // would be refused by the store with its own words, which no screen may show (ADR-147, ADR-166),
+    // so it is refused here by a code the screen words. Nothing is written.
+    switch (store.records.conflictFor(confirming)) {
+      case ZenSuccess(data: null):
+        break;
+      case ZenSuccess():
+        return ZenResult.err(_unsettled);
+      case ZenFailure(:final error):
+        return ZenResult.err(error);
+    }
+    switch (store.occurrences.conflictFor(stateId)) {
+      case ZenSuccess(data: null):
+        break;
+      case ZenSuccess():
+        return ZenResult.err(_unsettled);
+      case ZenFailure(:final error):
+        return ZenResult.err(error);
+    }
     final Record payment;
     switch (store.records.get(confirming)) {
       case ZenSuccess(:final data):
