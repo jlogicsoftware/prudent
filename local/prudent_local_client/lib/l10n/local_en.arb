@@ -172,6 +172,7 @@
   "repairIssueGone": "This was settled or changed on another device, so nothing was changed. Go back and look at the issues again.",
   "repairTargetGone": "What you chose is gone or can no longer take this, so nothing was changed. Go back and look at the issues again.",
   "repairUnsettled": "This balance has conflicts waiting to be settled, so nothing was changed. Settle them first.",
+  "repairPaymentUnsettled": "This payment, or its skip, has conflicts waiting to be settled, so nothing was changed. Settle them first.",
   "actionUnknown": "{code}: {name}",
   "@actionUnknown": {
     "placeholders": {

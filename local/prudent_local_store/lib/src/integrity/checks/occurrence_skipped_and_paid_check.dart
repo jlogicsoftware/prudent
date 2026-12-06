@@ -57,7 +57,7 @@ final class OccurrenceSkippedAndPaidCheck implements IntegrityCheck {
 
   static const _unsettled = ZenConflictError(
     'This payment is not settled; settle its conflicts first.',
-    internalData: {'code': IntegrityRefusals.unsettled},
+    internalData: {'code': IntegrityRefusals.paymentUnsettled},
   );
 
   /// Takes the skip back on the state as it stands when the person acts, and only while the state is

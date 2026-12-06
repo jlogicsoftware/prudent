@@ -141,6 +141,7 @@
   "repairIssueGone": "To zostało już rozwiązane lub zmienione na innym urządzeniu, więc nic nie zmieniono. Wróć i sprawdź problemy jeszcze raz.",
   "repairTargetGone": "To, co wybrano, zostało usunięte lub nie może już tego przyjąć, więc nic nie zmieniono. Wróć i sprawdź problemy jeszcze raz.",
   "repairUnsettled": "To saldo ma nierozstrzygnięte konflikty, więc nic nie zmieniono. Najpierw je rozstrzygnij.",
+  "repairPaymentUnsettled": "Ta płatność lub jej pominięcie ma nierozstrzygnięte konflikty, więc nic nie zmieniono. Najpierw je rozstrzygnij.",
   "actionUnknown": "{code}: {name}",
   "recreateNameField": "Nazwa",
   "conflictNotSet": "nie ustawiono",

@@ -53,8 +53,10 @@ A review of ADR-157 reproduced two defects against two stores.
   restored number were cleared on purpose.
 - **A repeated clear replaces the trace.** The duplicate-number repair empties an account's older list of keepers before it writes its own,
   because an account can now carry an older trace when it is cleared again.
-- **`clear_skip` refuses a payment, or a state, in conflict by `integrity.unsettled`.** Checked before anything is read or
-  written, as the correction repairs do; the screen words it (`repairUnsettled`). Nothing is written.
+- **`clear_skip` refuses a payment, or a state, in conflict by `integrity.payment_unsettled`.** Checked before anything is read or
+  written, as the correction repairs do; the screen words it (`repairPaymentUnsettled`, en, uk and pl). It is not `integrity.unsettled`,
+  whose words (`repairUnsettled`) speak of a balance and would tell the person a balance is in conflict when it is a payment. Nothing is
+  written.
 - **The issue's wording** (`issueAccountNumberLostBody`, en, uk and pl) now says the number goes back "on an account that has no
   number now". No device clock is read anywhere, and neither the number nor store text reaches a screen.
 
@@ -75,9 +77,23 @@ A review of ADR-157 reproduced two defects against two stores.
 
 - **A stale trace can remain on an account that holds a number** until a restore or forget of that number or the account's
   deletion. It raises nothing unless every keeper a repair named is itself cleared and nobody holds the number.
+- **A known, rare raise that loses nothing by accident.** Clear N from A (B keeps N), give A the number M. Later B and a new
+  account C both hold N, the repair clears N from B (C keeps it), and the person then changes C's number on purpose: A's older
+  trace of N still counts, so `account.number_lost` is raised ("Two devices each cleared…") though no device lost the number
+  unknowingly. It was reproduced in review with C given N by a direct write; in the app it needs N to be duplicated again. The
+  person can let the number go in one tap, and the older traces are then dropped (see above). Not fixed: telling an old trace from
+  a live one would need the trace to say which repair wrote it, which no state this reaches justifies.
+- **Privacy.** A trace keeps a bank number (`cleared_account_number`) on an account that has since been given another one, until a
+  restore, a forget or the account's deletion. It is held in Local's encrypted store and synced to the person's own devices like
+  every other field; it is not in the data copy, which is built from the wire messages (`WireMapper` does not carry it), and no
+  screen shows the number (ADR-100 T22).
 - Checked 2026-12-05: `dart analyze` and `dart test` in `local/prudent_local_store` and `local/prudent_local_core`. The new tests of
-  `repairs_apart_test.dart` for the lost number after an own edit and for the payment in conflict fail without the change. The
+  `repairs_apart_test.dart` for the lost number after an own edit and for the payment in conflict fail without the change; one more
+  holds the refusal for a skip in conflict. The
   client's widget tests were not run against the pinned jZen. Seen on no device.
+
+---
+
 ## ADR-165 — Prudent's own Maven wrapper is retried once too: a Prudent task runs jZen's warm-up script on `server/mvnw`
 
 **Date:** 2026-12-05. **Status:** accepted. **Refines:** ADR-161 and ADR-136 (neither edited). Issue jlogicsoftware/prudent#366, follow-up to #355.
