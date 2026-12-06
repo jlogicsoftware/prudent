@@ -13,6 +13,54 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-168 — A confirmation two devices disagree about stays in Prudent Local's data copy beside its COMPLETED row; the suspected `occurrence.unpaired` refusal does not happen
+
+**Date:** 2026-12-06. **Status:** accepted. **Refines:** ADR-164 (not edited). **Builds on:** ADR-113, ADR-119, ADR-123. Issue jlogicsoftware/prudent#358.
+
+*Numbered 168 because ADR-167 is held by #357 and ADR-166 is on `main`.*
+
+### Context
+
+ADR-164 and #358 suspected that Local's data copy could hold a COMPLETED occurrence row with no record that confirms it, which `MoveIn` refuses whole
+(`move_in.occurrence_unpaired`). The chain was: `PlanLedger._build` calls a date completed when its confirming record exists *or* has a conflict;
+`storedOccurrences` finds the dates through `LedgerView.recordValues()`, which includes every side of a conflict; and the copy's records come from
+`Ledger.listRecords()`, which reads `view.records` only. If a record under a delete conflict were absent from `view.records`, a disputed confirmation
+would give a row with no record. Whether it is absent depends on how jZen's store holds a delete conflict, which nothing had established.
+
+### Finding: it does not reproduce
+
+jZen's `ZenRecordState` treats a record in conflict as **not deleted** (`isDeleted` is `!isInConflict && …`) and shows it: `visibleBytes` takes each
+disputed field from its latest version, "so that a record in conflict is still shown, never hidden". So a confirmation one device deleted and another
+edited is in `records.list()`, in `view.records` and in `Ledger.listRecords()` on both devices, with the edit's values, until the person settles the
+conflict. The copy therefore holds the record beside the COMPLETED row, as the privacy statement says ("a disputed record is copied as this device shows
+it"), and the copy moves into an empty store. The same holds whichever device deleted. After the person chooses "Keep it deleted", the record is gone,
+nothing stores anything about the date, so the date is not listed at all and nothing is unpaired. No code was wrong, so none was changed.
+
+### Decision
+
+- **No change to `LocalDataExport`, `PlanLedger` or `MoveIn`.** Both of the issue's options (a row is COMPLETED only when its record is in the copy; or the
+  disputed record goes in as this device shows it) are already the behaviour, because the store shows a record in conflict. The second is the one that
+  matches the privacy statement and the ledger's other reads (a disputed record counts in no balance but is still listed), so it stays the rule.
+- **The invariant is pinned by tests**, in `data_copy_occurrence_states_test`: every COMPLETED row of a copy has its confirming record in the same copy.
+  They run two real devices synced through `OfflineFolderCloud`, save the copy as the file's bytes and move it into a third, empty store.
+- **A skip that met a confirmation** (ADR-164's "not covered by a test") is now covered: two devices skip and pay one date apart; each ends with a stored
+  skip and a confirming record and the `occurrence.skipped_and_paid` issue; the copy has one COMPLETED row and the confirming record and **no skip**
+  (`summary.skippedOccurrences` is 0 after move-in); the moved-in store has the confirmation, no skipped state and no integrity issue. That the skip is
+  lost is documented behaviour, not a defect: the server's row has one status.
+
+### Consequence
+
+Verified by `flutter test` of `data_copy_occurrence_states_test` in `local/prudent_local_client` with the client's defines (`ZEN_ENV=local`,
+`ZEN_PLATFORM=macos`): the three earlier tests and the four new ones pass. The two-direction delete-against-edit test also asserts how the store holds
+the conflict (a delete conflict, the record in `records.list()`), so a change in jZen that hid such a record would fail it by name. A plan one device
+deleted while the other confirmed a date was tried once in a throwaway test: no refusal (the copy had no plan, row or confirming record, and moved in); it is not kept as a test.
+
+**Not verified:** a conflict about a confirmation's *plan link* fields (no ledger path edits them), more than two devices, and anything on a device. The
+mismatch between `_build` (completed when the record *or any conflict on it* exists) and `listRecords` (only records in `view.records`) is latent: it
+cannot show while the store never hides a record in conflict, and the tests are what would say if it started to.
+
+---
+
 ## ADR-166 — An account's trace of a cleared number survives an edit that gives it another number, and a payment in conflict refuses "Undo the skip" by a code
 
 **Date:** 2026-12-05. **Status:** accepted. **Refines:** ADR-157. **Builds on:** ADR-147, ADR-149.
