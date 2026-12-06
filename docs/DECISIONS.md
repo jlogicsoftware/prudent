@@ -23,8 +23,8 @@ The server stores whether a person has read a reminder as `prudent_plan_occurren
 (ADR-071) lists every occurrence as a `PlanOccurrence`, which has no field for it, so the export left out a fact the server holds about the
 person, although ADR-071 promises every row a user owns and `docs/privacy-policy.md` says the copy holds "whether you have read a reminder". ADR-164
 added `DataExport.occurrence_reads` (`ExportOccurrenceRead`) for Prudent Local's data copy and left the server's list empty, so a person who moved
-from the server to Prudent Local (ADR-123) saw every reminder they had read as unread again. (Issue #357 and the proto comment cite the occurrence-state
-work as ADR-157; it is ADR-164.)
+from the server to Prudent Local (ADR-123) saw every reminder they had read as unread again. (Issue #357's text calls the occurrence-state work ADR-157; it is
+ADR-164, as the proto comment already says.)
 
 ### Decision
 
@@ -39,7 +39,7 @@ work as ADR-157; it is ADR-164.)
   any way a person could see. The value is always greater than zero, as the proto says.
 - **Contract text.** The comments on `DataExport.occurrence_reads` in `privacy.proto` (and so in the generated `privacy.pb.dart`), in `openapi.yaml`
   and in `schema.generated.ts` no longer say the server leaves the list empty. No field, type or number changed, so `format_version` stays 1 and
-  nothing on the wire differs for a reader of ADR-164's shape. `MoveIn` needed no change: it reads the list ADR-164 gave it.
+  nothing on the wire differs for a reader of ADR-164's shape. `MoveIn`'s behaviour needed no change, it reads the list ADR-164 gave it; two of its comments, which said the server's export has no read marks, now say both exports write them.
 - **The privacy policy needs no line.** `docs/privacy-policy.md` already lists "whether you have read a reminder" among what the server keeps and says
   "Copy my data" puts everything above in the file; this change makes that sentence true rather than adding to it.
 - **Proof.** `PrivacyExportTest` reads a mark back in both JSON and Protobuf (a microsecond time comes back as its millisecond, an unread occurrence
