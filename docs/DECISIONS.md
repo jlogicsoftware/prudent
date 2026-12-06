@@ -24,8 +24,9 @@ own — ADR-001 is the first instance.
 - **`client` is in `MOBILE_DART_ROOTS`** of `task test:client:mobile` (`packages/prudent_ui client local/prudent_local_client`), so CI compiles the
   server-connected app's suite for `ios` and `android` too. The Taskfile summary's paragraph explaining its absence is gone.
 - **The date helper of `client/test/record_forms_test.dart` branches on `zenIsIOS`**, not on `zenIsApplePlatform`: `ZenDateField` opens the Cupertino
-  wheel only on iOS, while macOS and Android open the Material calendar. On iOS the helper taps Done on the wheel's starting value (today) without scrolling
-  it; elsewhere it taps day 1 and OK as before. The 12 failing `NewRecord` and `NewTransfer` tests now pass with the macOS, iOS and Android defines; none is skipped.
+  wheel only on iOS, while macOS and Android open the Material calendar. On iOS the helper drags the wheel's day column back one row and expects
+  yesterday, so the wheel's own selection is what is asserted (on the first of a month the row above is after the form's last date, so it stays on
+  today); elsewhere it taps day 1 and OK as before. The 12 failing `NewRecord` and `NewTransfer` tests now pass with the macOS, iOS and Android defines; none is skipped.
 
 ### What this supersedes, and why
 

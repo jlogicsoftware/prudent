@@ -83,8 +83,11 @@ Finder _field(String label) => textInput(label);
 /// Picks a date in the picker [ZenDateField] opens on this platform, and returns it as the form
 /// is expected to hand it on (`yyyy-MM-dd`).
 ///
-/// iOS opens a Cupertino wheel that starts on today and commits with Done; every other platform
-/// opens Material's calendar, where the first of the current month is picked. Both are always
+/// iOS opens a Cupertino wheel that starts on today; its day column is turned back one row to
+/// yesterday and committed with Done, so what is asserted is the wheel's own selection and not
+/// the value it opened on. On the first of a month the row above is the month's last day, which
+/// is after the form's last date, so the wheel is left on today there. Every other platform opens
+/// Material's calendar, where the first of the current month is picked. Both are always
 /// selectable: the form's last date is today. `zenIsIOS` is the constant `ZenDateField` itself
 /// chooses by, so this follows the control rather than guessing at it.
 Future<String> _pickDate(WidgetTester tester, Finder field) async {
@@ -93,9 +96,21 @@ Future<String> _pickDate(WidgetTester tester, Finder field) async {
   final now = DateTime.now();
   final DateTime picked;
   if (zenIsIOS) {
-    expect(find.byType(CupertinoDatePicker), findsOneWidget);
+    final wheel = find.byType(CupertinoDatePicker);
+    expect(wheel, findsOneWidget);
+    if (now.day > 1) {
+      // One row of the wheel is 32 logical pixels (cupertino_ui's `_kItemExtent`); dragging the
+      // day down by a row brings the day before it to the centre.
+      await tester.drag(
+        find.descendant(of: wheel, matching: find.text('${now.day}')),
+        const Offset(0, 32),
+      );
+      await tester.pumpAndSettle();
+      picked = DateTime(now.year, now.month, now.day - 1);
+    } else {
+      picked = DateTime(now.year, now.month, now.day);
+    }
     await tester.tap(find.text('Done'));
-    picked = DateTime(now.year, now.month, now.day);
   } else {
     expect(find.byType(CalendarDatePicker), findsOneWidget);
     await tester.tap(find.text('1'));
