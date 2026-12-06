@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
+import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../money.dart';
 import 'unsettled_balance_note.dart';
@@ -113,7 +114,7 @@ class _ReconcileAccountState extends State<ReconcileAccount> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(t.correctionsTitle, style: Theme.of(context).textTheme.titleMedium),
+          Heading(t.correctionsTitle, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           Text(t.correctionsExplanation, style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 16),

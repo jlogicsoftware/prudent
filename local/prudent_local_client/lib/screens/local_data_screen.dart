@@ -74,9 +74,12 @@ class _LocalDataScreenState extends ConsumerState<LocalDataScreen> {
   }
 
   Future<void> _eraseHere(LocalLocalizations t) async {
+    // With no sync set up, no other device or folder holds a copy: the erasure is final, and the
+    // question must not promise that the data comes back.
+    final alone = ref.read(localSessionProvider).transport == null;
     final go = await confirmStep(
       context,
-      question: t.dataEraseConfirm,
+      question: alone ? t.dataEraseConfirmNoSync : t.dataEraseConfirm,
       action: t.erase,
       cancel: t.cancel,
     );

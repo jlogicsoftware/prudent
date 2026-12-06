@@ -10,6 +10,8 @@ import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart';
 import '../category/selectable_categories.dart';
+import '../form_error_text.dart';
+import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../log_failure.dart';
 import '../money.dart';
@@ -273,7 +275,7 @@ class _PlanFormState extends ConsumerState<PlanForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
+            Heading(
               editing ? t.planEditTitle : t.planNew,
               style: Theme.of(context).textTheme.titleLarge,
             ),
@@ -426,11 +428,8 @@ class _PlanFormState extends ConsumerState<PlanForm> {
               const SizedBox(height: 8),
               ZenTextField(label: t.recordsNoteField, controller: _note, maxLength: 280, maxLines: 2),
               if (_failure != null) ...[
-                const SizedBox(height: 16),
-                Text(
-                  planSaveErrorText(t, _failure!),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+                const SizedBox(height: 8),
+                FormErrorText(planSaveErrorText(t, _failure!)),
               ],
             ],
             const SizedBox(height: 24),

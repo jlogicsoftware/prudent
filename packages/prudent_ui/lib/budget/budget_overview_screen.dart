@@ -4,6 +4,7 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/budgets.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
+import '../accounts_not_ready.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../account/unsettled_balance_note.dart';
 import '../load_error_view.dart';
@@ -35,6 +36,8 @@ class _BudgetOverviewScreenState extends ConsumerState<BudgetOverviewScreen> {
   @override
   Widget build(BuildContext context) {
     final t = PrudentLocalizations.of(context);
+    final notReady = accountsNotReady(context, ref, title: t.budgetsTitle);
+    if (notReady != null) return notReady;
     final currencies = ref.watch(analyticsCurrenciesProvider);
 
     if (currencies.isEmpty) {

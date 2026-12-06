@@ -69,7 +69,7 @@ void main() {
       'Planned transactions',
       'Profile',
       'Privacy and data',
-      'Log Out',
+      'Log out',
     ]) {
       expect(
         find.widgetWithText(ZenButton, label),

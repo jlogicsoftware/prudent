@@ -38,10 +38,14 @@ class BudgetMonthBar extends StatelessWidget {
         Expanded(
           child: Column(
             children: [
-              Text(
-                DateFormat.yMMMM(locale).format(month.firstDay),
-                style: Theme.of(context).textTheme.titleLarge,
-                textAlign: TextAlign.center,
+              // A live region, so moving to another month is announced by a screen reader.
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  DateFormat.yMMMM(locale).format(month.firstDay),
+                  style: Theme.of(context).textTheme.titleLarge,
+                  textAlign: TextAlign.center,
+                ),
               ),
               if (!isCurrent)
                 ZenButton(

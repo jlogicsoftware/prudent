@@ -10,11 +10,15 @@ class CategoryColorSwatch extends StatelessWidget {
   const CategoryColorSwatch({
     super.key,
     required this.color,
+    required this.label,
     required this.selected,
     required this.onTap,
   });
 
   final Color color;
+
+  /// The colour's spoken name; the circle alone says nothing to a screen reader.
+  final String label;
   final bool selected;
   final VoidCallback onTap;
 
@@ -24,18 +28,26 @@ class CategoryColorSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AdaptiveInkWell(
-      onTap: onTap,
-      child: Center(
-        child: Container(
-          width: _diameter,
-          height: _diameter,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: selected ? Colors.black : Colors.transparent,
-              width: 2,
+    // The state is told in words as well as by the border: a screen reader cannot see the border.
+    return Semantics(
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      label: label,
+      excludeSemantics: true,
+      child: AdaptiveInkWell(
+        onTap: onTap,
+        child: Center(
+          child: Container(
+            width: _diameter,
+            height: _diameter,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? Colors.black : Colors.transparent,
+                width: 2,
+              ),
             ),
           ),
         ),

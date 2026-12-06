@@ -3,11 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import '../l10n/generated/prudent_localizations.dart';
-import '../providers.dart';
 import '../popup.dart';
 import 'account_list.dart';
 import '../imports/import_statement_screen.dart';
-import 'account_new.dart';
+import 'add_account_form.dart';
 
 class AccountScreen extends ConsumerWidget {
   const AccountScreen({super.key});
@@ -31,11 +30,7 @@ class AccountScreen extends ConsumerWidget {
         Popup(
           icon: Icons.add,
           label: PrudentLocalizations.of(context).addAccountTooltip,
-          popupBody: AccountNew(
-            onAddAccount:
-                (request) =>
-                    ref.read(accountsProvider.notifier).addAccount(request),
-          ),
+          popupBody: addAccountForm(ref),
         ),
       ],
       body: const AccountList(),

@@ -7,6 +7,7 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
 import '../category/selectable_categories.dart';
+import '../form_error_text.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../log_failure.dart';
 import '../money.dart';
@@ -163,11 +164,8 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
               errorText: _amountError,
             ),
             if (_failure != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                budgetSaveErrorText(t, _failure!),
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
+              const SizedBox(height: 8),
+              FormErrorText(budgetSaveErrorText(t, _failure!)),
             ],
           ],
           const SizedBox(height: 24),

@@ -189,7 +189,7 @@ void main() {
 
     Future<ReminderNotificationResult> outcome(ReminderNotificationOutcome o) async => ReminderNotificationResult(o);
 
-    final unsupportedText = find.textContaining("can't show reminders as notifications");
+    final unsupportedText = find.textContaining("can’t show reminders as notifications");
     final deniedText = find.textContaining('Notifications are turned off for Prudent');
 
     testWidgets('says a platform that cannot schedule them cannot, and where the reminders are', (tester) async {
@@ -204,7 +204,7 @@ void main() {
       await pump(tester, () => outcome(ReminderNotificationOutcome.denied));
 
       expect(deniedText, findsOneWidget);
-      expect(find.textContaining("device's settings"), findsOneWidget);
+      expect(find.textContaining("device’s settings"), findsOneWidget);
       expect(unsupportedText, findsNothing);
     });
 
@@ -229,15 +229,21 @@ void main() {
       });
     }
 
-    testWidgets('is silent while the pass runs, and when it failed', (tester) async {
+    testWidgets('is silent while the pass runs', (tester) async {
       final pending = Completer<ReminderNotificationResult>();
       await tester.pumpWidget(const SizedBox());
       await pump(tester, () => pending.future);
       expect(find.byIcon(Icons.notifications_off_outlined), findsNothing);
+    });
 
-      await tester.pumpWidget(const SizedBox());
+    testWidgets('says so when the pass failed, without talking about permissions', (tester) async {
       await pump(tester, () async => throw StateError('could not read the plans'));
-      expect(find.byIcon(Icons.notifications_off_outlined), findsNothing);
+
+      expect(find.textContaining('could not be set up as notifications'), findsOneWidget);
+      expect(find.textContaining('They still appear here'), findsOneWidget);
+      expect(find.textContaining('could not read the plans'), findsNothing);
+      expect(deniedText, findsNothing);
+      expect(unsupportedText, findsNothing);
     });
 
     testWidgets('is in the app language', (tester) async {

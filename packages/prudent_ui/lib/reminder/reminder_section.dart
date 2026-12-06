@@ -7,6 +7,7 @@ import '../providers.dart';
 import 'occurrence_detail_screen.dart';
 import 'reminder_tile.dart';
 import 'run_reminder_change.dart';
+import '../heading.dart';
 
 /// A titled group of reminders in the centre — the overdue ones, or the ones that are due soon.
 ///
@@ -26,7 +27,7 @@ class ReminderSection extends ConsumerWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+          child: Heading(title, style: Theme.of(context).textTheme.titleMedium),
         ),
         for (final reminder in reminders)
           ReminderTile(

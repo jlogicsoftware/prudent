@@ -1,9 +1,11 @@
+import 'package:fixnum/fixnum.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
 import 'bar_chart_painter.dart';
 import 'package:prudent_proto/generated/prudent/v1/analytics.pb.dart';
 import '../l10n/generated/prudent_localizations.dart';
+import '../money.dart';
 
 /// The analytics screen's body once spend by month has loaded: a bar per month of the trailing
 /// window, gap-filled with zero, and an empty note when nothing was spent.
@@ -34,7 +36,16 @@ class AnalyticsContent extends StatelessWidget {
       final month = DateTime(now.year, now.month - i);
       final key =
           '${month.year.toString().padLeft(4, '0')}-${month.month.toString().padLeft(2, '0')}';
-      bars.add(ChartBar(label: DateFormat.MMM(locale).format(month), value: byPeriod[key] ?? 0));
+      final value = byPeriod[key] ?? 0;
+      bars.add(
+        ChartBar(
+          label: DateFormat.MMM(locale).format(month),
+          value: value,
+          semanticLabel:
+              '${DateFormat.yMMMM(locale).format(month)}: '
+              '${formatMinorUnits(Int64(value.round()))} $currency',
+        ),
+      );
     }
     return bars;
   }

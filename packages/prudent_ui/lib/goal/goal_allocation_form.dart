@@ -6,6 +6,8 @@ import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/goal_allocations.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/goals.pb.dart';
+import '../form_error_text.dart';
+import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../log_failure.dart';
 import '../money.dart';
@@ -131,7 +133,7 @@ class _GoalAllocationFormState extends ConsumerState<GoalAllocationForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: theme.textTheme.titleLarge),
+          Heading(title, style: theme.textTheme.titleLarge),
           if (available != null) ...[
             const SizedBox(height: 4),
             Text(available, style: theme.textTheme.bodyMedium),
@@ -164,15 +166,13 @@ class _GoalAllocationFormState extends ConsumerState<GoalAllocationForm> {
               maxLength: 500,
             ),
             if (_failure != null) ...[
-              const SizedBox(height: 8),
-              Text(
+              FormErrorText(
                 goalAllocationErrorText(
                   t,
                   _failure!,
                   kind: widget.kind,
                   freeMoneyLeavesOut: (ref.watch(goalFreeMoneyProvider).value?.leftOut ?? 0) > 0,
                 ),
-                style: TextStyle(color: theme.colorScheme.error),
               ),
             ],
           ],

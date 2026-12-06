@@ -6,6 +6,7 @@ import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart';
+import '../empty_state_view.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../money.dart';
@@ -199,7 +200,11 @@ class _RecordsState extends ConsumerState<RecordsScreen> {
             );
           }
           if (records.isEmpty) {
-            return Center(child: Text(t.recordsEmpty));
+            return EmptyStateView(
+              message: t.recordsEmpty,
+              actionLabel: t.addRecordTooltip,
+              onAction: () => showAddRecord(context, ref),
+            );
           }
           return RecordsList(records: records, onRemoveRecord: _removeRecord);
         },

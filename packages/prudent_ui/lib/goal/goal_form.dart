@@ -6,6 +6,7 @@ import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/goals.pb.dart';
+import '../form_error_text.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../log_failure.dart';
 import '../money.dart';
@@ -162,11 +163,8 @@ class _GoalFormState extends ConsumerState<GoalForm> {
                 onChanged: (value) => setState(() => _date = value),
               ),
               if (_failure != null) ...[
-                const SizedBox(height: 16),
-                Text(
-                  goalSaveErrorText(t, _failure!),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
+                const SizedBox(height: 8),
+                FormErrorText(goalSaveErrorText(t, _failure!)),
               ],
             ],
             const SizedBox(height: 24),
