@@ -714,6 +714,23 @@
       }
     },
     {
+      "comment": "A reminder the person has read, on the server, before the move (ADR-167, jlogicsoftware/prudent#357): the export carries the mark beside its occurrence, so the moved store lists this reminder as read and the one beside it, today's, as unread.",
+      "op": "occurrence.find",
+      "as": "o_read",
+      "outcome": "accepted",
+      "input": {
+        "plan": "$rent",
+        "date": "@today(UTC)-7"
+      }
+    },
+    {
+      "op": "reminder.read",
+      "outcome": "accepted",
+      "input": {
+        "occurrence": "$o_read"
+      }
+    },
+    {
       "comment": "The server's export moves into an empty Local store. Every step before this ran on the server only; every step after runs on both, against the ids the export gave.",
       "op": "move_in",
       "input": {}
