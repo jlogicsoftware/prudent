@@ -16,6 +16,10 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zen_core/zen_core.dart';
+import 'package:zen_store_folder/zen_store_folder.dart';
+import 'package:zen_store_shared_folder/zen_store_shared_folder.dart';
+import 'package:zen_ui_lock/zen_ui_lock.dart';
+import 'package:prudent_local_client/core/local_session.dart';
 import 'package:prudent_local_client/l10n/generated/local_localizations.dart';
 import 'package:prudent_local_client/screens/erased_everywhere_screen.dart';
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
@@ -23,6 +27,7 @@ import 'package:prudent_ui/privacy/picker_copies.dart';
 
 import 'support/ledger_setup.dart';
 import 'support/local_app_harness.dart';
+import 'support/test_picker_copies.dart';
 import 'support/two_local_devices.dart';
 
 void main() {
@@ -44,6 +49,51 @@ void main() {
         expect(find.text(l.dataEraseConfirm), findsOneWidget);
         await app.tapText(l.cancel);
         expect(devices.phone.prudent.accounts.list().dataOrNull, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'with no sync set up, erasing this device\'s copy says nothing else holds the data',
+      (tester) async {
+        // One device that never chose a folder: no other device or folder has a copy.
+        final root = Directory.systemTemp.createTempSync('prudent_local_alone');
+        final data = Directory('${root.path}/data')..createSync();
+        final session = (await tester.runAsync(
+          () => LocalSession.open(
+            directory: Directory('${data.path}/prudent_local'),
+            dataDirectory: data,
+            deviceName: 'Phone',
+            storeKey: List.filled(32, 7),
+            secrets: ZenMemoryLockStorage(),
+            start: (store, {required folder, required syncKey}) async =>
+                const ZenResult.err(ZenValidationError('no transport in this test')),
+            pickerCopies: testPickerCopies(root),
+            restoreFolder: (reference) => ZenFolderChoice(
+              reference: reference,
+              label: reference,
+              access: ZenDirectoryAccess(Directory(reference)),
+            ),
+            pickFolder: () async => null,
+          ),
+        ))!
+            .dataOrNull!;
+        // Closed on the real event loop: the store's file I/O never finishes on a widget test's clock.
+        addTearDown(
+          () => tester.runAsync(() async {
+            await session.shutDown();
+            await root.delete(recursive: true);
+          }),
+        );
+        expect(session.transport, isNull);
+
+        final app = await LocalAppHarness.pump(tester, session);
+        await app.openTab(t.navSettings);
+        await app.tapText(t.settingsPrivacy);
+        await app.tapFinder(find.text(l.dataEraseButton).last);
+
+        expect(find.text(l.dataEraseConfirmNoSync), findsOneWidget);
+        expect(find.text(l.dataEraseConfirm), findsNothing);
+        await app.tapText(l.cancel);
       },
     );
 

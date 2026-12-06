@@ -104,7 +104,7 @@ void main() {
   ) async {
     final handle = tester.ensureSemantics();
     await disputedApp(tester);
-    expect(find.bySemanticsLabel(RegExp('Leaves out 1 entry')), findsWidgets);
+    expect(find.bySemanticsLabel(RegExp('Leaves out 1 record')), findsWidgets);
     handle.dispose();
   });
 }
