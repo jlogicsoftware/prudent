@@ -80,7 +80,7 @@ Nine secrets and nine public values. **The nine secrets are the keys of ONE Secr
 were nine billed versions and the one file is one (it was 88% of the shared billing account's November 2026 cost). How
 each key is set is runbook step 2, and `deploy:cloudrun` reads the whole file before it builds anything and fails naming any key it lacks.
 **The persistent environment still holds nine separate secrets and has not been moved**: the move is one deploy (runbook step 2, "MOVING AN
-EXISTING DEPLOYMENT"), then `task verify:deploy`, then the nine old secrets are deleted by hand. Until then everything below that says
+EXISTING DEPLOYMENT"), then `task verify:deploy`, then the nine old secrets are deleted by hand, then `task verify:secrets` (ADR-170; the sequence a to f is below, NOT DONE). Until then everything below that says
 "a new secret version" means a new value of that key in `PRUDENT_SECRETS`. The eight public values are the five below plus the three mail values (`SMTP_HOST`, `SMTP_PORT`,
 `SMTP_FROM`, ADR-073). The five (`SUPABASE_URL`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`,
 `AUTH_REDIRECT_URIS`) are not in Secret Manager at all (#166, ADR-070). They are plain environment
