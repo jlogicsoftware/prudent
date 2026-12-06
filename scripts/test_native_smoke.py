@@ -389,6 +389,7 @@ class Tasks(Case):
         (self.tree / "Taskfile.yml").write_text(taskfile)
         shutil.copy(SCRIPT, self.tree / "scripts")
         shutil.copy(ROOT / "scripts" / "ensure_runtime_login.sh", self.tree / "scripts")  # the body runs it
+        shutil.copy(ROOT / "scripts" / "secret_bundle.sh", self.tree / "scripts")  # and asks it for the job's placeholder
 
     def task(self, name, **env):
         done = subprocess.run(["task", "-t", str(self.tree / "Taskfile.yml"), "-d", str(self.tree), name],

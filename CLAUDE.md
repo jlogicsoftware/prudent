@@ -453,16 +453,20 @@ client tried, the real Management API not yet called. It holds test data only; r
 wait for #47. Its first sign-in found that no Prudent message was registered for the native image
 (#158, fixed; `task verify:reflection` guards the list). Nine genuine secrets are required (the six of ADR-070 that remain, the `APP_DB_*` pair, the relay's `SMTP_USERNAME` and `SMTP_PASSWORD`, ADR-073, and
 `SUPABASE_SECRET_KEY`, ADR-075; `SUPABASE_KEY` is the public `sb_publishable_` key and, since ADR-085, a plain variable,
-and both Supabase keys are checked at boot), **kept as the nine keys of ONE Secret Manager secret, `PRUDENT_SECRETS` (ADR-154,
-jlogicsoftware/prudent#343)**: Secret Manager bills per active version, and nine secrets were 88% of the shared billing account's November 2026
-cost. The file is mounted on the migration job and the service in one `--set-secrets` call at `/work/config/application.properties`, which Quarkus reads
-at ordinal 260 with no change to `application.properties`; `deploy:cloudrun` reads it first (`scripts/secret_bundle.sh check`, over jZen's
-`scripts/zen-secrets.py`) and fails naming any missing key, the runtime login and the scheduler header read their value with `secret_bundle.sh get`, a value is
-changed with `task zen:secrets:set KEY=…` (which destroys the older versions), and the job is given `APP_DB_USERNAME=${DB_USERNAME}` and
-`APP_DB_PASSWORD=${DB_PASSWORD}` so it keeps the DDL role (an EMPTY value would not: SmallRye does not fall back on an empty expansion). `verify:deploy` fails when the
-service or the migration job holds any of the nine as a variable, or does not mount that one secret as `/work/config/application.properties` (the job's `APP_DB_*` must point back at `DB_*`). **Built and tested against stubs and SmallRye only; the persistent
-environment still holds nine separate secrets and has not been moved** (`docs/persistent-environment.md`, section 3 holds the sequence, a to f), and no real Cloud Run has mounted the file;
-`task verify:secrets` (ADR-171) is the move's last step and the first acceptance criterion as a command — exactly `PRUDENT_SECRETS`, one active version, run after the nine are deleted and never before —
+and both Supabase keys are checked at boot), **kept as the keys of TWO Secret Manager secrets, split by who reads them (ADR-154, ADR-172,
+jlogicsoftware/prudent#343, #156)**: `PRUDENT_SECRETS` is the service's (`DB_URL`, `APP_DB_*`, `ZEN_JOBS_TRIGGER_TOKEN`, `SMTP_*`, `SUPABASE_SECRET_KEY`: no DDL key) and
+`PRUDENT_SECRETS_MIGRATE` is the migration job's (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`: none of the service's, above all not `APP_DB_*`), so the running service never holds the DDL role that
+bypasses row-level security. Secret Manager bills per active version, and nine secrets were 88% of the shared billing account's November 2026
+cost; the second file costs about PLN 0.2 a month. Each is mounted in one `--set-secrets` call at `/work/config/application.properties`, which Quarkus reads
+at ordinal 260; `deploy:cloudrun` reads both first (`scripts/secret_bundle.sh check`, over jZen's
+`scripts/zen-secrets.py`: a missing key, a key in the wrong file or a `DB_URL` that differs between them fails naming the key, never a value), the runtime login reads the DDL pair from the migration bundle and `APP_DB_PASSWORD`
+from the service's with `secret_bundle.sh get service|migrate KEY`, a value is changed with `secret_bundle.sh set service|migrate KEY` (not `zen:secrets:set`, which the include fixes to the service's secret; it destroys the older versions),
+and the job gets no `APP_DB_*` at all, so the datasource falls back to the DDL role (an EMPTY value would not: SmallRye does not fall back on an empty expansion). The job is also given `SMTP_USERNAME` and
+`SMTP_PASSWORD` as the placeholder `secret_bundle.sh placeholder`, because the image fails validation without them (ADR-073). `%prod.quarkus.flyway.username` and `.password` default to `no-ddl-role`, because with a Flyway `jdbc-url` set
+Quarkus refuses an empty or absent pair even in a process that never migrates (found by the native smoke). `verify:deploy` fails when the
+service or the migration job holds any of the nine as a variable (the job's placeholder excepted), when the service does not mount `PRUDENT_SECRETS` and only that, or the job `PRUDENT_SECRETS_MIGRATE` and only that, or when either bundle holds a key of the other. **Built and tested against stubs, SmallRye and a native smoke of the serving container only; the persistent
+environment still holds nine separate secrets and has not been moved** (`docs/persistent-environment.md`, section 3 holds the sequence, a to f), no real Cloud Run has mounted either file, and #156's last acceptance item (a real fresh deploy green with no DDL secret in the service) is open;
+`task verify:secrets` (ADR-171, ADR-172) is the move's last step and the first acceptance criterion as a command — exactly `PRUDENT_SECRETS` and `PRUDENT_SECRETS_MIGRATE`, one active version each, run after the nine are deleted and never before —
 and `test_verify_secrets.py` also fails when any task, script or workflow runs `gcloud secrets create`, `versions access` or `versions add`;
 the six public configuration values (`SUPABASE_URL`, `SUPABASE_KEY`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the
 three mail values (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) are plain environment variables on the service and the migration job
