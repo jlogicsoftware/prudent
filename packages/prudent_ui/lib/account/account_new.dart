@@ -107,7 +107,11 @@ class _AccountNewState extends State<AccountNew> {
               controller: _nameController,
               validator: (value) => value == null || value.isEmpty ? t.accountNameRequired : null,
             ),
+            const SizedBox(height: 16),
             Row(
+              // The currency field's counter makes it the taller of the two: centred, it would
+              // rise into the field above.
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: ZenAmountField(
@@ -122,7 +126,8 @@ class _AccountNewState extends State<AccountNew> {
                 ),
                 const SizedBox(width: 16),
                 SizedBox(
-                  width: 80,
+                  // Wide enough for the label in every shipped language.
+                  width: 112,
                   child: ZenTextField(
                     label: t.accountCurrencyField,
                     controller: _currencyController,

@@ -6,5 +6,7 @@ import '../l10n/generated/local_localizations.dart';
 String syncProblemText(LocalLocalizations t, SyncProblem problem) =>
     switch (problem) {
       SyncProblem.refusedByBuild => t.syncRefusedByBuild,
+      SyncProblem.keyDamaged => t.syncKeyDamaged,
+      SyncProblem.unavailable => t.syncUnavailable,
       SyncProblem.couldNotStart => t.syncCouldNotStart,
     };

@@ -2,7 +2,8 @@
 // records and a name, both asked by jZen's `ZenIssueScreen` (jZenDev/jZen#256). Every choice picks a
 // candidate that is not first, and one picks the middle of three, so a wiring that runs the first or
 // the last one whatever was picked fails here; cancelling writes nothing; a write the store refuses is
-// said and writes nothing; and a repair that asks nothing writes from its button.
+// said and writes nothing; and a repair that removes something is confirmed
+// first (jZenDev/jZen#350).
 //
 // A broken state is made on one device through `PrudentLocalStore`, which refuses no cross-record
 // break so that what a merge produces can be written in a test; corrections made apart need two
@@ -10,6 +11,7 @@
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prudent_local_client/integrity/prudent_issue_source.dart';
 import 'package:prudent_local_client/l10n/generated/local_localizations.dart';
 import 'package:prudent_local_client/l10n/pl_store_localizations.dart';
 import 'package:prudent_local_store/prudent_local_store.dart';
@@ -585,21 +587,64 @@ void main() {
     );
   });
 
-  group('a repair that asks nothing', () {
+  group('a repair that cannot be taken back', () {
     testWidgets(
-      'delete_record: the button deletes the record, with no prompt',
+      'delete_record: the button asks first; cancel writes nothing, confirm deletes',
       (tester) async {
         final (c, _) = await _open(
           tester,
           _l.issueRecordAccountMissing,
           _recordWithoutAccount,
         );
-        await c.app.tapReal(find.text(_l.actionDeleteRecord));
-        expect(find.text(_s.issueContinue), findsNothing);
+        await c.ask(_l.actionDeleteRecord);
+        expect(find.text(_l.confirmDeleteRecordTitle), findsOneWidget);
+        expect(find.text(_l.confirmDeleteRecordBody), findsOneWidget);
+        await c.cancel(_l.issueRecordAccountMissingBody);
+        expect(c.writes, 0);
+        expect(c.store.records.list().dataOrNull, hasLength(1));
+
+        await c.ask(_l.actionDeleteRecord);
+        await c.app.tapReal(
+          find.widgetWithText(ZenButton, _l.confirmDeleteButton),
+        );
         expect(c.store.records.list().dataOrNull, isEmpty);
         expect(find.text(_l.issueRecordAccountMissing), findsNothing);
       },
     );
+
+    test('every repair that removes something asks, in every language', () {
+      const asking = [
+        'delete_record',
+        'delete_transfer',
+        'delete_plan',
+        'delete_budget',
+        'delete_account_currency',
+        'forget_account_number',
+      ];
+      for (final locale in LocalLocalizations.supportedLocales) {
+        final words = lookupLocalLocalizations(locale);
+        final titles = {
+          for (final code in asking) repairConfirmation(code, words)!.title,
+        };
+        // Each has its own question, so a wiring that reuses one fails here.
+        expect(titles, hasLength(asking.length), reason: locale.languageCode);
+      }
+    });
+
+    test('a repair that only adds or switches something runs when pressed', () {
+      for (final code in const [
+        'add_currency',
+        'category_takes_both',
+        'clear_default_account',
+        'clear_skip',
+        'allocate_deficit',
+        'withdraw_all',
+        'reactivate_goal',
+        'undo_overshoot',
+      ]) {
+        expect(repairConfirmation(code, _l), isNull, reason: code);
+      }
+    });
   });
 
   group('a name', () {

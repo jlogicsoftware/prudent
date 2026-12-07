@@ -19,7 +19,7 @@ class CategoryRecords extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = PrudentLocalizations.of(context);
-    final recordsAsync = ref.watch(recordsProvider);
+    final recordsAsync = ref.watch(categoryRecordsProvider(category.id));
 
     return ZenPageScaffold(
       title: category.title,
@@ -29,17 +29,15 @@ class CategoryRecords extends ConsumerWidget {
           message: t.recordsLoadError,
           error: error,
           stackTrace: stack,
-          onRetry: () => ref.invalidate(recordsProvider),
+          onRetry: () => ref.invalidate(categoryRecordsProvider(category.id)),
         ),
         data: (records) {
-          final inCategory =
-              records.where((r) => r.categoryId == category.id).toList();
-          if (inCategory.isEmpty) {
+          if (records.isEmpty) {
             return Center(child: Text(t.categoryRecordsEmpty));
           }
           return ListView(
             children: [
-              for (final record in inCategory)
+              for (final record in records)
                 RecordItem(record, category: category),
             ],
           );

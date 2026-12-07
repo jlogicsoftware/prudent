@@ -219,6 +219,18 @@ class RecordsNotifier extends AsyncNotifier<List<Record>> {
 
 final recordsProvider = AsyncNotifierProvider<RecordsNotifier, List<Record>>(RecordsNotifier.new);
 
+/// One category's records, whatever the records tab is filtered to: [recordsProvider] holds that
+/// filtered list, which can leave the category looking empty. It is watched only so that this is
+/// read again whenever records change.
+final categoryRecordsProvider =
+    FutureProvider.autoDispose.family<List<Record>, String>((ref, categoryId) async {
+      ref.watch(recordsProvider);
+      final result = await ref
+          .watch(prudentRepositoryProvider)
+          .listRecords(filter: RecordFilter(categoryId: categoryId));
+      return result.fold((response) => response.records, (error) => throw error);
+    });
+
 // ---------------------------------------------------------------------------------------------
 // Accounts
 // ---------------------------------------------------------------------------------------------
@@ -898,6 +910,7 @@ void invalidateRepositoryReads(void Function(ProviderOrFamily provider) invalida
   for (final provider in <ProviderOrFamily>[
     accountsProvider,
     recordsProvider,
+    categoryRecordsProvider,
     categoriesProvider,
     settingsProvider,
     spendByCategoryProvider,

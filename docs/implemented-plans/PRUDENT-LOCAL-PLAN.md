@@ -384,6 +384,8 @@ PIN, a lost device.
 1. **Every platform on a real device** — iOS, macOS, Android, Windows, Linux have each been built in CI (ADR-124) and none has been seen running
    as a user would; the Windows and Linux keystores, Android `FLAG_SECURE` and the owner check, QR scanning and real
    Syncthing/Dropbox/OneDrive folders have not been exercised (ADR-121). Windows has no biometric or device-owner check by jZen's design (ADR-086).
+   A first partial look at Android (2026-12-07, Pixel 3a XL, a debug build that allowed screenshots, made-up data, English; ADR-174) covered a few
+   screens for jlogicsoftware/prudent#79 and does not stand in for this step.
 2. **CloudKit**: no paid Apple Developer Program or iCloud entitlement, so no CloudKit run has happened (jZenDev/jZen#236 is consumed, unseen).
    jZenDev/jZen#284 (the change token waits for unsaved records) and #285 (`ZenSync.start` without the entitlement) are fixed upstream
    and consumed (ADR-142), but #284 has never run against real CloudKit: try it there before adding any remote-notification background
@@ -397,7 +399,9 @@ PIN, a lost device.
    Linux the move to `file_picker_linux` (a dialog helper such as zenity or kdialog) was not read for runtime requirements (ADR-110, ADR-117, ADR-121). In a Mac
    build of Prudent Local also pick a file for "Move my data in" and a statement: the entitlement for all three panels arrived with ADR-142.
 7. **Notifications firing**: no local notification has been seen to fire or be cancelled on a device (ADR-056 to ADR-058, ADR-119).
-8. **A native-speaker review of every uk and pl string**, Local's and the server-connected app's (e.g. 'Dalej' vs 'Kontynuuj', ADR-124); none has been reviewed.
+8. **A native-speaker review of every uk and pl string**, Local's and the server-connected app's. Started by jlogicsoftware/prudent#79: the owner approved the
+   changes a review of the shared `packages/prudent_ui` catalogs proposed (#375) and the strings added or changed in Local by ADR-174. Neither app's
+   catalogs have been read whole by a native speaker.
 9. **The native file picker and a real Erste export** for import and for moving data in: a real statement (none may be committed, ADR-088), the picker on
    macOS, Windows, Linux and Android, a real privacy export (ADR-110, ADR-123); amounts of 1000 or more and the wording of an outgoing own-account transfer were never seen.
 10. **Move-in at scale and on a syncing device** (ADR-123, not verified): an export of tens of thousands of records moved in as one `writeAll`, and a move into a device that is already syncing with peers that hold nothing.
@@ -466,7 +470,7 @@ From `docs/plans/prudent-local-phase0.md` §0.3, each with the unit that owns it
 | jZenDev/jZen#256 | a `ZenIssueAction` cannot ask for a choice or a text — **filed by unit 9; merged (PR #258), consumed by ADR-140** (jlogicsoftware/prudent#277) | 9 |
 | jZenDev/jZen#288 | a `choose` action with one candidate asserted in `ZenRadioGroup` — **merged (PR #291), consumed by ADR-142** (jlogicsoftware/prudent#277) | 9 |
 | jZenDev/jZen#289 | the choice prompt showed its title twice — **merged (PR #299), consumed by ADR-142** | 9 |
-| jZenDev/jZen#282 (open) | the macOS save entitlement: **documented and gated upstream (PR #300), consumed by ADR-142**; open until a file is written through the macOS panel | 9, 10a |
+| jZenDev/jZen#282 (closed) | the macOS save entitlement: **documented and gated upstream (PR #300), consumed by ADR-142**; Prudent has still written no file through its own app's macOS panel | 9, 10a |
 | jZenDev/jZen#284, #285 | the CloudKit change token, and `ZenSync.start` without the entitlement — **merged, consumed by ADR-142**; neither run against real CloudKit | 12 |
 | jZenDev/jZen#286 | conflict sides could omit a disputed value — **merged (PR #295), consumed by ADR-142** | 5–7, 9 |
 | jZenDev/jZen#244 | a merge policy over a group (a reset's revocation: who and when) — **merged (PR #249), consumed by unit 8b (ADR-114)**; unit 6a relies on it (ADR-116) | 4, 6a |
@@ -475,6 +479,8 @@ From `docs/plans/prudent-local-phase0.md` §0.3, each with the unit that owns it
 | jZenDev/jZen#252 | an atomic write across synced and device-only data — **merged (PR #254, jZen `4fa887a`), consumed by unit 8b: sessions are a device-only collection, the commit one `writeAll` (ADR-114)** | 8b |
 | jZenDev/jZen#251 | a write precondition, so a rule checked before a write holds when it runs (an edit cannot resurrect a record a sync just deleted) — **merged (PR #254, jZen `4fa887a`); consumed by unit 8b's session and commit writes (ADR-114) and for units 4 and 5 by ADR-115** (`WriteExpects.asRead`); 6a and 6b pass it on their own write paths | 4, 5, 6a, 6b, 8b (every write path) |
 | jZenDev/jZen#255 | the presence rule of #245 inside a nested message (a posting, a schedule, a reminder setting) | 4, 5, 6b (every writer of a group builds it with its defaults unset until then) |
+| jZenDev/jZen#337, #350 | a code on every sync start failure, and a confirmation on a plain issue action — **merged, consumed by ADR-174** | 9 |
+| jZenDev/jZen#354 | the keyboard covered the lower part of a presented form — **merged (PR #355), consumed by ADR-174** | 9 |
 
 None blocks starting a unit; each is a stated limitation of that unit until it lands and is consumed.
 
@@ -501,9 +507,9 @@ Known work left by the plan, each with its issue:
 - Integrity repairs ask for a choice or a name through jZen's own prompts — jlogicsoftware/prudent#277, done by ADR-140 and, for a
   choice with one candidate, ADR-142.
 - Nits from the reviews of #269 and #272 — jlogicsoftware/prudent#278. Done: the unreadable-store 'Retry' is pinned by a test; `syncProblem` is
-  a localized kind, not the transport's English text (ADR-162; the cause-by-code part waits on jZenDev/jZen#337); the comment stripping and the
+  a localized kind, not the transport's English text (ADR-162, and since ADR-174 worded by jZen's code, jZenDev/jZen#337); the comment stripping and the
   transport gate are hardened (still a lexical tripwire); the probe's define-without-marker case and an old-format fixture for ADR-125 are tested.
-  **Still open:** Polish 'Dalej' (`issueContinue`) vs 'Kontynuuj' (`importContinue`), left for the native-speaker pass (item 8 above).
+  The last one, Polish 'Dalej' (`issueContinue`) vs 'Kontynuuj' (`importContinue`), was settled by the owner: both say 'Dalej' (ADR-174).
 - The Local data copy left out skipped dates and reminder-read marks — jlogicsoftware/prudent#288 (found by the review of #287), fixed by ADR-164:
   the copy carries one `PlanOccurrence` row per stored state, read times in `occurrence_reads`, and `MoveIn` reads them back. Its follow-ups:
   the server's export now writes `occurrence_reads` too, so a server-to-Local move keeps read marks (jlogicsoftware/prudent#357, fixed by ADR-167). The suspicion
@@ -517,7 +523,7 @@ Known work left by the plan, each with its issue:
 - Prudent Local's macOS runner granted no `files.user-selected` entitlement (found by the review of #286) — jlogicsoftware/prudent#296,
   fixed by ADR-142. A probe build on a Mac put up a panel for each of the three calls; no file was written or read through one,
   which is unit 12's.
-- Main's push run at `f858dbf` was red on a two-device test-harness flaw, fixed by jlogicsoftware/prudent#281 (ADR-126), green from `8447f8f` (see unit 11); the reference helper's same flaw is jZenDev/jZen#263, open.
+- Main's push run at `f858dbf` was red on a two-device test-harness flaw, fixed by jlogicsoftware/prudent#281 (ADR-126), green from `8447f8f` (see unit 11); the reference helper's same flaw is jZenDev/jZen#263, closed.
 - The import crash test once saw the commit succeed — jlogicsoftware/prudent#282, fixed in the test alone (`import_commit_failure_test.dart`). A journaled batch
   replaces `meta.zen` plus one file per shard its keys fall in (64 shards), and the commit's record and session ids differ on every run, so about one run in 64
   they shared a shard, the batch was two files and the hook that threw at the third never fired. Each round now crashes at a point taken from the hook's own total and

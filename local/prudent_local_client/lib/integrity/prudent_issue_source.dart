@@ -1,4 +1,5 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/foundation.dart';
 import 'package:prudent_local_store/prudent_local_store.dart';
 import 'package:prudent_ui/money.dart';
 import 'package:zen_core/zen_core.dart';
@@ -80,7 +81,49 @@ ZenIssueAction _action(
       run: run,
     );
   }
-  return ZenIssueAction(label: _label(action.code, t), run: run);
+  return ZenIssueAction(
+    label: _label(action.code, t),
+    run: run,
+    confirmation: repairConfirmation(action.code, t),
+  );
+}
+
+/// What is asked before a repair the person cannot take back (jZenDev/jZen#350): each of these
+/// removes something. The other plain repairs only add or switch something that can be changed
+/// again, and run when pressed. A repair that asks for a choice or a text has a step of its own.
+@visibleForTesting
+ZenIssueConfirmation? repairConfirmation(String code, LocalLocalizations t) {
+  ZenIssueConfirmation delete(String title, String message) =>
+      ZenIssueConfirmation(
+        title: title,
+        message: message,
+        confirmLabel: t.confirmDeleteButton,
+      );
+  return switch (code) {
+    'delete_record' => delete(
+      t.confirmDeleteRecordTitle,
+      t.confirmDeleteRecordBody,
+    ),
+    'delete_transfer' => delete(
+      t.confirmDeleteTransferTitle,
+      t.confirmDeleteTransferBody,
+    ),
+    'delete_plan' => delete(t.confirmDeletePlanTitle, t.confirmDeletePlanBody),
+    'delete_budget' => delete(
+      t.confirmDeleteBudgetTitle,
+      t.confirmDeleteBudgetBody,
+    ),
+    'delete_account_currency' => delete(
+      t.confirmDeleteCurrencyTitle,
+      t.confirmDeleteCurrencyBody,
+    ),
+    'forget_account_number' => ZenIssueConfirmation(
+      title: t.confirmForgetNumberTitle,
+      message: t.confirmForgetNumberBody,
+      confirmLabel: t.confirmForgetNumberButton,
+    ),
+    _ => null,
+  };
 }
 
 /// A refusal a repair makes on its own account ([IntegrityRefusals]) in the person's language:
