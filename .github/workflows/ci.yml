@@ -75,7 +75,8 @@ env:
   # jZenDev/jZen#350: an issue action can ask for confirmation), ADR-174. Also: #343 (a new ZenSyncIssue,
   # keychainUnreadable, and advisory fixes), #346 to #348 (jZen's own tests and gate) and #349 (docs).
   # Includes jZen #353 (dbdd1ad, jZenDev/jZen#352): Cupertino segments are at least 44 pt tall.
-  JZEN_REF: dbdd1adca2a04a6df29a5ff51a5b59bb3654ed16
+  # Includes jZen #355 (26522c5, jZenDev/jZen#354): a sheet's content ends above the software keyboard.
+  JZEN_REF: 26522c5d1b76948c57036b5c526973a414908caa
 
 jobs:
   # Contract drift, the boundary gate, the Dart/Flutter suites, and the admin typecheck. Needs the

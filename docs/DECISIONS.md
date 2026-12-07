@@ -19,9 +19,10 @@ own — ADR-001 is the first instance.
 
 ### Decision
 
-- **`JZEN_REF` is `dbdd1ad`** (`ci.yml` and `audit.yml`), for jZen #338 (jZenDev/jZen#337: every `ZenSync.start` failure carries a code,
+- **`JZEN_REF` is `26522c5`** (`ci.yml` and `audit.yml`), for jZen #338 (jZenDev/jZen#337: every `ZenSync.start` failure carries a code,
   `ZenSyncStartCode`), jZen #351 (jZenDev/jZen#350: a plain `ZenIssueAction` can carry a `ZenIssueConfirmation`) and jZen #353
-  (jZenDev/jZen#352: Cupertino segments are at least 44 pt tall).
+  (jZenDev/jZen#352: Cupertino segments are at least 44 pt tall) and jZen #355
+  (jZenDev/jZen#354: a sheet's content ends above the software keyboard).
 - **Four defects of jlogicsoftware/prudent#79 are fixed in `packages/prudent_ui`.** A category's records are read by category
   (`categoryRecordsProvider`), no longer filtered out of the records tab's filtered list, which could show a used category as empty. An icon on a
   category colour is black or white by contrast (`onCategoryColor`), and a record row names its category for a screen reader. The picked colour
@@ -46,17 +47,20 @@ own — ADR-001 is the first instance.
   under the status bar and the shell padded for it again: `LocalRoot` takes the top inset once, for both.
 - **Polish "Dalej" for both "Continue" buttons** (`importContinue`, beside jZen's `issueContinue`), the owner's choice; it closes the last nit of
   jlogicsoftware/prudent#278.
-- **One is jZen's and is left open**: the keyboard covers the lower part of a presented form, Save and Cancel included, until it is closed
-  (jZenDev/jZen#354). Prudent adds no padding of its own meanwhile.
+- **One was jZen's**: the keyboard covered the lower part of a presented form, Save and Cancel included (jZenDev/jZen#354). It was filed, fixed
+  upstream the same day and consumed here with no padding of Prudent's own. What remains Prudent's is that a form scrolls:
+  `client/test/forms_above_keyboard_test.dart` holds the record, transfer, filter, account and category forms to it, compiled for `ios` and `android`.
 
 ### Consequence
 
 - Verified on a Mac: the Local suite compiled for `linux`, `ios` and `android` (215 each), `local/prudent_local_store` (916),
-  `packages/prudent_ui` (52), `client` (882 on `macos`; 881 and one skipped on `ios` and `android`), `flutter analyze`, `verify_controls`, `verify_boundaries` and `verify_local_release`.
+  `packages/prudent_ui` (52), `client` (882 on `macos` with the ten phone-only keyboard cases skipped; 891 and one skipped on `ios` and `android`), `flutter analyze`, `verify_controls`, `verify_boundaries` and `verify_local_release`.
 - Seen on a Pixel 3a XL (Android 12), in a debug build of Prudent Local that allowed screenshots, with made-up data, in English: the colours and icons
   clickable in the accessibility tree, a yellow category's dark glyph, a record row naming its category, a category's records listed while the records
-  tab's filter hid them, the banner below the status bar and the add-account form. The app was removed afterwards.
-- **Not verified:** CI at the new pin; the confirmation, the new sentences or pairing again on a device; anything with TalkBack itself, in `uk` or `pl`
+  tab's filter hid them, the banner below the status bar and the add-account form. With jZen `26522c5`, an account, a category and an expense were
+  each saved with the keyboard still open, after scrolling to the button. The app was removed afterwards.
+- CI passed on jlogicsoftware/prudent#381 at jZen `dbdd1ad`.
+- **Not verified:** CI at `26522c5`; the confirmation, the new sentences or pairing again on a device; anything with TalkBack itself, in `uk` or `pl`
   on a device, or on iOS; a damaged key
   produced by a real keystore. A stored key that is not valid base64 still fails the app's start, as before; no code reaches it.
 

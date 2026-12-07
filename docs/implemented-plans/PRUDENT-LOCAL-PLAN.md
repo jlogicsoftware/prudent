@@ -480,7 +480,7 @@ From `docs/plans/prudent-local-phase0.md` §0.3, each with the unit that owns it
 | jZenDev/jZen#251 | a write precondition, so a rule checked before a write holds when it runs (an edit cannot resurrect a record a sync just deleted) — **merged (PR #254, jZen `4fa887a`); consumed by unit 8b's session and commit writes (ADR-114) and for units 4 and 5 by ADR-115** (`WriteExpects.asRead`); 6a and 6b pass it on their own write paths | 4, 5, 6a, 6b, 8b (every write path) |
 | jZenDev/jZen#255 | the presence rule of #245 inside a nested message (a posting, a schedule, a reminder setting) | 4, 5, 6b (every writer of a group builds it with its defaults unset until then) |
 | jZenDev/jZen#337, #350 | a code on every sync start failure, and a confirmation on a plain issue action — **merged, consumed by ADR-174** | 9 |
-| jZenDev/jZen#354 (open) | the keyboard covers the lower part of a presented form, Save and Cancel included | 12 |
+| jZenDev/jZen#354 | the keyboard covered the lower part of a presented form — **merged (PR #355), consumed by ADR-174** | 9 |
 
 None blocks starting a unit; each is a stated limitation of that unit until it lands and is consumed.
 
