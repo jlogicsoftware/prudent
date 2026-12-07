@@ -530,6 +530,17 @@ commands. If the owner wants a guard anyway:
 `task deploy:cloudrun --summary` is the authority for steps 1a-3. Run from the **main checkout** (`task`
 does not load from a git worktree, ADR-065). Stop on the first failure.
 
+**Before a deploy, look at `../jZen`** (ADR-175). The build takes jZen from that sibling checkout, so the deploy
+refuses unless it is clean and at the `JZEN_REF` of `.github/workflows/ci.yml`. To see the answer first:
+
+```bash
+task deploy:check-jzen
+```
+
+It names both revisions and how to fix a mismatch. There is no override: to ship another jZen revision, set
+`JZEN_REF` to it and commit. If `../jZen` is in use by other work, leave it and deploy from a fresh pair of clones
+(`task deploy:cloudrun --summary`, "WHICH jZen IS SHIPPED", which also says what the check does not cover).
+
 1. **Before anything:** the decisions are in ADR-068; the Supabase token is minted for this session;
    `~/.docker/config.json` is copied aside.
 2. **Runbook 1a-1f**, with the project id carrying the owner's suffix, the display name saying it is

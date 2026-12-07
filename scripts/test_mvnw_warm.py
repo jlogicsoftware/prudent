@@ -71,6 +71,9 @@ exit 0
 # audit:server queries a vulnerability database, neither of which this suite provides.
 COMPLETE = ["build:server", "test:server", "golden:generate", "verify:golden", "build:server:native"]
 PARTIAL = ["audit:server", "test:e2e"]
+# Runs jZen's own wrapper, not server/mvnw, so jZen's warm-up is the one it needs. It is not run here
+# (it would build the real framework); test_verify_jzen_pin.py runs it against a stub.
+FRAMEWORK = ["deploy:prepare-jzen"]
 
 
 def tasks_that_run_maven(taskfile: Path) -> dict:
@@ -188,9 +191,11 @@ class ServerMavenDownloadIsRetriedOnce(unittest.TestCase):
         for name, body in found.items():
             if name == "mvnw:warm:server":
                 continue
+            warm = "zen:mvnw:warm" if name in FRAMEWORK else "mvnw:warm:server"
             with self.subTest(task=name):
-                self.assertRegex(body, r"deps:\s*\[[^\]]*mvnw:warm:server", f"{name} runs mvnw without the warm-up")
-        self.assertEqual(sorted(n for n in found if n != "mvnw:warm:server"), sorted(COMPLETE + PARTIAL))
+                self.assertRegex(body, r"deps:\s*\[[^\]]*" + warm, f"{name} runs mvnw without the warm-up")
+        self.assertEqual(sorted(n for n in found if n != "mvnw:warm:server"),
+                         sorted(COMPLETE + PARTIAL + FRAMEWORK))
 
 
 if __name__ == "__main__":

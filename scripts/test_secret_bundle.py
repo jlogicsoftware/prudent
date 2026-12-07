@@ -574,8 +574,8 @@ class DeployPreflight(Base):
 
     def test_complete_bundles_get_past_the_preflight_and_start(self):
         # The control that keeps the other tests honest: with the same configuration and bundles
-        # that are whole, the deploy DOES reach the build. It then stops at the first call this stub
-        # does not know, which is not what is being tested.
+        # that are whole, the deploy DOES get past it. It then stops at a later check this throwaway
+        # layout does not satisfy, which is not what is being tested.
         self.both()
         rc, out = self.run_deploy()
         self.assertIn("has every required key", out)
