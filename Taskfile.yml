@@ -784,7 +784,15 @@ tasks:
                                       the shared package's localizations are generated before the web
                                       compile, and a generator that fails stops the build.
 
-      It needs python3, curl and go-task; it starts no container and touches no cloud.
+        test_verify_jzen_pin.py       `deploy:check-jzen` (ADR-175) against a throwaway jZen repository:
+                                      a moved HEAD, a modified, staged or untracked file, a pin that is
+                                      missing, doubled or not a full hash and a directory that is no
+                                      checkout fail; no variable overrides it; `task deploy:cloudrun`
+                                      stops before it builds anything; `deploy:prepare-jzen` installs
+                                      nothing from a refused checkout; and, from the Taskfile text,
+                                      where the deploy calls them.
+
+      It needs python3, curl, git and go-task; it starts no container and touches no cloud.
     cmds:
       - python3 -m unittest discover -s scripts -p 'test_check_origin_serves.py'
       - python3 -m unittest discover -s scripts -p 'test_deploy_origin_tasks.py'
@@ -794,6 +802,7 @@ tasks:
       - python3 -m unittest discover -s scripts -p 'test_deploy_cleanup.py'
       - python3 -m unittest discover -s scripts -p 'test_with_env_file.py'
       - python3 -m unittest discover -s scripts -p 'test_build_web_l10n.py'
+      - python3 -m unittest discover -s scripts -p 'test_verify_jzen_pin.py'
 
   test:with-server:
     desc: Prove test:e2e stops the server it started, and no other
@@ -1470,7 +1479,8 @@ tasks:
       WEB_API_URL with the project's real number.
 
       Run it from the main checkout on a clean tree (`task` does not load from a git worktree,
-      ADR-065, and deploy:cloudrun refuses a dirty tree). The native build takes about eleven minutes.
+      ADR-065, and deploy:cloudrun refuses a dirty tree), with ../jZen clean and at JZEN_REF
+      (deploy:check-jzen, ADR-175). The native build takes about eleven minutes.
     cmds:
       - sh scripts/with_env_file.sh deploy/persistent.env {{.TASK_EXE}} deploy:cloudrun
       - sh scripts/with_env_file.sh deploy/persistent.env {{.TASK_EXE}} verify:deploy
@@ -1550,6 +1560,30 @@ tasks:
           Success names WEB_API_URL as the origin to open and prints status.url as the alias it is.
       The probe checks that the host serves; it cannot tell you that a host which serves is the
       one you MEANT. That is still your WEB_API_URL to get right, so confirm it as above.
+
+      WHICH jZen IS SHIPPED (ADR-175). The build takes jZen from the sibling checkout ../jZen, and
+      the image is tagged with Prudent's commit. So the deploy refuses unless that checkout is at the
+      JZEN_REF of .github/workflows/ci.yml with a clean tree (deploy:check-jzen): first of all, before
+      any script of that checkout is run or any secret is read, after jZen is prepared, and again
+      after the builds, before the push. In between it
+      rebuilds jZen's Java libraries and localizations from the checked tree (deploy:prepare-jzen),
+      because the local Maven repository may hold jars of another revision.
+
+      There is NO OVERRIDE. To ship another jZen revision, set JZEN_REF to it and commit. If
+      ../jZen is busy with other work, do not move it; deploy from a fresh pair of clones:
+
+        git clone <Prudent's origin> DIR/prudent
+        git clone <jZen's origin> DIR/jZen
+        git -C DIR/jZen checkout --detach <the JZEN_REF>
+        cd DIR/prudent && task deps && task zen:framework:prepare && task deploy:persistent
+
+      (That sequence has not been run end to end.)
+
+      NOT COVERED: files jZen's .gitignore hides (its admin/node_modules among them); a change made
+      and undone between two checks; jZen's scripts that run after the last check (the image pin,
+      the secret reads of the runtime login, the cleanup); and another checkout or session
+      installing jZen's -SNAPSHOT jars into the same ~/.m2 before the native build has read them.
+      Do not switch ../jZen or install jZen's server from anywhere on this machine during a deploy.
 
       ORDER, AND WHY THE MIGRATION COMES FIRST (jZen ADR-038). In %prod the application neither
       migrates nor validates at boot. The image just pushed is run as a one-shot Cloud Run Job with
@@ -1836,6 +1870,10 @@ tasks:
       IMAGE_TAG:
         sh: git rev-parse --short HEAD
     cmds:
+      # FIRST, before anything from ../jZen is run: it is what this commit pins, with a clean tree
+      # (ADR-175). The preflight below hands both secret bundles, the DDL password among them, to a
+      # script of that checkout.
+      - task: deploy:check-jzen
       - |
         set -eu
 
@@ -1882,12 +1920,18 @@ tasks:
       # Cloud Run will actually serve it on, and the service must be configured for the same one.
       - task: deploy:check-origin-config
 
+      # jZen's Java libraries and generated localizations, rebuilt from the checked tree.
+      - task: deploy:prepare-jzen
+
       # The bundles must be staged BEFORE the native build bakes them in. build:web reads the
       # produced artifact back to prove WEB_API_URL actually applied (a --dart-define change does
       # not invalidate Flutter's web build cache — jZen ADR-037).
       - task: build:web
       - task: build:web:admin
       - task: build:server:native
+      # Again, before the image leaves this machine: the builds read ../jZen's sources for minutes,
+      # and another session can switch its branch meanwhile.
+      - task: deploy:check-jzen
       - |
         set -eu
         IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/${ARTIFACT_REPO}/prudent-server:{{.IMAGE_TAG}}"
@@ -2224,6 +2268,38 @@ tasks:
         echo "Now run:  SERVICE_URL=${origin} task verify:deploy"
         echo
         echo "These URLs are deliberately not written anywhere in this repository."
+
+  deploy:check-jzen:
+    desc: Fail unless ../jZen is clean and at the JZEN_REF that CI pins (ADR-175)
+    silent: true
+    summary: |
+      Run by deploy:cloudrun, and runnable alone. Compares HEAD of the sibling checkout ../jZen with
+      the `JZEN_REF:` of .github/workflows/ci.yml and requires a clean tree there: no change to a
+      tracked file, no file git was told to skip, no untracked file beyond what a .gitignore hides
+      (and .claude/). It reads only: no fetch, no checkout. A failure names both revisions
+      and says how to fix it. No variable overrides it (scripts/verify_jzen_pin.py).
+    cmds:
+      - python3 scripts/verify_jzen_pin.py
+
+  deploy:prepare-jzen:
+    desc: Rebuild what the deploy takes from ../jZen that git does not track (ADR-175)
+    silent: true
+    deps: [zen:mvnw:warm]
+    summary: |
+      Run by deploy:cloudrun before the builds. Prudent's server resolves jZen's libraries from the
+      local Maven repository, which holds whatever was installed last, from whatever revision; and
+      jZen's localizations are generated, untracked files. This checks the checkout
+      (deploy:check-jzen), builds both from it, and checks once more that doing so left the tree
+      clean.
+
+      `clean install`, not jZen's `zen:framework:install`, which does not clean: Maven never deletes
+      from target/classes, so a resource that only another branch has (a Flyway migration, say) would
+      stay in the jar. It deletes ../jZen/server's build output and nothing git tracks.
+    cmds:
+      - task: deploy:check-jzen
+      - cd ../jZen/server && ./mvnw -B -q clean install -DskipTests
+      - task: zen:framework:prepare:l10n
+      - task: deploy:check-jzen
 
   verify:secrets:
     desc: Assert the project holds Prudent's two Secret Manager secrets, one active version each, and nothing else

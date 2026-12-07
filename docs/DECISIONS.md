@@ -13,6 +13,78 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-175 — A deploy ships only the jZen that the commit pins: the sibling checkout must be clean and at `JZEN_REF`, and there is no override
+
+**Date:** 2026-12-07. **Status:** accepted; tested offline, **no real deploy has run with it**. **Refines:** ADR-020, ADR-021.
+
+*Numbered 175: ADR-173 and ADR-174 were taken by other work that merged first.*
+
+### Context
+
+Prudent takes jZen from the sibling checkout `../jZen` by path. CI pins it with `JZEN_REF` in `.github/workflows/ci.yml`; a deploy built from whatever the
+checkout held. `deploy:cloudrun` refused a dirty Prudent tree, because the image is tagged with Prudent's commit, and never looked at jZen. On 2026-12-07 the
+persistent environment's web bundle was compiled while `../jZen` was on an unmerged branch that other work had checked out.
+
+### Decision
+
+- **`task deploy:check-jzen`** (`scripts/verify_jzen_pin.py`) fails unless `../jZen` is a git checkout whose HEAD is the `JZEN_REF` of `ci.yml` and whose
+  tree is clean. `ci.yml` is the one source of the pin: it must define it exactly once, as a full hash. A failure names both revisions, lists uncommitted
+  paths and says how to fix it. It reads only (`GIT_OPTIONAL_LOCKS=0`, so not even jZen's index is refreshed).
+- **"Clean" is more than an empty `git status`**, which settings of one checkout or one machine can silence. A file flagged `assume-unchanged` or
+  `skip-worktree` is refused, whether or not it differs. Untracked files are listed honouring `.gitignore` files only, not `.git/info/exclude` or a global
+  ignore file, which no commit records. Replacement objects are off, so a `git replace` ref cannot put other content behind the pinned hash. One exemption:
+  untracked files under jZen's top-level `.claude/`, which local excludes hide in the real checkout; they are agent settings and notes that no build step reads.
+- **`deploy:cloudrun` calls it first of all**, before any script of that checkout runs: the preflight hands both secret bundles, the DDL password among them,
+  to jZen's `zen-secrets.py`. It calls it again after the builds, before the image is pushed: the builds read jZen's sources for minutes in a checkout that
+  other sessions use.
+- **`deploy:prepare-jzen`** rebuilds from the checked tree what git does not track and the build would otherwise take as it found it: jZen's Java libraries
+  (`./mvnw clean install` in `../jZen/server`) and its generated localizations (`zen:framework:prepare:l10n`). It checks before and after, so a generator that
+  rewrites a tracked file is reported before the long build and not after it. `clean` because Maven never deletes from `target/classes`: a resource only another
+  branch has, a Flyway migration among them, would stay in the jar. jZen's own `zen:framework:install` does not clean, so it is not used here.
+
+### No override
+
+The image is tagged with Prudent's commit, and with this check that commit also names the jZen revision inside it. A variable that skips the check removes
+exactly that, and nothing later would notice: `verify:deploy` cannot tell one jZen from another. Every deliberate case has a way that keeps the property:
+
+- **Shipping another jZen revision:** set `JZEN_REF` to it and commit. The decision is then in history, under the tag that is deployed. It costs one commit.
+- **`../jZen` is busy with other work:** deploy from a fresh pair of clones side by side; the shared checkout is not moved.
+- **Uncommitted jZen changes:** they have no revision to name, so they cannot be shipped. Commit them in jZen.
+
+`WEB_API_URL_ALLOW_OTHER` and `ALLOW_SCHEMA_ROLLBACK` are overrides because each skips one check for a case that has no other route (a custom domain, a rollback
+onto a newer schema). Neither argument applies here. Prudent's own dirty-tree refusal has no override either.
+
+### What it covers, and what it does not
+
+**Covered:** every tracked file of `../jZen`, and every untracked one that no `.gitignore` hides, at the moments of the checks (the Dart packages, the admin
+scaffold and its patch, the Java sources, the included Taskfile and scripts), and, through `prepare-jzen`, the jars in the local Maven repository and the
+generated localizations.
+
+**Not covered:**
+
+- Files a `.gitignore` hides, jZen's `admin/node_modules` among them.
+- A change made and undone between two checks.
+- jZen's scripts that run after the last check: the image pin (`zen:deploy:pin`), the secret reads of the runtime login (`zen-secrets.py`, through
+  `secret_bundle.sh get`) and the cleanup (`zen:deploy:cleanup`). A checkout switched after the push runs its own versions of them.
+- Someone setting out to deceive git, through content filters or a rewritten index. The check is against a checkout left in the wrong state.
+- The local Maven repository is shared by every checkout on the machine. Another worktree or session that installs jZen's `-SNAPSHOT` jars between
+  `prepare-jzen` and the native build replaces them, and no check sees it. Closing that needs a repository of the deploy's own (`-Dmaven.repo.local`), which
+  would download every dependency again; not done.
+- Whether `JZEN_REF` is a revision jZen has merged. The pin is what the commit says it is.
+- `test:native`, `build:server:native` run by hand, and any build outside `deploy:cloudrun`.
+
+### Consequence
+
+- A deploy now needs `../jZen` put at the pin first. When this was written the local checkout was at `dbdd1ad` and the pin on `main` at `738c9ee`, so
+  `deploy:persistent` would have refused.
+- A deploy takes jZen's `clean install` longer, deletes `../jZen/server`'s build output and overwrites the machine's jZen jars with the pinned ones.
+- **Verified offline:** `scripts/test_verify_jzen_pin.py` (planted violations against a throwaway jZen repository, `task deploy:cloudrun` and
+  `deploy:prepare-jzen` run through `task` with a stub `mvnw`), in `task test:deploy-origin`. **Not verified:** `clean install` and the localizations through
+  the real jZen as part of a deploy, and the fresh-pair-of-clones sequence.
+- The runbook (`task deploy:cloudrun --summary`) and `docs/persistent-environment.md` section 8 say the same. `CLAUDE.md` is not updated with this entry.
+
+---
+
 ## ADR-174 — Prudent Local asks before an irreversible repair and words a sync failure by jZen's code
 
 **Date:** 2026-12-07. **Status:** accepted. **Supersedes** ADR-162's "the class stands in for a cause". Issue jlogicsoftware/prudent#79.
