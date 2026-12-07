@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prudent_local_store/prudent_local_store.dart';
@@ -131,20 +132,32 @@ class _LocalRootState extends ConsumerState<LocalRoot> {
         final t = LocalLocalizations.of(context);
         // The banners sit above the shell's own scaffolds, so they need a Material of their own:
         // without one their text takes Flutter's fallback style (48 px, underlined) and a phone
-        // screen overflows.
-        return Material(
-          child: Column(
-            children: [
-              SyncStatusSlot(session: session),
-              ZenConflictBanner(
-                store: session.store,
-                sources: prudentConflictSources(session.prudent, t),
-                issues: [
-                  prudentIssueSource(IntegrityRunner(session.prudent), t),
+        // screen overflows. For the same reason they need the status bar's inset: it is taken here,
+        // once, for them and the shell below, and its icons are styled here because the shell's app
+        // bar no longer reaches them.
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: Theme.of(context).brightness == Brightness.dark
+              ? SystemUiOverlayStyle.light
+              : SystemUiOverlayStyle.dark,
+          child: Material(
+            child: SafeArea(
+              left: false,
+              right: false,
+              bottom: false,
+              child: Column(
+                children: [
+                  SyncStatusSlot(session: session),
+                  ZenConflictBanner(
+                    store: session.store,
+                    sources: prudentConflictSources(session.prudent, t),
+                    issues: [
+                      prudentIssueSource(IntegrityRunner(session.prudent), t),
+                    ],
+                  ),
+                  const Expanded(child: HomeShell()),
                 ],
               ),
-              const Expanded(child: HomeShell()),
-            ],
+            ),
           ),
         );
       },

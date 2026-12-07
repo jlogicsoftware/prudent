@@ -445,7 +445,7 @@
   "importOpenSessionsLoadError": "Nie udało się wczytać nieukończonych importów.",
   "importOpenSessionTitle": "Wyciąg czeka na przegląd",
   "importOpenSessionFigures": "Do importu: {accepted}, duplikaty: {duplicates}, nieczytelne: {rejected}",
-  "importContinue": "Kontynuuj",
+  "importContinue": "Dalej",
   "importDiscardAction": "Odrzuć import",
   "importFailureTitle": "Wyciąg nie został przyjęty",
   "importFailureRowsList": "Dotyczy wierszy: {rows}",

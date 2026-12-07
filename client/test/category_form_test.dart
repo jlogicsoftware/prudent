@@ -11,6 +11,7 @@ import 'package:prudent_ui/category/category_icon_choice.dart';
 import 'package:prudent_ui/category/category_icons.dart';
 import 'package:prudent_ui/category/new_category.dart';
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
+import 'package:zen_core/zen_core.dart' show zenIsApplePlatform, zenIsMobile;
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 import 'zen_fields.dart';
 
@@ -86,7 +87,7 @@ void main() {
       expect(saved, isNotNull);
       expect(saved!.title, 'Groceries');
       expect(saved!.iconKey, prudentCategoryIcons.keys.first);
-      expect(saved!.colorArgb, Colors.black.toARGB32());
+      expect(saved!.colorArgb, Colors.blue.toARGB32());
     });
 
     testWidgets('an empty title is refused with a dialog whose OK is a framework button', (tester) async {
@@ -106,14 +107,33 @@ void main() {
   });
 
   group('colour and icon grids', () {
+    // Touch sizes are a phone's rule, so they are checked when the suite is compiled for one
+    // (`ZEN_PLATFORM=ios` or `android`); the segmented control meets it since jZenDev/jZen#352.
+    testWidgets('every control is large enough to touch and has a name', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      if (zenIsMobile) {
+        await expectLater(
+          tester,
+          meetsGuideline(zenIsApplePlatform ? iOSTapTargetGuideline : androidTapTargetGuideline),
+        );
+      }
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      handle.dispose();
+    });
+
     testWidgets('each colour and icon is named, and only the picked one is selected', (tester) async {
       final handle = tester.ensureSemantics();
       await open(tester);
 
-      // The default colour, black, is not one of the ten offered, so none starts selected.
+      // The default is one of the offered colours, so one swatch starts selected and shows a tick.
       final blue = tester.getSemantics(find.byType(CategoryColorSwatch).first);
       expect(blue.label, 'Blue');
-      expect(blue.flagsCollection.isSelected, Tristate.isFalse);
+      expect(blue.flagsCollection.isSelected, Tristate.isTrue);
+      expect(
+        find.descendant(of: find.byType(CategoryColorSwatch), matching: find.byIcon(Icons.check)),
+        findsOneWidget,
+      );
       expect(blue.flagsCollection.isButton, isTrue);
       expect(tester.getSemantics(find.byType(CategoryColorSwatch).at(1)).label, 'Red');
 
@@ -129,6 +149,26 @@ void main() {
       await tester.pump();
       expect(tester.getSemantics(find.byType(CategoryColorSwatch).at(1)).flagsCollection.isSelected, Tristate.isTrue);
       expect(tester.getSemantics(find.byType(CategoryColorSwatch).first).flagsCollection.isSelected, Tristate.isFalse);
+      handle.dispose();
+    });
+
+    // A screen reader does not touch the screen: it invokes the node's tap action, which a
+    // `Semantics` that excludes its descendants silently drops.
+    testWidgets('a screen reader can pick a colour and an icon', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await tester.enterText(textInput('Title'), 'Rent');
+
+      tester.semantics.tap(find.semantics.byLabel('Red'));
+      await tester.pump();
+      final iconLabel = tester.getSemantics(find.byType(CategoryIconChoice).at(1)).label;
+      tester.semantics.tap(find.semantics.byLabel(iconLabel));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ZenButton, 'Save category'));
+      await tester.pumpAndSettle();
+
+      expect(saved!.colorArgb, prudentCategoryColors[1].toARGB32());
+      expect(saved!.iconKey, prudentCategoryIcons.keys.elementAt(1));
       handle.dispose();
     });
 

@@ -15,6 +15,9 @@ class RecordItem extends StatelessWidget {
   /// client does not (yet) recognize, which renders the documented fallback rather than throwing.
   final Category? category;
 
+  Color get _avatarColor =>
+      category != null ? Color(category!.colorArgb) : Colors.grey;
+
   /// [record.date] is a civil date string (`YYYY-MM-DD`, proto/prudent/v1/records.proto) — parsed
   /// and re-rendered in the ambient locale rather than shown as-is.
   String _formattedDate(BuildContext context) {
@@ -32,15 +35,19 @@ class RecordItem extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 30,
-            backgroundColor:
-                category != null ? Color(category!.colorArgb) : Colors.grey,
-            foregroundColor: Colors.white,
-            child: Icon(
-              category != null
-                  ? prudentIconFor(category!.iconKey)
-                  : prudentUnknownCategoryIcon,
+          // The circle is the row's only mention of the category, so it carries the name for a
+          // screen reader.
+          Semantics(
+            label: category?.title,
+            child: CircleAvatar(
+              radius: 30,
+              backgroundColor: _avatarColor,
+              foregroundColor: onCategoryColor(_avatarColor),
+              child: Icon(
+                category != null
+                    ? prudentIconFor(category!.iconKey)
+                    : prudentUnknownCategoryIcon,
+              ),
             ),
           ),
           const SizedBox(width: 16),

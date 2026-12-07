@@ -55,7 +55,8 @@ class _NewCategoryState extends State<NewCategory> {
     } else {
       _isExpense = true;
       _selectedIconKey = prudentCategoryIcons.keys.first;
-      _selectedColorArgb = Colors.black.toARGB32();
+      // One of the offered colours, so a swatch shows what will be saved.
+      _selectedColorArgb = prudentCategoryColors.first.toARGB32();
     }
   }
 

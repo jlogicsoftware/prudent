@@ -128,6 +128,10 @@ class PlStoreLocalizations extends StoreLocalizations {
       'Brak synchronizacji: pęk kluczy iCloud jest wyłączony, więc zaszyfrowanych danych nie można '
       'tu odczytać. Włącz go w Ustawienia → iCloud → Hasła i pęk kluczy.';
   @override
+  String get syncKeychainUnreadable =>
+      'Brak synchronizacji: nie można teraz odczytać pęku kluczy tego urządzenia. Odblokuj '
+      'urządzenie i otwórz aplikację ponownie.';
+  @override
   String get syncAccountChanged =>
       'Synchronizacja zatrzymana: to urządzenie jest teraz zalogowane do innego konta iCloud. '
       'Nic do niego nie wysłano.';

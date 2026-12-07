@@ -17,7 +17,7 @@ class CategoryItem extends StatelessWidget {
     return CircleAvatar(
       radius: iconSize,
       backgroundColor: color,
-      foregroundColor: color.computeLuminance() > 0.5 ? Colors.black : Colors.white,
+      foregroundColor: onCategoryColor(color),
       child: Icon(prudentIconFor(category.iconKey), size: iconSize),
     );
   }

@@ -13,6 +13,55 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-174 — Prudent Local asks before an irreversible repair and words a sync failure by jZen's code
+
+**Date:** 2026-12-07. **Status:** accepted. **Supersedes** ADR-162's "the class stands in for a cause". Issue jlogicsoftware/prudent#79.
+
+### Decision
+
+- **`JZEN_REF` is `dbdd1ad`** (`ci.yml` and `audit.yml`), for jZen #338 (jZenDev/jZen#337: every `ZenSync.start` failure carries a code,
+  `ZenSyncStartCode`), jZen #351 (jZenDev/jZen#350: a plain `ZenIssueAction` can carry a `ZenIssueConfirmation`) and jZen #353
+  (jZenDev/jZen#352: Cupertino segments are at least 44 pt tall).
+- **Four defects of jlogicsoftware/prudent#79 are fixed in `packages/prudent_ui`.** A category's records are read by category
+  (`categoryRecordsProvider`), no longer filtered out of the records tab's filtered list, which could show a used category as empty. An icon on a
+  category colour is black or white by contrast (`onCategoryColor`), and a record row names its category for a screen reader. The picked colour
+  has a tick and a thicker edge, and every swatch has an edge. A new category starts in the first offered colour: the former default, black, is
+  not offered.
+- **Six repairs are confirmed first**: `delete_record`, `delete_transfer`, `delete_plan`, `delete_budget`, `delete_account_currency` and
+  `forget_account_number`. Each removes something the person cannot get back with one press. The other plain repairs (`add_currency`,
+  `category_takes_both`, `clear_default_account`, `clear_skip`, `reactivate_goal` and the three that append a goal entry) still run when pressed:
+  the owner chose this scope, goal entries included in neither the data lost nor the question. A repair that asks for a choice or a text already has a
+  step with Cancel. `repairConfirmation` (`prudent_issue_source.dart`) holds the list.
+- **`SyncProblem.of` reads the code**, not the error's class: `refused_by_build` and `cloudkit_not_entitled` are "this build cannot sync";
+  `key_invalid` is a damaged key; `unavailable` is "not available on this device"; no code, or `needs_folder` (unreachable: `LocalSession`
+  always passes a folder), is "could not be started".
+- **A damaged key counts as no key on the sync screen.** `SharedFolderControls` then offers "This is my first device" and "Join another device" again.
+  Without this the sentence would tell the person to pair again and give them nothing to press.
+- **Polish for `syncKeychainUnreadable`**, a new `ZenSyncIssue` that came with the pin (jZen #343), in `PlStoreLocalizations`.
+- **Polish "rachunek" in Prudent Local.** The owner's earlier choice for a money account had not reached `local_pl.arb`. "konto" stays where it
+  means a sign-in, server or computer account. The wording of all new and changed strings was approved by the owner, a native speaker.
+- **Three defects found on a phone are fixed.** A screen reader could not pick a category's colour or icon: the swatch's `Semantics` excluded its
+  descendants and with them the tap action, so it was named but not clickable. In the add-account form the currency field rose into the name field and
+  its label was cut ("Curren…"): the row now aligns at the top and the field is 112 wide. In Prudent Local the banners above the shell were drawn
+  under the status bar and the shell padded for it again: `LocalRoot` takes the top inset once, for both.
+- **Polish "Dalej" for both "Continue" buttons** (`importContinue`, beside jZen's `issueContinue`), the owner's choice; it closes the last nit of
+  jlogicsoftware/prudent#278.
+- **One is jZen's and is left open**: the keyboard covers the lower part of a presented form, Save and Cancel included, until it is closed
+  (jZenDev/jZen#354). Prudent adds no padding of its own meanwhile.
+
+### Consequence
+
+- Verified on a Mac: the Local suite compiled for `linux`, `ios` and `android` (215 each), `local/prudent_local_store` (916),
+  `packages/prudent_ui` (52), `client` (882 on `macos`; 881 and one skipped on `ios` and `android`), `flutter analyze`, `verify_controls`, `verify_boundaries` and `verify_local_release`.
+- Seen on a Pixel 3a XL (Android 12), in a debug build of Prudent Local that allowed screenshots, with made-up data, in English: the colours and icons
+  clickable in the accessibility tree, a yellow category's dark glyph, a record row naming its category, a category's records listed while the records
+  tab's filter hid them, the banner below the status bar and the add-account form. The app was removed afterwards.
+- **Not verified:** CI at the new pin; the confirmation, the new sentences or pairing again on a device; anything with TalkBack itself, in `uk` or `pl`
+  on a device, or on iOS; a damaged key
+  produced by a real keystore. A stored key that is not valid base64 still fails the app's start, as before; no code reaches it.
+
+---
+
 ## ADR-173 — The persistent environment is on the two secrets: the move ran on 2026-12-07 and the nine per-key secrets are deleted
 
 **Date:** 2026-12-07. **Status:** accepted; in effect on the persistent environment.

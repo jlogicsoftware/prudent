@@ -159,9 +159,13 @@ never the error's text (`accountDeleteErrorText`, ADR-145, jlogicsoftware/pruden
 screen that picks an `{en, uk, pl}` sentence by `failureCode` and, in Prudent Local, `failureRule`; the error goes to `logFailure`.
 A store refusal of a record in conflict has no code (`isRecordInConflict`). A new action does the same, and says "nothing was done"
 only where that is known. `client/test/form_refusals_test.dart` holds it. Prudent Local's start-failure page still shows an error's message. Its sync
-status does not (ADR-162, jlogicsoftware/prudent#278): `LocalSession.syncProblem` is a `SyncProblem` kind (`refusedByBuild` for a `ZenValidationError`,
-`couldNotStart` otherwise) worded in `{en, uk, pl}` with the error only logged. The class stands in for a cause because jZen gives no code
-(jZenDev/jZen#337, open); a damaged sync key therefore reads "this build cannot sync". Not reviewed by a native speaker, not seen on a device.
+status does not (ADR-162, jlogicsoftware/prudent#278): `LocalSession.syncProblem` is a `SyncProblem` kind worded in `{en, uk, pl}` with the error only
+logged. Since ADR-174 the kind is read from jZen's code (`ZenSyncStartCode`, jZenDev/jZen#337); a damaged sync key says so, and the sync screen then
+offers pairing again. The repairs that remove something (delete a record, transfer, plan, budget or opening amount; let a bank number go) ask first
+(`repairConfirmation`, jZenDev/jZen#350). The owner approved the new wording; none of it has been seen on a device.
+The first #79 pass on a phone (2026-12-07, Pixel 3a XL, Prudent Local, English, ADR-174) fixed the category colours and icons that no screen reader could
+activate, the add-account currency field and the banners under the status bar; the keyboard covering a form's buttons is open upstream
+(jZenDev/jZen#354). TalkBack itself, `uk`/`pl` on a device and iOS were not tried, and jlogicsoftware/prudent#79 stays open.
 
 **Writes against one account are serialised (ADR-133, jlogicsoftware/prudent#299).** An account update or delete locks the account row
 (`AccountEntity.findOwnedForUpdate`); anything that writes a record or a plan against an account locks it with
@@ -217,7 +221,7 @@ the clipboard, save to a file, delete). The export also carries each imported re
 unit 10a), so a statement imported before a move to Prudent Local is still recognised; "Save to a file" warns first that the file is not encrypted, and is
 offered on every platform through jZen's `zen_save_file` (`zenSaveFile`, jZenDev/jZen#246 fixed by PR #254, ADR-117; `JZEN_REF` `4fa887a`). On macOS
 every save failed until the client's runner got `files.user-selected.read-write` (ADR-132, jlogicsoftware/prudent#286; guarded by
-`client/test/macos_entitlements_test.dart`, which holds Prudent Local's runner too since ADR-142 (jlogicsoftware/prudent#296), and by jZen's `verify:save-file-entitlements` in `zen:test:client`; jZenDev/jZen#282 is still open); it has been tried once, on a Mac, in a throwaway probe
+`client/test/macos_entitlements_test.dart`, which holds Prudent Local's runner too since ADR-142 (jlogicsoftware/prudent#296), and by jZen's `verify:save-file-entitlements` in `zen:test:client`; jZenDev/jZen#282 is closed); it has been tried once, on a Mac, in a throwaway probe
 of the real screen and runner with synthetic data. On the web the screen says the file was handed to the browser's downloads (jZenDev/jZen#283, ADR-142); the browser does not say whether it kept it. The sheet has not been seen on a
 real phone, Windows or Linux, or in the web app in a browser (unit 12). `docs/privacy-policy.md` is the server-connected app's published policy;
 Prudent Local's is `docs/privacy-policy-local.md` (ADR-128). Both request routes delete the person's Supabase sign-in
@@ -290,8 +294,8 @@ as it was; `ImportCommitFailureTest` does the same for a category, account, sess
 `commit.category_unavailable`, `commit.account_unavailable` and `commit.row_refused`, replace a "Row N cannot be written" that explained nothing); `ErsteFormatDriftTest` pins the
 fixtures to their exact parsed rows and the contract's rules to the importer's; `ImportRuleCatalogueTest` fails when the importer's sources can emit a rule that no case
 proves. A file whose amount column has moved (a positive card or BLIK row, or the column disagreeing with the card text on half or more of at least two card rows) is refused whole as `layout.amount_column`, never read through the balance column; an empty or oversized upload, too many rows and an unknown destination are rule codes too (`statement.empty_upload`, `statement.too_large`, `statement.too_many_rows`, `account.not_found`). **Never seen:** a real second export (overlap, whether the bank sequence number is stable), amounts of 1000 or more, the wording of an outgoing own-account transfer, a
-real change of the bank's format, the export steps beyond what the user reported (whether a file can hold several accounts and the filters' effect on it are open), a run on a device or with the native file picker, the client against the real server, and any
-Polish or Ukrainian string reviewed by a native speaker.
+real change of the bank's format, the export steps beyond what the user reported (whether a file can hold several accounts and the filters' effect on it are open), a run on a device or with the native file picker, the client against the real server, and every
+Polish and Ukrainian string read by a native speaker (jlogicsoftware/prudent#79 has only had the changes it proposed approved).
 
 **Prudent Local's plan is closed in the docs, not finished:** units 0 to 11 and 13 of `docs/implemented-plans/PRUDENT-LOCAL-PLAN.md` (jlogicsoftware/prudent#245) are built, with each
 unit's PRs and ADRs in its status table; **unit 12 (real devices) is open and NOT VERIFIED**, and Prudent Local is not released before it. Unit 13 (ADR-128) wrote
@@ -355,7 +359,7 @@ rows 6.1–6.28, 6.46–6.50, 6.54 in the server's order; the summary, carry-ove
 write rechecking its rule inside the store's turn through jZen's `expect` (#251), edits against the exact version read;
 `EnvelopeBelowZeroCheck` and `ArchivedGoalMoneyCheck`, whose repair entry's id derives from the entries it compensates, so
 two devices applying one repair write one record, and `RepairsMadeApartCheck` undoes two made from different reads (ADR-120); `GoalArithmetic` held to `golden/goal_progress.json`; ten parity scenarios (`budget_*`, `carry_over*`, `goal*`, `free_money`) agree with the live server.
-`JZEN_REF` is `738c9ee` (jZen #335, which retries Maven's wrapper download once before every Maven task, ADR-161, jlogicsoftware/prudent#355, and Prudent's own `server/mvnw` is retried the same way through `mvnw:warm:server`, ADR-165, jlogicsoftware/prudent#366; `audit.yml` has the same pin; before it `bc6256f`, jZen #322, the iOS tab bar's contrast, ADR-156; the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142, to `d13951e` for admin advisory fixes alone and to `f1ecc9a` in ADR-154 for jZen's `zen:secrets:*` tasks (jZen #318) and on to `bc6256f`: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
+`JZEN_REF` is `dbdd1ad` (jZen #338, #351 and #353: a code on every sync start failure, a confirmation on an issue action and 44 pt Cupertino segments, ADR-174; `audit.yml` has the same pin; before it `738c9ee`, jZen #335, which retries Maven's wrapper download once before every Maven task, ADR-161, jlogicsoftware/prudent#355, and Prudent's own `server/mvnw` is retried the same way through `mvnw:warm:server`, ADR-165, jlogicsoftware/prudent#366; before it `bc6256f`, jZen #322, the iOS tab bar's contrast, ADR-156; the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142, to `d13951e` for admin advisory fixes alone and to `f1ecc9a` in ADR-154 for jZen's `zen:secrets:*` tasks (jZen #318) and on to `bc6256f`: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
 Unit 7 (ADR-118) is analytics: `Analytics` in `local/prudent_local_store/lib/src/analytics/` answers spend by category and by period with
 `AnalyticsResource`'s semantics (expenses only; a transfer, a correction, income and a refund are not spend; one currency, never
 inferred; whole-month windows; the UTC anchor), as `Settled`, leaving out of a figure only a record whose dispute changes *that* figure

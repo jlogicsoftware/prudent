@@ -32,7 +32,6 @@ class CategoryIconChoice extends StatelessWidget {
       selected: selected,
       inMutuallyExclusiveGroup: true,
       label: label,
-      excludeSemantics: true,
       child: AdaptiveInkWell(
         onTap: onTap,
         child: Center(

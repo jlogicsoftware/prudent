@@ -76,6 +76,17 @@ void main() {
       expect(sent!.includeInOverview, isFalse);
     });
 
+    // Seen on a phone: the currency field's counter made it the taller of the two, the row centred
+    // it, and its label rose into the name field above and was cut short.
+    testWidgets('the currency field lines up with the balance, below the name', (tester) async {
+      await open(tester);
+      final name = tester.getRect(_field('Account name'));
+      final balance = tester.getRect(_field('Opening balance'));
+      final currency = tester.getRect(_field('Currency'));
+      expect(currency.top, balance.top);
+      expect(currency.top, greaterThan(name.bottom));
+    });
+
     testWidgets('sends the bank account number when one is typed', (tester) async {
       await open(tester);
       await tester.enterText(_field('Account name'), 'Wallet');

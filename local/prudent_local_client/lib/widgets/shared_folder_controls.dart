@@ -5,6 +5,7 @@ import 'package:zen_ui_store/zen_ui_store.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import '../core/local_session.dart';
+import '../core/sync_problem.dart';
 import '../l10n/generated/local_localizations.dart';
 import 'settings_action.dart';
 import 'settings_paragraph.dart';
@@ -39,7 +40,11 @@ class SharedFolderControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = LocalLocalizations.of(context);
     final folder = session.folder;
-    final key = session.syncKey;
+    // A damaged key counts as none: it cannot be shown to another device, and pairing again
+    // replaces it.
+    final key = session.syncProblem == SyncProblem.keyDamaged
+        ? null
+        : session.syncKey;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

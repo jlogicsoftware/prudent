@@ -39,3 +39,10 @@ const List<Color> prudentCategoryColors = [
   Colors.tealAccent,
   Colors.white,
 ];
+
+/// What is drawn on top of a category's [color]: black or white, whichever contrasts more with it.
+///
+/// The two contrasts (WCAG) are equal at a relative luminance of about 0.179, and the better one is
+/// never below 4.5:1, so the icon stays visible on any ARGB value, offered or not.
+Color onCategoryColor(Color color) =>
+    color.computeLuminance() > 0.179 ? Colors.black : Colors.white;

@@ -44,8 +44,8 @@ same, to the cent, as the server-connected app computes. The plan is
 **Prudent Local is not released until unit 12 is done** by a person on real devices: every platform
 as a user would run it, a signed macOS build, real release signing (jlogicsoftware/prudent#275: Android's build refuses the debug key since ADR-158, but no real key or install has been tried; the other platforms have none), a
 CloudKit run (it needs the paid Apple Developer Program), real sync services, notifications firing
-and a native-speaker review of the Ukrainian and Polish strings. The plan's unit 12 lists all
-thirteen items.
+and a native-speaker reading of all the Ukrainian and Polish strings (begun by jlogicsoftware/prudent#79). The plan's unit 12 lists all
+the items.
 
 ## Product boundary
 
