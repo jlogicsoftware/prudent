@@ -1563,8 +1563,9 @@ tasks:
 
       WHICH jZen IS SHIPPED (ADR-175). The build takes jZen from the sibling checkout ../jZen, and
       the image is tagged with Prudent's commit. So the deploy refuses unless that checkout is at the
-      JZEN_REF of .github/workflows/ci.yml with a clean tree (deploy:check-jzen): before anything is
-      built, after jZen is prepared, and again after the builds, before the push. In between it
+      JZEN_REF of .github/workflows/ci.yml with a clean tree (deploy:check-jzen): first of all, before
+      any script of that checkout is run or any secret is read, after jZen is prepared, and again
+      after the builds, before the push. In between it
       rebuilds jZen's Java libraries and localizations from the checked tree (deploy:prepare-jzen),
       because the local Maven repository may hold jars of another revision.
 
@@ -1579,9 +1580,10 @@ tasks:
       (That sequence has not been run end to end.)
 
       NOT COVERED: files jZen's .gitignore hides (its admin/node_modules among them); a change made
-      and undone between two checks; and another checkout or session installing jZen's -SNAPSHOT jars
-      into the same ~/.m2 before the native build has read them. Do not install jZen's server from
-      anywhere else on this machine during a deploy.
+      and undone between two checks; jZen's scripts that run after the last check (the image pin,
+      the secret reads of the runtime login, the cleanup); and another checkout or session
+      installing jZen's -SNAPSHOT jars into the same ~/.m2 before the native build has read them.
+      Do not switch ../jZen or install jZen's server from anywhere on this machine during a deploy.
 
       ORDER, AND WHY THE MIGRATION COMES FIRST (jZen ADR-038). In %prod the application neither
       migrates nor validates at boot. The image just pushed is run as a one-shot Cloud Run Job with
@@ -1868,6 +1870,10 @@ tasks:
       IMAGE_TAG:
         sh: git rev-parse --short HEAD
     cmds:
+      # FIRST, before anything from ../jZen is run: it is what this commit pins, with a clean tree
+      # (ADR-175). The preflight below hands both secret bundles, the DDL password among them, to a
+      # script of that checkout.
+      - task: deploy:check-jzen
       - |
         set -eu
 
@@ -1909,9 +1915,6 @@ tasks:
 
         IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/${ARTIFACT_REPO}/prudent-server:{{.IMAGE_TAG}}"
         echo ">> image: ${IMAGE}"
-
-      # Before anything is built: ../jZen is what this commit pins, with a clean tree (ADR-175).
-      - task: deploy:check-jzen
 
       # Before ten minutes of build, not after: the origin the bundle will call must be the host
       # Cloud Run will actually serve it on, and the service must be configured for the same one.
@@ -2271,8 +2274,9 @@ tasks:
     silent: true
     summary: |
       Run by deploy:cloudrun, and runnable alone. Compares HEAD of the sibling checkout ../jZen with
-      the `JZEN_REF:` of .github/workflows/ci.yml and requires an empty `git status` there,
-      untracked files included. It reads only: no fetch, no checkout. A failure names both revisions
+      the `JZEN_REF:` of .github/workflows/ci.yml and requires a clean tree there: no change to a
+      tracked file, no file git was told to skip, no untracked file beyond what a .gitignore hides
+      (and .claude/). It reads only: no fetch, no checkout. A failure names both revisions
       and says how to fix it. No variable overrides it (scripts/verify_jzen_pin.py).
     cmds:
       - python3 scripts/verify_jzen_pin.py

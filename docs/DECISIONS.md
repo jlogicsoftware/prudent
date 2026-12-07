@@ -28,10 +28,15 @@ persistent environment's web bundle was compiled while `../jZen` was on an unmer
 ### Decision
 
 - **`task deploy:check-jzen`** (`scripts/verify_jzen_pin.py`) fails unless `../jZen` is a git checkout whose HEAD is the `JZEN_REF` of `ci.yml` and whose
-  `git status` is empty, untracked files included. `ci.yml` is the one source of the pin: it must define it exactly once, as a full hash. A failure names both
-  revisions, lists uncommitted paths and says how to fix it. It reads only.
-- **`deploy:cloudrun` calls it** before anything is built, and again after the builds, before the image is pushed: the builds read jZen's sources for minutes
-  in a checkout that other sessions use.
+  tree is clean. `ci.yml` is the one source of the pin: it must define it exactly once, as a full hash. A failure names both revisions, lists uncommitted
+  paths and says how to fix it. It reads only (`GIT_OPTIONAL_LOCKS=0`, so not even jZen's index is refreshed).
+- **"Clean" is more than an empty `git status`**, which settings of one checkout or one machine can silence. A file flagged `assume-unchanged` or
+  `skip-worktree` is refused, whether or not it differs. Untracked files are listed honouring `.gitignore` files only, not `.git/info/exclude` or a global
+  ignore file, which no commit records. Replacement objects are off, so a `git replace` ref cannot put other content behind the pinned hash. One exemption:
+  untracked files under jZen's top-level `.claude/`, which local excludes hide in the real checkout; they are agent settings and notes that no build step reads.
+- **`deploy:cloudrun` calls it first of all**, before any script of that checkout runs: the preflight hands both secret bundles, the DDL password among them,
+  to jZen's `zen-secrets.py`. It calls it again after the builds, before the image is pushed: the builds read jZen's sources for minutes in a checkout that
+  other sessions use.
 - **`deploy:prepare-jzen`** rebuilds from the checked tree what git does not track and the build would otherwise take as it found it: jZen's Java libraries
   (`./mvnw clean install` in `../jZen/server`) and its generated localizations (`zen:framework:prepare:l10n`). It checks before and after, so a generator that
   rewrites a tracked file is reported before the long build and not after it. `clean` because Maven never deletes from `target/classes`: a resource only another
@@ -51,13 +56,17 @@ onto a newer schema). Neither argument applies here. Prudent's own dirty-tree re
 
 ### What it covers, and what it does not
 
-**Covered:** every file git tracks or would list as untracked in `../jZen` at the moments of the checks (the Dart packages, the admin scaffold and its patch,
-the Java sources, the included Taskfile and scripts), and, through `prepare-jzen`, the jars in the local Maven repository and the generated localizations.
+**Covered:** every tracked file of `../jZen`, and every untracked one that no `.gitignore` hides, at the moments of the checks (the Dart packages, the admin
+scaffold and its patch, the Java sources, the included Taskfile and scripts), and, through `prepare-jzen`, the jars in the local Maven repository and the
+generated localizations.
 
 **Not covered:**
 
-- Ignored files, jZen's `admin/node_modules` among them.
+- Files a `.gitignore` hides, jZen's `admin/node_modules` among them.
 - A change made and undone between two checks.
+- jZen's scripts that run after the last check: the image pin (`zen:deploy:pin`), the secret reads of the runtime login (`zen-secrets.py`, through
+  `secret_bundle.sh get`) and the cleanup (`zen:deploy:cleanup`). A checkout switched after the push runs its own versions of them.
+- Someone setting out to deceive git, through content filters or a rewritten index. The check is against a checkout left in the wrong state.
 - The local Maven repository is shared by every checkout on the machine. Another worktree or session that installs jZen's `-SNAPSHOT` jars between
   `prepare-jzen` and the native build replaces them, and no check sees it. Closing that needs a repository of the deploy's own (`-Dmaven.repo.local`), which
   would download every dependency again; not done.

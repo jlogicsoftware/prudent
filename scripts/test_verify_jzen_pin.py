@@ -6,8 +6,9 @@ Taskfile.yml and checker, and a jZen that is a real git repository holding only 
 violations can be planted in it. The real ../jZen is only read.
 
   * the checker alone: a clean checkout at the pin passes; a moved HEAD, a modified, staged or
-    untracked file, an unreadable pin and a directory that is no checkout fail;
-  * `task deploy:cloudrun` stops at it before it builds, pushes or deploys anything;
+    untracked file, a change hidden from `git status` (skip flags, local excludes, a replacement
+    object), an unreadable pin and a directory that is no checkout fail;
+  * `task deploy:cloudrun` stops at it before it reads a secret, builds, pushes or deploys;
   * `task deploy:prepare-jzen` installs from a good checkout and installs nothing from a bad one,
     against a stub `mvnw`;
   * where deploy:cloudrun calls them, read from the Taskfile text (the full task builds a native
@@ -50,8 +51,8 @@ case "$*" in
 esac
 """
 STUB_REFUSED = '#!/bin/sh\necho "$(basename "$0") $*" >> "$STUB_LOG"\nexit 97\n'
-# The preflight's secret check is not what is tested here (test_secret_bundle.py is).
-STUB_BUNDLE_SH = "#!/bin/sh\nexit 0\n"
+# What the secret check finds is test_secret_bundle.py's business; here only whether it ran.
+STUB_BUNDLE_SH = '#!/bin/sh\necho "secret_bundle $*" >> "$STUB_LOG"\n'
 
 GIT_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
            "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org",
@@ -190,6 +191,70 @@ class Checker(Layout):
         rc, out = self.check()
         self.assertEqual(rc, 0, out)
 
+    # ── Changes `git status` alone would not report. ──
+
+    def assertStatusSeesNothing(self):
+        # The precondition of each case below: without it the test would prove nothing new.
+        self.assertEqual(git(self.jzen, "status", "--porcelain"), "")
+
+    def test_an_edit_under_assume_unchanged_fails(self):
+        git(self.jzen, "update-index", "--assume-unchanged", "lib.dart")
+        write(self.jzen / "lib.dart", "// edited\n")
+        self.assertStatusSeesNothing()
+        self.assertRefused(self.check(), "assume-unchanged or skip-worktree", "lib.dart",
+                           "--no-assume-unchanged")
+
+    def test_an_edit_under_skip_worktree_fails(self):
+        git(self.jzen, "update-index", "--skip-worktree", "lib.dart")
+        write(self.jzen / "lib.dart", "// edited\n")
+        self.assertStatusSeesNothing()
+        self.assertRefused(self.check(), "assume-unchanged or skip-worktree", "lib.dart")
+
+    def test_a_file_hidden_by_info_exclude_fails(self):
+        write(self.jzen / ".git" / "info" / "exclude", "new.dart\n")
+        write(self.jzen / "new.dart", "// untracked\n")
+        self.assertStatusSeesNothing()
+        self.assertRefused(self.check(), "new.dart")
+
+    def test_a_file_hidden_by_a_global_ignore_file_fails(self):
+        write(self.tmp / "global-ignore", "new.dart\n")
+        write(self.tmp / "gitconfig", "[core]\n\texcludesFile = %s\n" % (self.tmp / "global-ignore"))
+        write(self.jzen / "new.dart", "// untracked\n")
+        config = {"GIT_CONFIG_GLOBAL": str(self.tmp / "gitconfig")}
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=self.jzen, check=True,
+                                capture_output=True, text=True, env={**self.env, **config}).stdout
+        self.assertEqual(status, "")
+        self.assertRefused(self.check(**config), "new.dart")
+
+    def test_other_content_behind_the_pinned_hash_fails(self):
+        other = self.move_head()
+        git(self.jzen, "replace", self.pin, other)
+        git(self.jzen, "checkout", "-q", "--detach", self.pin)
+        self.assertEqual((self.jzen / "lib.dart").read_text(), "// another branch\n")
+        self.assertEqual(git(self.jzen, "rev-parse", "HEAD"), self.pin)
+        self.assertStatusSeesNothing()
+        self.assertRefused(self.check(), "lib.dart", "replacement objects")
+
+    def test_agent_tooling_hidden_by_local_excludes_passes(self):
+        # The one exemption: no build step reads .claude/, and real checkouts hold such files.
+        write(self.jzen / ".git" / "info" / "exclude", ".claude/\n")
+        write(self.jzen / ".claude" / "settings.local.json", "{}\n")
+        rc, out = self.check()
+        self.assertEqual(rc, 0, out)
+
+    def test_the_exemption_is_the_top_level_directory_only(self):
+        write(self.jzen / "server" / ".claude" / "x.java", "x")
+        self.assertRefused(self.check(), "server/.claude/x.java")
+
+    def test_it_does_not_write_to_the_checkouts_index(self):
+        # A touched, unchanged file is what makes a plain `git status` refresh the index.
+        index = self.jzen / ".git" / "index"
+        os.utime(self.jzen / "lib.dart", (1, 1))
+        before = index.read_bytes()
+        rc, out = self.check()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(index.read_bytes(), before)
+
     def test_no_variable_turns_it_off(self):
         head = self.move_head()
         rc, out = self.check(JZEN_REF=head, ALLOW_JZEN=head, JZEN_ALLOW_OTHER="1",
@@ -246,26 +311,27 @@ class Deploy(Layout):
                  SUPABASE_KEY="sb_publishable_testkey123", AUTH_REDIRECT_URIS="prudent://auth-callback",
                  SMTP_HOST="smtp.example.org", SMTP_FROM="noreply@example.org")
 
-    def assertNothingBuilt(self):
-        for call in self.calls():
-            self.assertTrue(call.startswith("gcloud auth print-access-token"), self.calls())
+    def assertNothingRan(self):
+        # Not even gcloud or the secret check: the refusal is the deploy's first act.
+        self.assertEqual(self.calls(), [])
 
     def test_a_good_checkout_gets_past_the_check(self):
-        # The control: the next step (the origin check) is what stops this run, so the failures
-        # below are the jZen check's and not this layout's.
+        # The control: the secrets are checked and the next step (the origin check) is what stops
+        # this run, so the failures below are the jZen check's and not this layout's.
         rc, out = self.run_task("deploy:cloudrun", **self.FACTS)
         self.assertIn("is at JZEN_REF", out)
+        self.assertIn("secret_bundle check", self.calls())
         self.assertIn("Could not read the project number", out)
 
-    def test_a_moved_jzen_stops_the_deploy_before_anything_is_built(self):
+    def test_a_moved_jzen_stops_the_deploy_before_a_secret_is_read(self):
         head = self.move_head()
         self.assertRefused(self.run_task("deploy:cloudrun", **self.FACTS), head, self.pin)
-        self.assertNothingBuilt()
+        self.assertNothingRan()
 
-    def test_a_dirty_jzen_stops_the_deploy_before_anything_is_built(self):
-        write(self.jzen / "lib.dart", "// edited\n")
-        self.assertRefused(self.run_task("deploy:cloudrun", **self.FACTS), "lib.dart")
-        self.assertNothingBuilt()
+    def test_a_dirty_jzen_stops_the_deploy_before_a_secret_is_read(self):
+        write(self.jzen / "scripts" / "zen-secrets.py", "# edited\n")
+        self.assertRefused(self.run_task("deploy:cloudrun", **self.FACTS), "zen-secrets.py")
+        self.assertNothingRan()
 
     def test_prepare_installs_cleanly_from_the_checked_tree(self):
         rc, out = self.run_task("deploy:prepare-jzen")
@@ -295,6 +361,11 @@ class TaskfileShape(unittest.TestCase):
     def places(self, needle):
         self.assertIn(needle, self.body)
         return [i for i in range(len(self.body)) if self.body.startswith(needle, i)]
+
+    def test_the_check_is_the_deploys_first_command(self):
+        first = self.body.split("\n")[1:]
+        commands = [line for line in first if line.strip() and not line.strip().startswith("#")]
+        self.assertEqual(commands[0].strip(), "- task: deploy:check-jzen")
 
     def test_checked_before_the_builds_and_again_between_them_and_the_push(self):
         checks = self.places("- task: deploy:check-jzen\n")

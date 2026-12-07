@@ -543,20 +543,33 @@ class DeployPreflight(Base):
     def setUp(self):
         super().setUp()
         # A clean throwaway repository holding only what `task deploy:cloudrun` reads before the
-        # build, next to the jZen checkout its includes resolve (`../jZen`). The real checkout is
-        # usually dirty while this runs, and the deploy refuses a dirty tree after the preflight.
-        jzen = (ROOT.parent / "jZen").resolve()
-        self.assertTrue((jzen / "Taskfile.app.yml").is_file(), "no jZen checkout at %s" % jzen)
+        # build, next to a jZen repository holding what its includes and the preflight use (`../jZen`),
+        # committed and pinned: the deploy refuses a jZen off the pin before it reads a bundle
+        # (ADR-175). The real checkouts are usually dirty or off the pin while this runs.
+        real = (ROOT.parent / "jZen").resolve()
+        self.assertTrue((real / "Taskfile.app.yml").is_file(), "no jZen checkout at %s" % real)
         self.project = self.tmp / "work" / "prudent"
         self.project.mkdir(parents=True)
-        (self.tmp / "work" / "jZen").symlink_to(jzen)
+        jzen = self.tmp / "work" / "jZen"
+        shutil.copytree(real / "scripts", jzen / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(real / "Taskfile.app.yml", jzen / "Taskfile.app.yml")
+        pin = self.commit_all(jzen)
         shutil.copy(ROOT / "Taskfile.yml", self.project / "Taskfile.yml")
         for name in ("scripts", "deploy"):
             shutil.copytree(ROOT / name, self.project / name, ignore=shutil.ignore_patterns("__pycache__"))
+        workflow = self.project / ".github" / "workflows" / "ci.yml"
+        workflow.parent.mkdir(parents=True)
+        workflow.write_text("env:\n  JZEN_REF: %s\n" % pin)
+        self.commit_all(self.project)
+
+    def commit_all(self, repo):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
         for args in (["init", "-q"], ["add", "-A"],
-                     ["-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "-m", "fixture"]):
-            subprocess.run(["git", *args], cwd=self.project, check=True, capture_output=True,
-                           env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull})
+                     ["-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "-m", "fixture"],
+                     ["rev-parse", "HEAD"]):
+            head = subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True,
+                                  env=env).stdout.strip()
+        return head
 
     def run_deploy(self, **extra):
         task = shutil.which("task")
@@ -574,8 +587,8 @@ class DeployPreflight(Base):
 
     def test_complete_bundles_get_past_the_preflight_and_start(self):
         # The control that keeps the other tests honest: with the same configuration and bundles
-        # that are whole, the deploy DOES get past it. It then stops at a later check this throwaway
-        # layout does not satisfy, which is not what is being tested.
+        # that are whole, the deploy DOES reach the build. It then stops at the first call this stub
+        # does not know, which is not what is being tested.
         self.both()
         rc, out = self.run_deploy()
         self.assertIn("has every required key", out)
