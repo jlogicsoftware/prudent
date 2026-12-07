@@ -223,7 +223,7 @@ real phone, Windows or Linux, or in the web app in a browser (unit 12). `docs/pr
 Prudent Local's is `docs/privacy-policy-local.md` (ADR-128). Both request routes delete the person's Supabase sign-in
 record too (ADR-075, jlogicsoftware/prudent#173): `SignInRecordEraser` calls GoTrue's admin delete with `SUPABASE_SECRET_KEY`,
 last in the erasure's transaction, so a refusal is a 503 with nothing erased; a dormancy-erased person keeps theirs (the operator
-deletes it). `task test:e2e` proves the deletion against a real local Supabase; no deployed service has the key yet. Dormancy erasure
+deletes it). `task test:e2e` proves the deletion against a real local Supabase; on the persistent environment the in-app route deleted a throwaway user's record once (2026-12-07, ADR-173). Dormancy erasure
 (ADR-073) runs: `DormancyWarningMailer` observes the framework's `AccountDeletionWarning`, sends the first and final warning
 through `zen-email` (en/uk/pl, no ledger data, the recipient logged by id only) and confirms the receipt only when the relay
 accepted the message, so an unwarned account never advances; `PrivacyDormancyErasureTest` drives warnings then anonymisation and
@@ -464,13 +464,14 @@ from the service's with `secret_bundle.sh get service|migrate KEY`, a value is c
 and the job gets no `APP_DB_*` at all, so the datasource falls back to the DDL role (an EMPTY value would not: SmallRye does not fall back on an empty expansion). The job is also given `SMTP_USERNAME` and
 `SMTP_PASSWORD` as the placeholder `secret_bundle.sh placeholder`, because the image fails validation without them (ADR-073). `%prod.quarkus.flyway.username` and `.password` default to `no-ddl-role`, because with a Flyway `jdbc-url` set
 Quarkus refuses an empty or absent pair even in a process that never migrates (found by the native smoke). `verify:deploy` fails when the
-service or the migration job holds any of the nine as a variable (the job's placeholder excepted), when the service does not mount `PRUDENT_SECRETS` and only that, or the job `PRUDENT_SECRETS_MIGRATE` and only that, or when either bundle holds a key of the other. **Built and tested against stubs, SmallRye and a native smoke of the serving container only; the persistent
-environment still holds nine separate secrets and has not been moved** (`docs/persistent-environment.md`, section 3 holds the sequence, a to f), no real Cloud Run has mounted either file, and #156's last acceptance item (a real fresh deploy green with no DDL secret in the service) is open;
+service or the migration job holds any of the nine as a variable (the job's placeholder excepted), when the service does not mount `PRUDENT_SECRETS` and only that, or the job `PRUDENT_SECRETS_MIGRATE` and only that, or when either bundle holds a key of the other. **The persistent environment is on the two secrets since 2026-12-07** (ADR-173: Cloud Run mounted both, `verify:deploy` was green with no DDL
+secret on the service, and the nine per-key secrets are deleted, so a revision from before that deploy can no longer start). No message has been
+sent through the relay, so `SMTP_*` is unproven; #343's invoice criterion is read under jZenDev/jZen#320;
 `task verify:secrets` (ADR-171, ADR-172) is the move's last step and the first acceptance criterion as a command — exactly `PRUDENT_SECRETS` and `PRUDENT_SECRETS_MIGRATE`, one active version each, run after the nine are deleted and never before —
 and `test_verify_secrets.py` also fails when any task, script or workflow runs `gcloud secrets create`, `versions access` or `versions add`;
 the six public configuration values (`SUPABASE_URL`, `SUPABASE_KEY`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the
 three mail values (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) are plain environment variables on the service and the migration job
-(ADR-070, #166, ADR-073, ADR-085), and `verify:deploy` fails when one is not. The persistent environment has the relay and the mail values since 2026-11-01 and was last deployed on 2026-11-22 at `7e9bb65`; a redeploy of `main` is what brings it ADR-130 (`docs/persistent-environment.md`, section 3). Never invent a project, region,
+(ADR-070, #166, ADR-073, ADR-085), and `verify:deploy` fails when one is not. The persistent environment has the relay and the mail values since 2026-11-01 and was last deployed on 2026-12-07 at `5a9d123` (ADR-173). Never invent a project, region,
 service name or URL, and never commit a credential: the persistent environment's values (and only they) are in
 `deploy/persistent.env`, which `task deploy:persistent` reads (ADR-131); any other environment's come from the
 shell (ADR-021) — the tasks themselves are real; use them rather than treating deployment as unstarted. Run them from the main checkout: `task` does not
@@ -481,7 +482,7 @@ load from a git worktree (ADR-065).
 service is accepted: 5 revisions / 14 days, 30 registry versions / 30 days, failure mode `fail`, passed as command-line
 variables because nothing else beats jZen's own declarations. `scripts/test_deploy_cleanup.py` (in `test:deploy-origin`)
 proves the calls and the non-zero exit. Run on the persistent environment on 2026-11-13 (revisions 8 to 5, five images
-pinned, no registry version yet due); `docs/persistent-environment.md` section 4a has the record.
+pinned, no registry version yet due) and first removed registry versions on 2026-12-07; `docs/persistent-environment.md` section 4a has the record.
 
 **Done: the structural flattening (ADR-026).** Client code is now flat under `client/lib/` on a
 capability-folder layout (`account/ analytics/ auth/ category/ generated/ l10n/ overview/ record/`

@@ -88,9 +88,8 @@ that cannot do DDL). `DB_URL` is in both and `scripts/secret_bundle.sh check` fa
 to pass configuration validation (ADR-073): it is given `scripts/secret_bundle.sh placeholder`, which is no credential, as a plain variable. Secret Manager bills per
 active secret *version*, so nine secrets were nine billed versions and two files are two (it was 88% of the shared billing account's November 2026 cost; the second
 file costs about PLN 0.2 a month). How each key is set is runbook step 2, and `deploy:cloudrun` reads both files before it builds anything and fails naming any key it lacks or any key in the wrong file.
-**The persistent environment still holds nine separate secrets and has not been moved**: the move is one unbind on the migration job and one deploy (runbook step 2, "MOVING AN
-EXISTING DEPLOYMENT"), then `task verify:deploy`, then the nine old secrets are deleted by hand, then `task verify:secrets` (ADR-171, ADR-172; the sequence a to f is below, NOT DONE). Until then everything below that says
-"a new secret version" means a new value of that key in the bundle that holds it. The eight public values are the five below plus the three mail values (`SMTP_HOST`, `SMTP_PORT`,
+**The persistent environment was moved to the two secrets on 2026-12-07** (ADR-173; the record of the sequence is below). Where anything below says
+"a new secret version", it means a new value of that key in the bundle that holds it. The eight public values are the five below plus the three mail values (`SMTP_HOST`, `SMTP_PORT`,
 `SMTP_FROM`, ADR-073). The five (`SUPABASE_URL`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`,
 `AUTH_REDIRECT_URIS`) are not in Secret Manager at all (#166, ADR-070). They are plain environment
 variables on the migration job and the service: `SUPABASE_URL` and `AUTH_REDIRECT_URIS` are exported
@@ -117,9 +116,9 @@ say.
 `SMTP_PASSWORD` excepted, which must be the placeholder), whether a plain value or a Secret Manager
 reference, or when the service does not mount `PRUDENT_SECRETS` and only that, or the job `PRUDENT_SECRETS_MIGRATE` and only that, as `/work/config/application.properties`.
 
-**Moving this environment from nine secrets to the two bundles (once; ADR-154, ADR-171, ADR-172, #343, #156). NOT DONE.**
-This is the exact sequence for the person who owns the project; no session runs it, because it deploys to
-and deletes from a real project. Run it from the main checkout on a clean `main` (`task` does not load from a
+**Moving this environment from nine secrets to the two bundles (once; ADR-154, ADR-171, ADR-172, #343, #156). DONE 2026-12-07 (ADR-173).**
+**Do not run it again on this environment:** the nine are gone. It is kept as the record, and for another environment made before the change. It is
+run by the person who owns the project, never by a session, because it deploys to and deletes from a real project. Run it from the main checkout on a clean `main` (`task` does not load from a
 worktree, ADR-065), with `gcloud` signed in as an account that may administer secrets. Stop on the first
 failure; every step before (e) is reversible, and (e) is not.
 
@@ -162,7 +161,14 @@ gcloud run jobs describe "$SERVICE_NAME-migrate" --project="$GCP_PROJECT" --regi
 #     an admin call that uses SUPABASE_SECRET_KEY succeeds (the operator erasure of a throwaway user, ADR-074);
 #     the next scheduler tick returns 2xx:  gcloud scheduler jobs run prudent-jobs-tick --location="$GCP_REGION" --project="$GCP_PROJECT"
 
-# (e) IRREVERSIBLE, and only after (d) is green. No task does it. A revision from before (c) still binds
+# (d2) While the originals still exist: every value of both files against the secret it came from. Prints names only.
+for p in $(for b in service migrate; do for k in $(sh scripts/secret_bundle.sh keys $b); do echo "$b:$k"; done; done); do
+  b=${p%%:*}; k=${p#*:}
+  old=$(gcloud secrets versions access latest --secret="$k" --project="$GCP_PROJECT") && new=$(sh scripts/secret_bundle.sh get "$b" "$k") || { echo "FAIL  $b $k"; continue; }
+  [ "$old" = "$new" ] && echo "same  $b $k" || echo "DIFF  $b $k"
+done; unset old new      # want: ten lines, all `same`
+
+# (e) IRREVERSIBLE, and only after (d) is green and (d2) says `same` throughout. No task does it. A revision from before (c) still binds
 #     the nine, so after this a rollback onto one fails at boot: roll forward.
 for s in DB_URL DB_USERNAME DB_PASSWORD APP_DB_USERNAME APP_DB_PASSWORD \
          ZEN_JOBS_TRIGGER_TOKEN SMTP_USERNAME SMTP_PASSWORD SUPABASE_SECRET_KEY; do
@@ -176,9 +182,13 @@ task verify:secrets
 If (c) fails, nothing is lost: the migration job runs first, so a mount that does not work stops the deploy
 before the service is touched, and the running revision still serves on the nine secrets, which are still
 there. If the job cannot find `DB_*`, the file is not where Quarkus reads it, which is the one thing the
-offline tests cannot show (ADR-154, "Not proven"). Afterwards, record the date, the commit and what (d) showed
-in an ADR, and change this paragraph from "NOT DONE". The invoice criterion (about seven fewer version-months)
-can be read only from the next month's bill.
+offline tests cannot show (ADR-154, "Not proven"). The invoice criterion (about seven fewer version-months)
+can be read only from a later bill (jZenDev/jZen#320).
+
+**What happened on 2026-12-07 (ADR-173).** At `5a9d123`. Two attempts stopped before the one that passed: stale generated localizations in
+`build:web` (since fixed in the task), and the job's mail login (b2). `verify:deploy` was then green; the scheduler tick answered 200; the
+`SUPABASE_SECRET_KEY` check was made with the in-app "Delete my data" of a throwaway user created in the dashboard, not the operator erasure;
+(d2) said `same` ten times; the nine were deleted and `verify:secrets` passed. No message was sent, so the relay login is unproven.
 
 Every rotation below is `printf '%s' "$VALUE" | GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh set service|migrate KEY` (jZen's script, on the bundle named; jZen's
 `zen:secrets:set` cannot write the job's, because the `zen:` include fixes `ZEN_SECRETS_NAME` to `PRUDENT_SECRETS`), then a deploy: the file is read when an instance starts, so a new value reaches the running
@@ -201,8 +211,8 @@ For a POC Supabase can reset it, so losing it costs a reset, not the data.
 
 **Known hygiene gaps, reported not fixed:** the scheduler header carries the trigger token on the
 `gcloud` command line (ADR-065), and so does `supabase projects create --db-password`; both are
-visible in the process list while they run. On a personal machine that is small. (The running service used to be handed the DDL role's `DB_USERNAME` and `DB_PASSWORD`; since ADR-172 its file does not hold them, and `verify:deploy` fails if it
-does, but that is built and tested offline only: no deployed service has been started without them, and the persistent environment still runs on the nine secrets, which it binds.)
+visible in the process list while they run. On a personal machine that is small. (The running service used to be handed the DDL role's `DB_USERNAME` and `DB_PASSWORD`; since ADR-172 its file does not hold them, `verify:deploy` fails if it
+does, and since 2026-12-07 the deployed service runs without them.)
 
 **Sign-in.** Registering is how a user gets in, and Supabase sends the confirmation mail. Its
 default sender delivers **only to members of the Supabase organisation, 2 messages an hour**, and is
@@ -283,8 +293,7 @@ browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue
 and the device here.
 
 **The mail relay (ADR-073).** The persistent environment has one now: its `SMTP_USERNAME` and `SMTP_PASSWORD`
-secrets were created on 2026-11-01 and every revision since carries the three mail values (the deploy of
-2026-11-22, `7e9bb65`, among them). Before that it had none, and `deploy:cloudrun`
+secrets were created on 2026-11-01 (since 2026-12-07 they are keys of `PRUDENT_SECRETS`) and every revision since carries the three mail values. Before that it had none, and `deploy:cloudrun`
 now refuses to run without one: `SMTP_HOST` and `SMTP_FROM` exported, `SMTP_PORT` optional (587),
 and the secrets `SMTP_USERNAME` and `SMTP_PASSWORD` created (runbook step 2). It exists for one
 message, the warning a dormant account must be sent before it can be erased (`docs/privacy-policy.md`,
@@ -382,9 +391,9 @@ rerun, with the registry and revisions listed before and after. Revisions went f
 oldest, past 14 days and beyond the newest 5); the serving revision kept all traffic. The environment
 predated the pin, so the first run pinned what its consumers need: 6 consumers (5 revisions and the
 migration job) on 5 digests, the job's tag pinned on its index. The registry held 21 versions before
-and after: all were younger than 30 days and fewer than the 30 kept, so nothing was due. A registry
-deletion has therefore **not** happened here yet; it first will once more than 30 versions accumulate
-(the mechanism was proven on jZen's own environment the same day, jZenDev/jZen#173). The rerun selected
+and after: all were younger than 30 days and fewer than the 30 kept, so nothing was due. The first registry
+deletion here was by the deploy of 2026-12-07 (33 versions listed before, 30 after; the mechanism had been proven on
+jZen's own environment, jZenDev/jZen#173). The rerun selected
 nothing and pinned nothing.
 
 ## 5. The address: a subdomain, tried; `*.run.app`, as the fallback
@@ -445,7 +454,7 @@ worth a week on DNS.
 
 | Event | Recovery | Status |
 |---|---|---|
-| A bad revision | Redeploy a known-good commit (`task deploy:cloudrun` refuses a dirty tree), or `gcloud run services update-traffic --to-revisions=REVISION=100`. A rollback onto an older image can find the schema ahead of it: the migration job refuses (exit 2) | Refusal proven (`test:native`); traffic move not run |
+| A bad revision | Redeploy a known-good commit (`task deploy:cloudrun` refuses a dirty tree), or `gcloud run services update-traffic --to-revisions=REVISION=100`. A rollback onto an older image can find the schema ahead of it: the migration job refuses (exit 2) | Refusal proven (`test:native`); traffic move not run. A revision from before 2026-12-07 binds the deleted secrets and cannot start (ADR-173) |
 | Service scaled to zero is slow | Expected (`--min-instances=0`). `check_origin_serves.sh` retries | Cold start not measured by Prudent |
 | A secret lost or wrong | Section 3 | Mostly un-exercised |
 | GCP project deleted | Restorable for 30 days (`gcloud projects undelete PROJECT`); the project number, and so the deterministic host, return with it | Holding window observed as `DELETE_REQUESTED` (ADR-065); undelete not run |
@@ -551,23 +560,22 @@ variables on a running service and job, the deletion of the five secrets (12 bef
 the sign-in from a phone afterwards. **And (ADR-078):** a native iPhone build compiled against the
 deployed origin, installed on a real phone, with a registration, the confirmation mail, the return into
 the app through `prudent://auth-callback`, a balance, an account created and an expense recorded, once, by hand. **And (ADR-087, #165):**
-the deploy cleanup's dry run, real run and rerun: three old revisions deleted, five images pinned.
+the deploy cleanup's dry run, real run and rerun: three old revisions deleted, five images pinned. **And (ADR-173, 2026-12-07):**
+the move from nine secrets to the two bundles, Cloud Run mounting each file where Quarkus reads it, the job migrating as the DDL role and the
+service serving without it, a forced scheduler tick answered 200, the in-app erasure deleting a sign-in record on the deployed service, and the
+cleanup deleting registry versions.
 
 **Documented by the provider, not tried here:** domain mappings and their region list; the
 verification flow; Cloudflare's DNS-only meaning; liens; Supabase's backup policy and default mail
 sender; `--version-destroy-ttl`.
 
-**Never done:** the move from nine secrets to the two bundles on a real project (sequence in section 3; ADR-154 and ADR-172 are proven by tests that stub `gcloud`, by SmallRye against
-Prudent's own `application.properties` and by a native smoke that starts the service with no DDL pair; whether Cloud Run mounts either file where Quarkus reads it, whether the job, whose file has no `APP_DB_*`, serves as the DDL role there,
-and what `verify:deploy` reads back from a real service are all unseen); a registry version deleted by the cleanup on this environment (none was due yet; section 4a); a notification fired on a device; the expiry and re-signing of a development build
+**Never done:** a message sent from the service through the relay; the operator erasure on the deployed service; a notification fired on a device; the expiry and re-signing of a development build
 (`docs/native-iphone-build.md`); reading back, on a second device, a record written on the first; whether the hourly Scheduler call keeps the Free
 Supabase project awake; a custom domain; a rotation on a live service; a restore of anything; a lien;
 an undelete; a deployer without Owner.
 
 ## 10. Still open
 
-- **The DDL pair in the running service** (section 3), #156: built (ADR-172) and tested offline; **not applied** to any environment. It closes when the move in section 3 has run and
-  a real fresh deploy reaches `verify:deploy` green with the service's environment and file holding no DDL secret.
 - **The native iPhone build is a procedure, not a task** (ADR-078, `docs/native-iphone-build.md`). It
   has run once by hand; nothing builds, signs or installs one, nothing checks that the build contains
   the deployed origin, and a build is tied to the origin it was compiled for, so moving the origin
@@ -575,13 +583,8 @@ an undelete; a deployer without Owner.
   observed.
 - **The sign-up and recovery mail is not fit for anyone but the owner** (ADR-079): the sender and relay
   (#186), the templates in three languages (#187, and since ADR-170 linking to `/auth/confirm`: written and gated, **not yet applied** to this
-  environment, and to be applied only after a redeploy that serves the route), and #188's acceptance on a real iPhone, which waits for both. The relay must not rewrite links, and it is the
+  environment; the deploy of 2026-12-07 serves the route, so the Site URL and the templates are what remains), and #188's acceptance on a real iPhone, which waits for both. The relay must not rewrite links, and it is the
   same relay the dormancy warning needs.
-- **The deployed service is behind `main` by what landed after 2026-11-22.** That deploy ran `7e9bb65`, with the
-  privacy routes, the readiness probe, the dormancy mail, the mail relay and `SUPABASE_SECRET_KEY`. What it lacks
-  is ADR-129 and ADR-130: jZen `24cd68c` and its `PUT /api/v1/auth/language`, which a client built from
-  `main` calls when the language is changed, so against the older service the person sees the "could not be told"
-  sentence. A redeploy of `main` closes it; nothing else is owed (section 3).
 - **Backups (#47)** are not provided by this environment and are not closed by it.
 
 The native JSON serializer requires reflection for generated protobuf messages and enums.

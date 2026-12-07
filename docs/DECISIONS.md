@@ -13,6 +13,52 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-173 — The persistent environment is on the two secrets: the move ran on 2026-12-07 and the nine per-key secrets are deleted
+
+**Date:** 2026-12-07. **Status:** accepted; in effect on the persistent environment.
+**Supersedes** the parts of ADR-154, ADR-171 and ADR-172 that say the persistent environment is not moved, and ADR-172's "not yet in effect on any
+environment". Issues jlogicsoftware/prudent#343, #156.
+
+### Decision
+
+The owner ran the sequence of `docs/persistent-environment.md` section 3 by hand, from the main checkout, at `5a9d123`. The environment now holds exactly
+`PRUDENT_SECRETS` and `PRUDENT_SECRETS_MIGRATE`, each with one enabled version (`task verify:secrets`), and the nine per-key secrets are deleted.
+
+### What it took, and what the offline tests could not show
+
+- **Three deploy attempts.** The first stopped in `build:web`: the shared package's generated localizations were older than its ARB files, and the task did
+  not generate them (fixed, jlogicsoftware/prudent#377). The second stopped updating the migration job, after the image was pushed and pinned and before the
+  migration ran: Cloud Run refuses to retype `SMTP_USERNAME` from a secret reference to a literal in one call, which a stubbed `gcloud` accepts. The job's two
+  references were removed with one `jobs update --remove-secrets` (now step (b2) of the runbook, jlogicsoftware/prudent#378). The third passed.
+- **Cloud Run mounts both files where Quarkus reads them.** The migration job ran on its file as the DDL role, the service started on its own with no DDL
+  pair, and `verify:deploy` was green, including that neither resource holds a secret reference and that each mounts its own bundle and only that.
+- **Before deleting:** `/api/v1/health/ready` (through `verify:deploy`); a forced scheduler tick answered 200, so the service reads the trigger token the
+  scheduler sends; and a throwaway user, created in the Supabase dashboard, signed in on the web app and erased with "Delete my data", was gone from Supabase,
+  so `SUPABASE_SECRET_KEY` works. The runbook named the operator erasure (ADR-074) for this; the in-app route was used instead, which makes the same sign-in
+  deletion with the same key. **The operator route has still not run against a deployed service.**
+- **One check was added:** each of the ten values in the two files was compared with the latest version of the per-key secret it came from, printing only
+  `same` or `DIFF` with the key's name. All ten were the same. It is the only check that reaches `SMTP_USERNAME` and `SMTP_PASSWORD`.
+- **The deploy's cleanup removed one revision and, for the first time on this environment, registry versions** (33 listed before, 30 after).
+
+### The build used a jZen checkout that was not at the pin
+
+The server's jZen libraries were installed from the pinned `738c9ee`. The web bundle is compiled from the sibling checkout's working tree, which by then was on
+a jZen branch not yet merged (`0db2c2c`, merged since as jZen #353). `server/` and `proto/` there are identical to the pin; of what the client consumes, the
+code that differs is `zen_ui_widgets`' segmented control. It was not redeployed for that.
+
+### Consequence
+
+- A revision from before this deploy still binds the nine secrets, so **a rollback onto one fails at boot**. Until the next deploy there is one revision that
+  can serve; a fault is fixed by deploying.
+- **#156** asks for "a real fresh deploy reaches `verify:deploy` green with the service's environment containing no DDL secret". This was a real deploy over the
+  existing environment, not onto a new empty one.
+- **#343**: its first criterion asks for one secret; there are two by ADR-172. Its invoice criterion can be read only from a later bill, and
+  jZenDev/jZen#320 (the December invoice of the shared billing account) already asks for it: December shows part of the saving, January all of it.
+- **Not verified:** that the relay accepts `SMTP_USERNAME` and `SMTP_PASSWORD` (no message has ever been sent from this environment's service, before or after
+  the move), and the rotation of any key on the live service.
+
+---
+
 ## ADR-172 — Two secrets, not one: the service's file holds no DDL credential, and the migration job's file holds only the DDL pair and the database address
 
 **Date:** 2026-12-06. **Status:** accepted; **not yet in effect on any environment** (nothing was deployed or moved, see Consequence).
