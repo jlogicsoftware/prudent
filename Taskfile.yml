@@ -780,6 +780,10 @@ tasks:
                                       a secret-looking name and an sb_secret_ value are refused, and
                                       the real file names every required variable and holds no secret.
 
+        test_build_web_l10n.py        `task build:web`, which the deploy runs, against a stub flutter:
+                                      the shared package's localizations are generated before the web
+                                      compile, and a generator that fails stops the build.
+
       It needs python3, curl and go-task; it starts no container and touches no cloud.
     cmds:
       - python3 -m unittest discover -s scripts -p 'test_check_origin_serves.py'
@@ -789,6 +793,7 @@ tasks:
       - python3 -m unittest discover -s scripts -p 'test_verify_secrets.py'
       - python3 -m unittest discover -s scripts -p 'test_deploy_cleanup.py'
       - python3 -m unittest discover -s scripts -p 'test_with_env_file.py'
+      - python3 -m unittest discover -s scripts -p 'test_build_web_l10n.py'
 
   test:with-server:
     desc: Prove test:e2e stops the server it started, and no other
@@ -850,9 +855,15 @@ tasks:
 
       The API URL is baked into the bundle at BUILD time (client config is compile-time), so it
       MUST equal the origin the page will be served from.
+
+      IT GENERATES THE LOCALIZATIONS FIRST. They are built, not committed, and `flutter build web`
+      does not regenerate those of a path dependency, where Prudent's strings live
+      (packages/prudent_ui, ADR-108). A checkout whose output was older than its ARB files failed
+      to compile in the middle of a deploy.
     requires:
       vars: [WEB_API_URL]
     cmds:
+      - task: zen:generate:l10n
       - |
         set -eu
         # {{.WEB_API_URL}} IS TEMPLATED, not read from the shell environment: a `vars:` value
