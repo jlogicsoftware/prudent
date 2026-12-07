@@ -88,7 +88,7 @@ that cannot do DDL). `DB_URL` is in both and `scripts/secret_bundle.sh check` fa
 to pass configuration validation (ADR-073): it is given `scripts/secret_bundle.sh placeholder`, which is no credential, as a plain variable. Secret Manager bills per
 active secret *version*, so nine secrets were nine billed versions and two files are two (it was 88% of the shared billing account's November 2026 cost; the second
 file costs about PLN 0.2 a month). How each key is set is runbook step 2, and `deploy:cloudrun` reads both files before it builds anything and fails naming any key it lacks or any key in the wrong file.
-**The persistent environment still holds nine separate secrets and has not been moved**: the move is one deploy (runbook step 2, "MOVING AN
+**The persistent environment still holds nine separate secrets and has not been moved**: the move is one unbind on the migration job and one deploy (runbook step 2, "MOVING AN
 EXISTING DEPLOYMENT"), then `task verify:deploy`, then the nine old secrets are deleted by hand, then `task verify:secrets` (ADR-171, ADR-172; the sequence a to f is below, NOT DONE). Until then everything below that says
 "a new secret version" means a new value of that key in the bundle that holds it. The eight public values are the five below plus the three mail values (`SMTP_HOST`, `SMTP_PORT`,
 `SMTP_FROM`, ADR-073). The five (`SUPABASE_URL`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`,
@@ -135,6 +135,15 @@ gcloud secrets list --project="$GCP_PROJECT"
 sh scripts/secret_bundle.sh bundle service
 sh scripts/secret_bundle.sh bundle migrate
 sh scripts/secret_bundle.sh check       # want: both bundles hold their keys and none of the other's, DB_URL the same; a gap names the key, never a value
+
+# (b2) Once, and only on the JOB: unbind the mail login. The job now takes SMTP_USERNAME and SMTP_PASSWORD
+#     as plain placeholders, and Cloud Run refuses to retype a variable from secret to literal in one call
+#     ("Cannot update environment variable [SMTP_USERNAME] to string literal because it has already been set
+#     with a different type"). The service needs nothing: the deploy sets none of the nine as a variable on it.
+#     Seen here on 2026-12-07: the first deploy of the move failed on this, after the image was pushed and
+#     pinned and before the migration ran; this command then succeeded.
+gcloud run jobs update "$SERVICE_NAME-migrate" --region="$GCP_REGION" --project="$GCP_PROJECT" \
+  --remove-secrets=SMTP_USERNAME,SMTP_PASSWORD
 
 # (c) ONE deploy: the migration job (the canary for the mount), the runtime login, the service, then
 #     verify:deploy. --set-secrets replaces the whole list in one call, so there is no revision without
