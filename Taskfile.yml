@@ -1661,7 +1661,10 @@ tasks:
            jZen's — scripts/secret_bundle.sh is Prudent's.)
 
            MOVING AN EXISTING DEPLOYMENT FROM ONE-SECRET-PER-KEY (once; skip on a new environment).
-           The switch is ONE deploy, because --set-secrets replaces the whole list: dropping the nine
+           The switch is one unbind on the job and ONE deploy (both in step b). The job takes
+           SMTP_USERNAME and SMTP_PASSWORD as plain placeholders, and Cloud Run refuses to retype a
+           variable from secret to literal in one call, so their references are removed first. The
+           rest is one deploy, because --set-secrets replaces the whole list: dropping the
            env-var bindings and adding the file happen in a single call on each resource, and the
            migration job, which runs first, is the canary — if it cannot boot on its file nothing is
            deployed and the previous revision keeps serving on the per-key secrets, which are still
@@ -1681,8 +1684,14 @@ tasks:
                 A source secret whose value ends in a newline is refused by name: recreate it with
                 `printf '%s'` and run (a) again.
 
-             b. Deploy as usual: `task deploy:cloudrun` (the persistent environment:
-                `task deploy:persistent`).
+             b. Unbind the mail login from the migration job, once, then deploy as usual:
+                `task deploy:cloudrun` (the persistent environment: `task deploy:persistent`).
+
+                  gcloud run jobs update SERVICE-migrate --project=PROJECT --region=REGION \
+                    --remove-secrets=SMTP_USERNAME,SMTP_PASSWORD
+
+                Without it the deploy fails updating the job, after the image is pushed and before
+                the migration runs. The service needs no unbind.
 
              c. Verify before deleting anything: `task verify:deploy` (it fails when the service
                 or the job holds any secret as an env var, apart from the job's mail placeholder, or
