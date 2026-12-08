@@ -17,6 +17,7 @@ import java.util.UUID;
 import javax.sql.DataSource;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -102,12 +103,18 @@ class GoalAllocationOrderMigrationTest {
   }
 
   private void migrate(String target) {
-    Flyway.configure(Thread.currentThread().getContextClassLoader())
-        .dataSource(url, username, password)
-        .locations("db/migration")
-        .target(target)
-        .load()
-        .migrate();
+    FluentConfiguration flyway =
+        Flyway.configure(Thread.currentThread().getContextClassLoader())
+            .dataSource(url, username, password)
+            .locations("db/migration")
+            .target(target);
+    // On the way up to a target, versioned migrations only. Flyway runs repeatable ones whatever the
+    // target is, and zen-identity's for recovery grants alters a table that a later version creates
+    // (jZenDev/jZen#362). A prefix no file has hides them; the pass to "latest" runs them all.
+    if (!"latest".equals(target)) {
+      flyway.repeatableSqlMigrationPrefix("NO_REPEATABLE_");
+    }
+    flyway.load().migrate();
   }
 
   private Connection connect() throws SQLException {
