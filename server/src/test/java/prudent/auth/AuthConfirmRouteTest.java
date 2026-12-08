@@ -9,6 +9,8 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 import io.restassured.response.Response;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -79,6 +81,46 @@ class AuthConfirmRouteTest {
     int status = given().redirects().follow(false).get("/auth/confirm").statusCode();
 
     assertEquals(400, status, "a 404 here would mean the route is not deployed");
+  }
+
+  @Test
+  void thePageSaysItIsPrudents() {
+    String body = landing("signup", NATIVE).getBody().asString();
+
+    assertTrue(body.contains("<p class=\"app\">Prudent</p>"), body);
+    assertTrue(body.contains("<img src=\"/icons/Icon-192.png\""), body);
+    assertTrue(body.contains(".continue{background:#2e7d32;"), body);
+    // The server serves the web bundle's copy, which a test run does not build. The source it is
+    // built from is what a rename would move.
+    assertTrue(Files.exists(Path.of("../client/web/icons/Icon-192.png")), "the logo has no source");
+  }
+
+  @Test
+  void aPolishReaderGetsPolishWhichPrudentSupplies() {
+    String body = landingIn("pl-PL,pl;q=0.9,en;q=0.8");
+
+    assertTrue(body.contains("<html lang=\"pl\">"), body);
+    assertTrue(body.contains("Przejdź dalej, aby dokończyć logowanie."), body);
+    assertTrue(body.contains(">Dalej</a>"), body);
+  }
+
+  @Test
+  void aUkrainianReaderGetsTheFrameworksUkrainian() {
+    assertTrue(landingIn("uk").contains("<html lang=\"uk\">"));
+  }
+
+  private static String landingIn(String acceptLanguage) {
+    return given()
+        .redirects()
+        .follow(false)
+        .header("Accept-Language", acceptLanguage)
+        .queryParam("token_hash", "probe")
+        .queryParam("type", "recovery")
+        .queryParam("next", NATIVE)
+        .get("/auth/confirm")
+        .andReturn()
+        .getBody()
+        .asString();
   }
 
   private static Response landing(String type, String next) {

@@ -13,6 +13,34 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-178 — The mail's Continue page is Prudent's: named, with its icon and colour, in `en`, `uk` and `pl`
+
+**Date:** 2026-12-08. **Status:** accepted; **not yet deployed**. **Consumes:** jZenDev/jZen#356 (PR #364, jZen ADR-101). **Refines:** ADR-176, ADR-177.
+
+### Decision
+
+- **`JZEN_REF` moves from `7c5895e` to `9aa2fba`**, one commit: an application names, styles and translates `/auth/confirm`.
+- **The page shows `Prudent`, the web app's icon (`/icons/Icon-192.png`) and the mail's button colour (`#2e7d32`).** The owner chose all three.
+- **Polish is Prudent's** (`server/src/main/resources/messages/zenAuthConfirm_pl.properties`, wording approved by the owner); `en` and `uk` are jZen's.
+- **`task test:native` asks the native binary for the page under `pl-PL` and for the icon.** Both are built into the image, where a JVM test sees neither.
+
+### What this supersedes, and why
+
+- **"`/auth/confirm` is an unstyled English page that an application cannot change"** (ADR-176, Consequence) → **no longer true of the repository.**
+  *Why:* the framework took the change. The persistent environment shows the old page until it is deployed.
+
+### Consequence
+
+- The page's language follows the browser's `Accept-Language`, not the language chosen in the app.
+- `scripts/check_auth_confirm.py` is unchanged: it sends no language, and the English page keeps the heading and link it reads.
+- **A defect in the native smoke, fixed on the way.** It registered the same address every run; the database it starts is thrown away but the local
+  Supabase that holds sign-in records is not, so a second run got 202 and failed. The address is new each run.
+- **Verified:** `task verify:contracts`, `test:server` (1367 tests, three of them new for the page), `verify:mail-templates`, `test:deploy-origin`,
+  `test:e2e`, and `test:native`, where the native binary served the page in Polish and the icon as `image/png`. **Not run:** the client suite (nothing under
+  `client/` or in a jZen client package changed), a deploy, the page on a phone.
+
+---
+
 ## ADR-177 — `JZEN_REF` moves to `7c5895e`: a recovery link can set a new password again
 
 **Date:** 2026-12-08. **Status:** accepted; **not yet deployed**. **Consumes:** jZenDev/jZen#357 (PR #359, jZen ADR-098), jZenDev/jZen#362 (PR #363, jZen ADR-100). **Refines:** ADR-176.

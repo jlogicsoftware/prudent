@@ -459,7 +459,11 @@ class Tasks(Case):
             """))
         executable(self.bin / "curl", textwrap.dedent("""\
             #!/bin/sh
-            case "$*" in *-w*) printf 200 ;; esac
+            case "$*" in
+              *content_type*) printf image/png ;;
+              *-w*) printf 200 ;;
+              *auth/confirm*) echo '<html lang="pl"><p class="app">Prudent</p><a href="x">Dalej</a>' ;;
+            esac
             exit 0
             """))
         # The endpoint checks need a live server; everything else is the real go-task.
