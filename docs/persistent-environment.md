@@ -35,7 +35,7 @@ rediscover it:
 | Owners | **One** Owner; no second Owner, no lien required | A lost or locked account is a lost environment |
 | Address | A subdomain of a domain the owner already holds (DNS at Cloudflare) is **tried**; the deterministic `*.run.app` host is the fallback | Section 5 |
 | Project id | The bare name is almost certainly taken; the id carries an owner-specific suffix | The id is permanent and not recorded here |
-| Sign-in mail | Custom SMTP through the mail relay, since 2026-12-07 | Section 3; the relay rewrites the links (ADR-176); password recovery has not been run since its fix (ADR-177) |
+| Sign-in mail | Custom SMTP through the mail relay, since 2026-12-07 | Section 3; the relay rewrites the links (ADR-176); password recovery finishes from an iPhone (ADR-180) |
 | Recovery copies | None | Consistent with no backups |
 | Native iPhone build | Built and installed once (ADR-078, `docs/native-iphone-build.md`) | Re-signing and a redeploy that needs a new build, section 10 |
 
@@ -574,6 +574,7 @@ the move from nine secrets to the two bundles, Cloud Run mounting each file wher
 service serving without it, a forced scheduler tick answered 200, the in-app erasure deleting a sign-in record on the deployed service, and the
 cleanup deleting registry versions. **And (ADR-176, 2026-12-07):** sign-in mail through the relay with Prudent's templates, DKIM and DMARC passing at
 Gmail, and a registration finished from a browser and from an iPhone. Password recovery was run and **failed** at saving the new password.
+**And (ADR-180, 2026-12-08):** password recovery finished from the iPhone, the new password signing in.
 
 **Documented by the provider, not tried here:** domain mappings and their region list; the
 verification flow; Cloudflare's DNS-only meaning; liens; Supabase's backup policy and default mail
@@ -591,7 +592,6 @@ an undelete; a deployer without Owner.
   the deployed origin, and a build is tied to the origin it was compiled for, so moving the origin
   (section 5) means a new build as well as a new bundle. Its signing lapses on a schedule that was not
   observed.
-- **Password recovery is fixed in the repository, not here** (jZenDev/jZen#357, ADR-177): deploy, build the iPhone app again and run recovery on it (#188).
 - **The sign-up and recovery mail** (ADR-176, #186): no Outlook mailbox tried; its links pass through the relay's tracking redirect,
   which `docs/privacy-policy.md` says.
 - **Backups (#47)** are not provided by this environment and are not closed by it.

@@ -13,6 +13,28 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-180 — Password recovery finishes on the iPhone, which completes #188
+
+**Date:** 2026-12-08. **Status:** accepted. **Refines:** ADR-170, ADR-176, ADR-177.
+
+### What was seen
+
+- The service and a fresh iPhone release build, both from `bfdd068` (jZen `9aa2fba`). The owner reported that password recovery worked: the mail,
+  **Continue**, a new password saved in the app, signing out and in with it (`docs/native-iphone-build.md`).
+- With the registration of 2026-12-07 (ADR-176), both mails now finish from the phone.
+
+### Decision
+
+- **jlogicsoftware/prudent#188 is complete and closes with this entry.**
+
+### What was not seen
+
+- No address naming `supabase.co` was reported, in either run; the owner was not watching a log of them. `task verify:mail-templates` pins the
+  repository's templates to Prudent's origin; the relay then rewrites the link in the delivered mail (ADR-176).
+- #186 is not completed by this: no Outlook mailbox, no dormancy warning from the service, and the relay rewrites the links (ADR-176).
+
+---
+
 ## ADR-179 — A redeploy clears the old mounts, so the service and the job keep one secret volume each
 
 **Date:** 2026-12-08. **Status:** accepted; **not yet run on the persistent environment**. **Refines:** ADR-154, ADR-172.

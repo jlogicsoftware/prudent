@@ -1,10 +1,11 @@
 # A native iPhone build against the persistent environment
 
-**Status: done by the owner on one iPhone, on 2026-10-27 and again on 2026-12-07, against the persistent proof of concept
-(`docs/persistent-environment.md`, ADR-078, ADR-176, jlogicsoftware/prudent#155).** This is the procedure that
+**Status: done by the owner on one iPhone, on 2026-10-27, 2026-12-07 and 2026-12-08, against the persistent proof of concept
+(`docs/persistent-environment.md`, ADR-078, ADR-176, ADR-180, jlogicsoftware/prudent#155).** This is the procedure that
 worked, what it showed, and — as plainly — what it did not. It holds **no environment fact** (ADR-021):
 `SERVICE_URL`, `GCP_PROJECT`, `GCP_REGION`, `SERVICE_NAME`, `DEVICE_ID` and `TEAM_ID` below are
-placeholders, and the real values live in the cloud, in Xcode and on the phone.
+placeholders. The persistent environment's own values are in `deploy/persistent.env` (ADR-131); the device
+and the team are in Xcode and on the phone.
 
 ## What a native build is here
 
@@ -28,15 +29,17 @@ wrong page and nothing says so.
   keychain: `security find-identity -v -p codesigning`.
 - **The phone** is paired with the Mac and visible to `flutter devices` (a wireless pairing was enough),
   and **Developer Mode** is on (Settings → Privacy & Security; it restarts the phone).
-- **The service answers.** `gcloud run services describe SERVICE_NAME --project=GCP_PROJECT
-  --region=GCP_REGION --format='value(status.url)'` gives `SERVICE_URL`; `curl "$SERVICE_URL/api/v1/health"`
-  should answer 200. Take the origin from there, not from this repository.
+- **The service answers.** For the persistent environment `SERVICE_URL` is `WEB_API_URL` in
+  `deploy/persistent.env`; for any other, `gcloud run services describe SERVICE_NAME --project=GCP_PROJECT
+  --region=GCP_REGION --format='value(status.url)'` gives it. `curl "$SERVICE_URL/api/v1/health"` should
+  answer 200.
 
 ## Build, install, launch
 
+From the repository root, for the persistent environment:
+
 ```sh
-SERVICE_URL=$(gcloud run services describe SERVICE_NAME --project=GCP_PROJECT \
-  --region=GCP_REGION --format='value(status.url)')
+SERVICE_URL=$(sed -n 's/^WEB_API_URL=//p' deploy/persistent.env)
 
 cd client
 flutter build ios --release \
@@ -49,6 +52,8 @@ xcrun devicectl device process launch --device DEVICE_ID com.jlogicsoftware.prud
 ```
 
 `flutter devices` lists `DEVICE_ID`. The Xcode build took about 45 seconds on the run that worked.
+`flutter install` uninstalls the old version before installing the new one (its output says so); whether a
+sign-in survives that has not been observed.
 
 - **`--release`, not debug.** A debug build of a Flutter app cannot be started from the home screen on a
   recent iOS; release (or profile) can. This is Flutter's documented behaviour, and it is why the steps
@@ -87,14 +92,14 @@ Observed by the owner on the installed build, against the persistent environment
 
 - **The mail was not good** on that day: almost empty, from Supabase's built-in sender, its link naming the Supabase project's host (ADR-079).
   What replaced it is below.
-- **No notification has been seen to fire**, and none can be: a plan's reminder cannot be switched on in
-  the UI yet (CLAUDE.md, M5).
+- **No notification has been seen to fire.** A plan's reminder could not be switched on in the UI then;
+  the plan form does it since ADR-152, and that form has not been tried on an iPhone.
 - **Both transports, as an automated check, are still unproven** (#159). The above was a person using the
   app; it is not `verify:deploy` reading a Prudent message as a signed-in user.
-- **The deployed service was older than `main`** on 2026-10-27 (it has been redeployed since, ADR-173). It predates the privacy export and erasure, the
-  readiness probe and the dormancy mail. Settings → "Privacy and data" was not tried and is expected to
-  fail against it until a redeploy, which needs the mail relay and `SUPABASE_SECRET_KEY`
-  (`docs/persistent-environment.md`, section 3).
+- **The deployed service was older than `main`** on 2026-10-27: it predated the privacy export and
+  erasure, the readiness probe and the dormancy mail, so Settings → "Privacy and data" was not tried. It
+  has been redeployed since, and "Delete my data" removed a throwaway user there once, from the web app
+  (2026-12-07, ADR-173).
 - **Re-signing was not observed.** What kind of Apple Developer account the team is was not recorded here.
   Apple's documented limits are that a build signed through a free Apple ID stops launching after 7 days
   and must be installed again with the steps above, while a paid account's development profile lasts
@@ -115,12 +120,24 @@ Reported by the owner (ADR-176, jlogicsoftware/prudent#188):
   (jZenDev/jZen#357).
 - Not checked: that no address along the way names `supabase.co` (none was reported), and what a restart of the app shows after the refusal.
 
+## Password recovery on the phone (2026-12-08)
+
+A fresh release build of `bfdd068` (jZen `9aa2fba`), with the committed `client/pubspec.lock`, against the service deployed from the same commit.
+Reported by the owner (ADR-180, jlogicsoftware/prudent#188):
+
+- **Recovery finishes:** the mail, **Continue**, a new password in the app, then signing out and in with it.
+- The report was that it worked; what each screen showed was not described, and which language the **Continue** page was in was not recorded.
+- No address naming `supabase.co` was reported, though nobody examined each address on the way. `task verify:mail-templates` pins the repository's
+  templates to Prudent's own origin; the relay then rewrites the link in the delivered mail (ADR-176).
+
 ## After the user is deleted from Supabase
 
 Deleting a user in the Supabase dashboard (Authentication → Users) does **not** delete Prudent's rows
-for them; the signed-in erasure routes do (ADR-075), and so does the operator route (ADR-074), but the
-deployed service does not have them yet. Until a redeploy the rows are removed by hand, in one
-transaction, in the order `PrudentDataEraser` uses. That was done once on 2026-10-27 for a throwaway
-test user with a SQL script, which is deliberately **not** kept here: the order is the eraser's, a table
-added later would be missing from a copy, and `PrivacyCoverageTest` is what notices that. After a
-redeploy, use `POST /api/v1/admin/privacy/users/{userId}/erase` instead.
+for them; the signed-in erasure routes do (ADR-075), and so does the operator route (ADR-074). A person
+already deleted there cannot sign in, so use `POST /api/v1/admin/privacy/users/{userId}/erase` with an
+`admin` session. The deployed service has that route since its redeploy (ADR-173), where it has **not yet
+been run**.
+
+On 2026-10-27, before the redeploy, the rows of a throwaway test user were removed by hand once with a SQL
+script, which is deliberately **not** kept here: the order is `PrudentDataEraser`'s, a table added later
+would be missing from a copy, and `PrivacyCoverageTest` is what notices that.
