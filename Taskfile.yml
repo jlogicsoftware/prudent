@@ -1987,6 +1987,12 @@ tasks:
         # same revision. Never as remove-then-add: the revision between the two has no
         # credentials and will not start.
         #
+        # --clear-volume-mounts goes with it, in the same call (ADR-179). --set-secrets alone mounts a
+        # new volume for the file and leaves the previous one in the template, unmounted: gcloud
+        # counts the one unnamed container as another container and keeps what it mounts. Every
+        # redeploy then holds two volumes, and verify:deploy refuses that. The flag is applied before
+        # the secrets, so the call still leaves one revision with one volume.
+        #
         # The five public values, the publishable key (SUPABASE_KEY) and the three mail values (SMTP_HOST,
         # SMTP_PORT, SMTP_FROM) are literals, passed as --set-env-vars on the job AND the service,
         # because the packaged image fails config validation without them on either. SITE_URL,
@@ -2052,6 +2058,7 @@ tasks:
           --set-env-vars="SMTP_FROM=${SMTP_FROM}" \
           --set-env-vars="${JOB_UNUSED_SMTP_USERNAME}" \
           --set-env-vars="${JOB_UNUSED_SMTP_PASSWORD}" \
+          --clear-volume-mounts \
           --set-secrets="${JOB_SECRETS_MOUNT}" \
           --quiet
 
@@ -2104,6 +2111,7 @@ tasks:
           --set-env-vars="SMTP_HOST=${SMTP_HOST}" \
           --set-env-vars="SMTP_PORT=${SMTP_PORT}" \
           --set-env-vars="SMTP_FROM=${SMTP_FROM}" \
+          --clear-volume-mounts \
           --set-secrets="${SERVICE_SECRETS_MOUNT}" \
           --quiet
 

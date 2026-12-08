@@ -208,6 +208,15 @@ class TaskfileShape(unittest.TestCase):
                 self.assertIn('--set-secrets="${%s}"' % mount, call)
         self.assertEqual(len(re.findall(r"(?m)^\s*--set-secrets=", self.body)), 2)
 
+    def test_a_redeploy_keeps_one_volume_because_each_call_clears_the_old_mounts(self):
+        # Without it gcloud mounts a new volume and keeps the previous one in the template, so the
+        # first deploy is right and every one after it holds two (ADR-179). In the same call: a
+        # revision whose mounts were cleared on their own has no credentials.
+        for where, call in (("migration job", self.gcloud_call("jobs deploy")),
+                            ("service", self.gcloud_call("deploy"))):
+            with self.subTest(where=where):
+                self.assertEqual(len(re.findall(r"(?m)^\s*--clear-volume-mounts \\$", call)), 1)
+
     def test_each_resource_mounts_its_own_file_and_never_the_others(self):
         # The service must not be given the file that holds the DDL pair (#156), and the job must not be
         # given the one that holds APP_DB_*, which would put its datasource on the role that cannot do DDL.

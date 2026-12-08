@@ -451,7 +451,7 @@ installs it, and no notification or re-signing has been seen. Since 2026-12-07 (
 templates (ADR-084, ADR-170; `task verify:mail-templates` offline, `verify:mail-templates:hosted` / `deploy:mail-templates` against the project). DKIM and
 DMARC passed at Gmail; **Brevo rewrites every link** (accepted by the owner; `docs/privacy-policy.md` says so). Registration finishes from a
 browser and an iPhone. **Password recovery was refused at saving the
-new password (jZenDev/jZen#357); the fix is consumed (ADR-177) and not yet deployed or run again**, so #188 stays open, and so does #186
+new password (jZenDev/jZen#357); the fix is consumed (ADR-177), deployed on 2026-12-08 and not run again**, so #188 stays open, and so does #186
 (no Outlook tried, no warning sent by the service). It holds test data only; real finances
 wait for #47. Its first sign-in found that no Prudent message was registered for the native image
 (#158, fixed; `task verify:reflection` guards the list). Nine genuine secrets are required (the six of ADR-070 that remain, the `APP_DB_*` pair, the relay's `SMTP_USERNAME` and `SMTP_PASSWORD`, ADR-073, and
@@ -474,7 +474,7 @@ message through the relay, so its `SMTP_*` is unproven; #343's invoice criterion
 and `test_verify_secrets.py` also fails when any task, script or workflow runs `gcloud secrets create`, `versions access` or `versions add`;
 the six public configuration values (`SUPABASE_URL`, `SUPABASE_KEY`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the
 three mail values (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) are plain environment variables on the service and the migration job
-(ADR-070, #166, ADR-073, ADR-085), and `verify:deploy` fails when one is not. The persistent environment has the relay and the mail values since 2026-11-01 and was last deployed on 2026-12-07 at `5a9d123` (ADR-173). Never invent a project, region,
+(ADR-070, #166, ADR-073, ADR-085), and `verify:deploy` fails when one is not. The persistent environment has the relay and the mail values since 2026-11-01 and was last deployed on 2026-12-08 at `bfdd068` (ADR-179: `verify:deploy` was red there on a second, unmounted secret volume that gcloud keeps on a redeploy; both deploy calls now pass `--clear-volume-mounts`, not yet run live). Never invent a project, region,
 service name or URL, and never commit a credential: the persistent environment's values (and only they) are in
 `deploy/persistent.env`, which `task deploy:persistent` reads (ADR-131); any other environment's come from the
 shell (ADR-021) — the tasks themselves are real; use them rather than treating deployment as unstarted. Run them from the main checkout: `task` does not
