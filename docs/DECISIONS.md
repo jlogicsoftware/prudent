@@ -13,6 +13,40 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-179 — A redeploy clears the old mounts, so the service and the job keep one secret volume each
+
+**Date:** 2026-12-08. **Status:** accepted; **not yet run on the persistent environment**. **Refines:** ADR-154, ADR-172.
+
+### Decision
+
+- **Both deploy calls pass `--clear-volume-mounts` beside `--set-secrets`** (`gcloud run jobs deploy` and `gcloud run deploy`, in `deploy:cloudrun`).
+  One call each, so no revision exists without the file.
+- **`scripts/test_public_config.py` fails when either call lacks it.**
+
+### What happened
+
+- **2026-12-08, the deploy of `bfdd068`:** the image, the migration job, the service and the cleanup succeeded, and `verify:deploy` failed four
+  checks: the service and the job each held two volumes of their own bundle, one of them mounted. It was the first redeploy over an existing mount;
+  ADR-173's deploy created the volume and passed.
+- **The cause is in gcloud (590.0.1).** Reproduced offline by driving its own change classes: the first deploy gives one volume, every later one two.
+  From reading them, it counts the one unnamed container as another container and keeps the volume that one mounted.
+- **The flag is applied before the secrets.** In the same offline run it gives one volume on every deploy, and a template already holding two ends
+  with one. `--clear-volumes` is not needed. gcloud's argument parser accepts the pair on both commands (run with no credentials, so nothing was sent).
+
+### What this supersedes, and why
+
+- **"`--set-secrets` replaces the whole list"** (`Taskfile.yml`, `deploy:cloudrun`; ADR-154) → **refined.** *Why:* it replaces the bindings and the
+  mounts, and leaves the previous mount's volume in the template.
+
+### Consequence
+
+- The persistent environment has run `bfdd068` since 2026-12-08, with the extra unmounted volume until the next deploy. It names the same secret as
+  the mounted one, so the service still holds no DDL key; every other check of `verify:deploy` passed. `/auth/confirm` answered there in Polish with
+  the name and the icon (one request). Password recovery has not been run again (jlogicsoftware/prudent#188).
+- **Verified:** `task test:deploy-origin`, and the new test fails with the flag removed. **Not verified:** a real deploy with the flag.
+
+---
+
 ## ADR-178 — The mail's Continue page is Prudent's: named, with its icon and colour, in `en`, `uk` and `pl`
 
 **Date:** 2026-12-08. **Status:** accepted; **not yet deployed**. **Consumes:** jZenDev/jZen#356 (PR #364, jZen ADR-101). **Refines:** ADR-176, ADR-177.

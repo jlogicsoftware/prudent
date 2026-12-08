@@ -35,7 +35,7 @@ rediscover it:
 | Owners | **One** Owner; no second Owner, no lien required | A lost or locked account is a lost environment |
 | Address | A subdomain of a domain the owner already holds (DNS at Cloudflare) is **tried**; the deterministic `*.run.app` host is the fallback | Section 5 |
 | Project id | The bare name is almost certainly taken; the id carries an owner-specific suffix | The id is permanent and not recorded here |
-| Sign-in mail | Custom SMTP through the mail relay, since 2026-12-07 | Section 3; the relay rewrites the links, and password recovery does not finish (ADR-176) |
+| Sign-in mail | Custom SMTP through the mail relay, since 2026-12-07 | Section 3; the relay rewrites the links (ADR-176); password recovery has not been run since its fix (ADR-177) |
 | Recovery copies | None | Consistent with no backups |
 | Native iPhone build | Built and installed once (ADR-078, `docs/native-iphone-build.md`) | Re-signing and a redeploy that needs a new build, section 10 |
 
@@ -189,6 +189,10 @@ can be read only from a later bill (jZenDev/jZen#320).
 `build:web` (since fixed in the task), and the job's mail login (b2). `verify:deploy` was then green; the scheduler tick answered 200; the
 `SUPABASE_SECRET_KEY` check was made with the in-app "Delete my data" of a throwaway user created in the dashboard, not the operator erasure;
 (d2) said `same` ten times; the nine were deleted and `verify:secrets` passed. No message was sent, so the relay login is unproven.
+
+**What happened on 2026-12-08 (ADR-179).** At `bfdd068`. The deploy succeeded and `verify:deploy` was red on one thing: the service and the
+migration job each held a second, unmounted volume of their own bundle, which gcloud keeps on a redeploy. The next deploy, with
+`--clear-volume-mounts`, should leave one; that has not been run.
 
 Every rotation below is `printf '%s' "$VALUE" | GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh set service|migrate KEY` (jZen's script, on the bundle named; jZen's
 `zen:secrets:set` cannot write the job's, because the `zen:` include fixes `ZEN_SECRETS_NAME` to `PRUDENT_SECRETS`), then a deploy: the file is read when an instance starts, so a new value reaches the running
