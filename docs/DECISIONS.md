@@ -13,17 +13,18 @@ own — ADR-001 is the first instance.
 
 ---
 
-## ADR-177 — `JZEN_REF` moves to `bcabee5`: a recovery link can set a new password again
+## ADR-177 — `JZEN_REF` moves to `7c5895e`: a recovery link can set a new password again
 
-**Date:** 2026-12-08. **Status:** accepted; **not yet deployed**. **Consumes:** jZenDev/jZen#357 (PR #359, jZen ADR-098). **Refines:** ADR-176.
+**Date:** 2026-12-08. **Status:** accepted; **not yet deployed**. **Consumes:** jZenDev/jZen#357 (PR #359, jZen ADR-098), jZenDev/jZen#362 (PR #363, jZen ADR-100). **Refines:** ADR-176.
 
 ### Decision
 
-- **The pin moves from `26522c5` to `bcabee5`** in `ci.yml` and `audit.yml`. The range is three commits: #359 (the fix), #358 (a refused recovery offers
-  Log out instead of a form that cannot succeed) and #360 (jZen's demo and local stack; jZen ADR-099's dev-only origin list, which Prudent does not set).
+- **The pin moves from `26522c5` to `7c5895e`** in `ci.yml` and `audit.yml`. In the range: #359 (the fix), #358 (a refused recovery offers
+  Log out instead of a form that cannot succeed), #360 (jZen's demo and local stack; jZen ADR-099's dev-only origin list, which Prudent does not set),
+  #363 (below) and #361 (jZen's own audit).
 - **The server now records which session a recovery link opened** (`zen_recovery_grants`, 15 minutes, one use), because Supabase does not say. Prudent's
-  next deploy applies the new migration, `V20261207120000`, and its policy. It sorts above Prudent's newest migration, `zen_runtime`'s default privileges
-  cover the table, and the table has no `user_id` (a session id and an expiry), so the privacy export and erasure have nothing to add.
+  next deploy applies two new migrations, `V20261207120000` (the table) and `V20261208091932` (its policy). Both sort above Prudent's newest migration,
+  `zen_runtime`'s default privileges cover the table, and the table has no `user_id` (a session id and an expiry), so the privacy export and erasure have nothing to add.
 - **Polish for the two new strings** of the expired-link screen is Prudent's (`PlIdentityLocalizations`), approved by the owner; `en` and `uk` are jZen's.
 
 ### What this supersedes, and why
@@ -35,9 +36,10 @@ own — ADR-001 is the first instance.
 
 - A person who stays more than 15 minutes on the new-password screen needs a new link.
 - Recovery works only through the repository's `recovery.html` link (`token_hash`), which the persistent environment already sends.
-- **Owed:** a deploy, a new iPhone build, and the recovery run again on the phone (jlogicsoftware/prudent#188).- **One Prudent test changed.** `GoalAllocationOrderMigrationTest` migrates to an older version first, and the new repeatable migration fails there
-  because its table does not exist yet (jZenDev/jZen#362; a deploy migrates with no target and is not affected). That first pass now runs versioned
-  migrations only; the pass to the latest version runs them all, and the test's assertions are unchanged.
+- **Owed:** a deploy, a new iPhone build, and the recovery run again on the phone (jlogicsoftware/prudent#188).
+- **A defect met on the way and fixed upstream.** At `bcabee5` the policy was a repeatable migration, which Flyway runs even when a `target` stops before
+  the table's version, so `GoalAllocationOrderMigrationTest` failed (jZenDev/jZen#362; a deploy has no target). jZen made the policy a versioned migration,
+  and the test is as it was.
 - **Verified:** `task verify:contracts` (no drift), `test:server` (1364 tests), `test:e2e` against the local stack, `zen:test:client`, `verify:analyze`,
   `verify:controls`, `verify:boundaries`. **Not run:** a recovery from a mailed link through Prudent's own server (jZen's end-to-end suite covers it with
   jZen's demo), the native image, a deploy.

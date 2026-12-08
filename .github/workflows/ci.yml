@@ -78,7 +78,9 @@ env:
   # Includes jZen #355 (26522c5, jZenDev/jZen#354): a sheet's content ends above the software keyboard.
   # Includes jZen #359 (0a91337, jZenDev/jZen#357, ADR-177): a recovery link can set a new password (a new zen-identity table,
   # zen_recovery_grants). Also #358 (a refused recovery offers Log out) and #360 (jZen's demo and local stack).
-  JZEN_REF: bcabee548982400cb14e9df9368f7c2a2185643d
+  # Includes jZen #363 (7c5895e, jZenDev/jZen#362): the recovery-grant policy is a versioned migration, so Flyway can stop at a
+  # target again. Also #361 (jZen's own brand/ audit pin).
+  JZEN_REF: 7c5895ed9c2d9915cbe901b5eed582e7cef31039
 
 jobs:
   # Contract drift, the boundary gate, the Dart/Flutter suites, and the admin typecheck. Needs the
