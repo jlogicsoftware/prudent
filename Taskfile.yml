@@ -1366,15 +1366,19 @@ tasks:
         # Registers a user with Accept-Language: pl-PL against the ACTUAL NATIVE BINARY and reads
         # users.language back from Postgres, bypassing the API (no session to authenticate with
         # here — this asserts what registration WROTE, not what a later read renders).
+        #
+        # A new address each run: the database here is thrown away, the local Supabase that holds
+        # the sign-in records is not, and a repeated signup answers 202 with no session.
+        email="native-smoke-$(date +%s)-$$@example.com"
         reg=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:$PORT/api/v1/auth/register \
           -H 'Content-Type: application/json' -H 'X-Zen-Transport: json' -H 'Accept-Language: pl-PL' \
-          -d '{"email":"native-smoke@example.com","password":"secret123"}')
+          -d "{\"email\":\"$email\",\"password\":\"secret123\"}")
         if [ "$reg" != "200" ] && [ "$reg" != "201" ]; then
           echo "Registration against the native image answered $reg, not 200/201."
           docker logs "$SMOKE_APP" 2>&1 | tail -30
           exit 1
         fi
-        lang=$(psql_smoke "select language from users where email = 'native-smoke@example.com'")
+        lang=$(psql_smoke "select language from users where email = '$email'")
         lang=$(echo "$lang" | tr -d '[:space:]')
         if [ "$lang" != "pl" ]; then
           echo "FAIL: users.language = '$lang', want 'pl'. ZEN_I18N_SUPPORTED=en,uk,pl was set on"
@@ -1383,6 +1387,25 @@ tasks:
           exit 1
         fi
         printf '  \033[32mok\033[0m   %-24s %-9s %s\n' native-i18n register "Accept-Language: pl-PL -> users.language = pl"
+
+        # ── The mail's landing page in the native binary (ADR-178). Its Polish is a message bundle
+        # compiled into the image and its logo a file baked in with the web bundle; a JVM test sees
+        # neither. The content type is asked for because a missing file can answer with the web shell.
+        page=$(curl -sf -H 'Accept-Language: pl-PL' "http://localhost:$PORT/auth/confirm?token_hash=probe&type=signup") || {
+          echo "FAIL: GET /auth/confirm did not answer 200 on the native image."
+          docker logs "$SMOKE_APP" 2>&1 | tail -30
+          exit 1
+        }
+        case "$page" in
+          *'<html lang="pl">'*'<p class="app">Prudent</p>'*'>Dalej</a>'*) ;;
+          *) echo "FAIL: /auth/confirm under pl-PL is not Prudent's Polish page:"; echo "$page"; exit 1 ;;
+        esac
+        logo=$(curl -sf -o /dev/null -w '%{content_type}' "http://localhost:$PORT/icons/Icon-192.png")
+        if [ "$logo" != "image/png" ]; then
+          echo "FAIL: the confirm page's logo answered '$logo', not image/png."
+          exit 1
+        fi
+        printf '  \033[32mok\033[0m   %-24s %-9s %s\n' native-i18n confirm "/auth/confirm in Polish, named Prudent, logo served"
 
         echo "test:native: all assertions passed against the linux/amd64 native image."
 
