@@ -35,7 +35,7 @@ rediscover it:
 | Owners | **One** Owner; no second Owner, no lien required | A lost or locked account is a lost environment |
 | Address | A subdomain of a domain the owner already holds (DNS at Cloudflare) is **tried**; the deterministic `*.run.app` host is the fallback | Section 5 |
 | Project id | The bare name is almost certainly taken; the id carries an owner-specific suffix | The id is permanent and not recorded here |
-| Sign-in mail | Supabase's default sender | Section 3; the mail looks like phishing and reaches no one outside the organisation (ADR-079, #186) |
+| Sign-in mail | Custom SMTP through the mail relay, since 2026-12-07 | Section 3; the relay rewrites the links, and password recovery does not finish (ADR-176) |
 | Recovery copies | None | Consistent with no backups |
 | Native iPhone build | Built and installed once (ADR-078, `docs/native-iphone-build.md`) | Re-signing and a redeploy that needs a new build, section 10 |
 
@@ -216,8 +216,8 @@ does, and since 2026-12-07 the deployed service runs without them.)
 
 **Sign-in.** Registering is how a user gets in, and Supabase sends the confirmation mail. Its
 default sender delivers **only to members of the Supabase organisation, 2 messages an hour**, and is
-not meant for production (Supabase's documentation). For one user who is the organisation's member
-that works: register with that address. Before registering, set the **Site URL** and the **Redirect URLs** to
+not meant for production (Supabase's documentation); this project used it until 2026-12-07 and now
+uses custom SMTP (below). Before registering, set the **Site URL** and the **Redirect URLs** to
 `SITE_URL`, `AUTH_REDIRECT_URI` and `AUTH_REDIRECT_URIS`, in the dashboard or with `PATCH` on the
 project's `config/auth` Management API endpoint (`site_url` and a comma-separated `uri_allow_list`):
 a missing entry fails silently (GoTrue falls back to the Site URL and the mail opens the wrong
@@ -227,23 +227,19 @@ mail and confirmed the link from a desktop (ADR-069). The native return address
 build: the link opened in the browser, which offered to open Prudent, and the app signed the new
 user in at once (ADR-078, `docs/native-iphone-build.md`).
 
-**What the person receives, and why it looks like phishing (ADR-079).** On that same sign-in the owner
-found the confirmation mail almost empty and its address suspicious. Two causes, in two repositories.
-*Prudent's:* the mail comes from Supabase's built-in sender, so nothing ties it to a domain the
-recipient knows, and from Supabase's default template, which names no product and gives no reason. An
-authenticated sending domain and a relay are #186; Prudent's own template in `en`, `uk` and `pl` is #187, written
-and gated in the repository (below) but **not yet applied to this environment**.
-*The framework's:* `zen-identity` gives GoTrue only a `redirect_to`, so the link is
-`https://<project-ref>.supabase.co/auth/v1/verify?…`, a host that is neither the sender nor the product.
-A template could not fix that while the framework had no route a one-time token could land on; that was
-jZenDev/jZen#154, which landed in jZen `103f7b9` (inside the current pin) and is consumed in the repository by #188 (ADR-170).
-**The environment still sends the link that names the Supabase project's host, until the service that serves
-`/auth/confirm` is deployed and the templates of the next paragraph are applied to the project, in that order.** Nothing in this section was changed in the environment: the
-default sender and template are what is running. What the mail actually contains was not inspected for
-this record; it rests on the owner's description. A relay that rewrites links (a tracking redirect, an
-open pixel) would reintroduce the same symptom with a good sender, and `bugeater-quarkus` met exactly that
-(its #362, #380); so the relay for #186 must not do it, and the same relay carries the dormancy warning
-below.
+**The sender (ADR-079, ADR-176, #186).** The default sender and template produced a mail that was almost empty and looked like phishing. Since
+2026-12-07 the project sends through a relay, and it has to: a Free project on the default sender can no longer change its templates (since
+3 June 2026, <https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier>). To repeat it:
+
+1. At the relay, authenticate a sending subdomain you control: add the SPF and DKIM records the relay gives and a DMARC record starting at
+   `p=none`. A subdomain keeps the root domain's mail records untouched.
+2. In the Supabase dashboard, under Authentication, enable custom SMTP: the relay's host and submission port (`SMTP_HOST`, `SMTP_PORT`), its SMTP
+   login and key, the sender address (`SMTP_FROM`) and the sender name `Prudent`. Check the e-mail rate limit set there. The login and key are typed
+   into Supabase only; nothing in this repository holds them.
+3. Apply the templates (below).
+
+**The relay in use rewrites every link** to its own tracking redirect (`*.sendibt3.com`) before the person reaches Prudent's page, and adds a
+`List-Unsubscribe` header. The owner accepted that (ADR-176). The same relay is configured for the dormancy warning below.
 
 **Prudent's own sign-up and recovery mail (ADR-084, #187).** `supabase/templates/confirmation.html` and
 `recovery.html` hold English, Ukrainian and Polish in one body each (GoTrue sends one template per type and the
@@ -283,11 +279,10 @@ Only the two types above are templated; e-mail change, magic link and reauthenti
 because nothing in Prudent can send them, and the password-changed and e-mail-changed notifications are not
 enabled until the sender is settled (#186), all in ADR-084. Locally, `task run:supabase` shows the recovery
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
-**What was and was not tried:** the templates were rendered with sample values in Chromium (light and dark, 375
-and 700 px) before #188 changed their link, and **the new link was not re-rendered or opened anywhere**; the gate, the hosted check against a stub of the API and a stub of the landing page, and
-`AuthConfirmRouteTest` against Prudent's own server pass. **No mail client (Gmail, Outlook, Apple Mail) was tried, no
-real message was received, the real Management API was not called, nothing was deployed, the local stack was not restarted with the
-templates, the Continue hand-off into the app was not seen, and this environment still sends Supabase's default template.** (A `task run:supabase` inbox would now show the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.)
+**What was and was not tried:** `task deploy:mail-templates` ran on 2026-12-07 and both templates and subjects were read back as the repository's. A
+registration from a browser, and a registration and a recovery from an iPhone, delivered to the Inbox, opened Prudent's page and signed the person in
+(ADR-176). **Setting the new password after a recovery is refused (jZenDev/jZen#357).** No Outlook or Apple Mail client was tried. Locally,
+a `task run:supabase` inbox shows the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.
 After the three steps above, send a real registration and a real recovery to an address you control, and check that **no address in the mail, the
 browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue opens the app and the person is signed in; record the date, the client
 and the device here.
@@ -302,11 +297,10 @@ relay with a submission port and STARTTLS will do; this repository names none, a
 owner's. Before relying on it: verify the sender domain with the relay (SPF and DKIM), and send one
 real warning to an address you control (a throwaway user whose `last_login_at` you set far enough back
 in the database, then the job's trigger) and read it. **That has not been done**: the code and its
-failure paths are tested against a mock and a relay that always fails, and nothing has authenticated
-against a real relay. `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
-holds none of the nine as a variable (nor the DDL pair in that file); it does not send a message. Supabase Auth's own mail can use the same relay once its SMTP settings point
-at it (#186, ADR-079), so the choice of relay is made once for both and must also pass the criterion above
-(it does not rewrite transactional links).
+failure paths are tested against a mock and a relay that always fails, and the service has never authenticated
+against the relay (Supabase's sign-in mail goes through it with a login entered in Supabase, which says nothing of the service's). `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
+holds none of the nine as a variable (nor the DDL pair in that file); it does not send a message. Supabase Auth's own mail uses the same relay (above); it rewrites links,
+and a warning's link is expected to be rewritten too, which has not been seen.
 
 **Rebinding a service that still holds the five public values as secrets (#166).** It is needed
 once, by an environment made before the change, and never by a new one. Cloud Run will not retype a
@@ -574,7 +568,8 @@ the app through `prudent://auth-callback`, a balance, an account created and an 
 the deploy cleanup's dry run, real run and rerun: three old revisions deleted, five images pinned. **And (ADR-173, 2026-12-07):**
 the move from nine secrets to the two bundles, Cloud Run mounting each file where Quarkus reads it, the job migrating as the DDL role and the
 service serving without it, a forced scheduler tick answered 200, the in-app erasure deleting a sign-in record on the deployed service, and the
-cleanup deleting registry versions.
+cleanup deleting registry versions. **And (ADR-176, 2026-12-07):** sign-in mail through the relay with Prudent's templates, DKIM and DMARC passing at
+Gmail, and a registration finished from a browser and from an iPhone. Password recovery was run and **failed** at saving the new password.
 
 **Documented by the provider, not tried here:** domain mappings and their region list; the
 verification flow; Cloudflare's DNS-only meaning; liens; Supabase's backup policy and default mail
@@ -592,10 +587,9 @@ an undelete; a deployer without Owner.
   the deployed origin, and a build is tied to the origin it was compiled for, so moving the origin
   (section 5) means a new build as well as a new bundle. Its signing lapses on a schedule that was not
   observed.
-- **The sign-up and recovery mail is not fit for anyone but the owner** (ADR-079): the sender and relay
-  (#186), the templates in three languages (#187, and since ADR-170 linking to `/auth/confirm`: written and gated, **not yet applied** to this
-  environment; the deploy of 2026-12-07 serves the route, so the Site URL and the templates are what remains), and #188's acceptance on a real iPhone, which waits for both. The relay must not rewrite links, and it is the
-  same relay the dormancy warning needs.
+- **Password recovery is fixed in the repository, not here** (jZenDev/jZen#357, ADR-177): deploy, build the iPhone app again and run recovery on it (#188).
+- **The sign-up and recovery mail** (ADR-176, #186): no Outlook mailbox tried; its links pass through the relay's tracking redirect,
+  which `docs/privacy-policy.md` says.
 - **Backups (#47)** are not provided by this environment and are not closed by it.
 
 The native JSON serializer requires reflection for generated protobuf messages and enums.

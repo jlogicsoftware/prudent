@@ -18,7 +18,7 @@ On the server, for each person:
 
 | What | Why |
 |---|---|
-| The email address you sign in with, and — if ever set — a display name and a nickname | To identify you, to send the account emails (confirmation and password recovery, sent by the identity provider) and, if your account goes unused, the two warnings described under "How long it is kept" |
+| The email address you sign in with, and — if ever set — a display name and a nickname | To identify you, to send the account emails (confirmation and password recovery, sent by the identity provider through the mail relay) and, if your account goes unused, the two warnings described under "How long it is kept" |
 | Your language | To show the app, and write account emails and those warnings, in it |
 | When you last signed in, and when each warning was sent | To run the schedule under "How long it is kept" |
 | Your accounts and their currencies, categories, records (title, payee, note, amount, date, and, for a record that came from a bank statement import, a fingerprint of the statement row: a code computed from the row's date, amount and text. It is not anonymous, because someone who can read the stored value and guesses a row's content can confirm the guess; it is held only on your own records, is not shown to you and not in "Copy my data", and is deleted with the record and by "Delete my data"), transfers and balance corrections | The application: this is what it is for |
@@ -31,16 +31,21 @@ On the server, for each person:
 On your device: your sign-in session, the reminder notifications the app has scheduled (their text
 carries no amount), and one flag recording that the notification permission was already asked for.
 
-**What Prudent does not do.** It has no analytics, no advertising and no tracking. Your data is not
-sold, shared, or sent to anyone other than the infrastructure that runs it (below). The app talks to
-one server and nothing else.
+**What Prudent does not do.** The app has no analytics, no advertising and no tracking, and talks to
+one server and nothing else. Your data is not sold, shared, or sent to anyone other than the
+infrastructure that runs it (below). **Email is the one exception to "no tracking":** a mail relay may
+replace the links in an email with its own addresses and record that you opened the message or clicked
+a link.
 
 ## Where it is processed
 
-The operator's deployment: a server and a Postgres database, Supabase for sign-in (and so for the
-account emails), and a mail relay that sends the two unused-account warnings. The relay sees your
-sign-in address and the text of those warnings (below) and nothing else; it keeps whatever record of
-sent mail its own terms say. Those are the only processors.
+The operator's deployment: a server and a Postgres database, Supabase for sign-in, and a mail relay
+that sends every account email: sign-up confirmation, password recovery and the two unused-account
+warnings. The relay sees your sign-in address and the text of those emails, including the one-time link
+in a confirmation or recovery email, and keeps whatever record of sent mail its own terms say. On the
+persistent proof of concept the relay is Brevo: each link goes through Brevo's address before you reach
+Prudent, so Brevo learns when you click, and it may record that you opened the message. Those are the
+only processors.
 
 ## How long it is kept
 

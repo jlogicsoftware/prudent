@@ -130,4 +130,10 @@ class PlIdentityLocalizations extends IdentityLocalizationsEn {
 
   @override
   String get passwordChangedSuccess => 'Twoje hasło zostało zmienione.';
+
+  @override
+  String get recoveryExpiredTitle => 'Ten link do odzyskiwania hasła jest już nieważny';
+
+  @override
+  String get recoveryExpiredBody => 'Aby ustawić nowe hasło, wyloguj się i poproś o nowy link.';
 }

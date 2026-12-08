@@ -13,6 +13,92 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-177 — `JZEN_REF` moves to `bcabee5`: a recovery link can set a new password again
+
+**Date:** 2026-12-08. **Status:** accepted; **not yet deployed**. **Consumes:** jZenDev/jZen#357 (PR #359, jZen ADR-098). **Refines:** ADR-176.
+
+### Decision
+
+- **The pin moves from `26522c5` to `bcabee5`** in `ci.yml` and `audit.yml`. The range is three commits: #359 (the fix), #358 (a refused recovery offers
+  Log out instead of a form that cannot succeed) and #360 (jZen's demo and local stack; jZen ADR-099's dev-only origin list, which Prudent does not set).
+- **The server now records which session a recovery link opened** (`zen_recovery_grants`, 15 minutes, one use), because Supabase does not say. Prudent's
+  next deploy applies the new migration, `V20261207120000`, and its policy. It sorts above Prudent's newest migration, `zen_runtime`'s default privileges
+  cover the table, and the table has no `user_id` (a session id and an expiry), so the privacy export and erasure have nothing to add.
+- **Polish for the two new strings** of the expired-link screen is Prudent's (`PlIdentityLocalizations`), approved by the owner; `en` and `uk` are jZen's.
+
+### What this supersedes, and why
+
+- **"Recovery does not finish"** (ADR-176) → **fixed in the repository, still true of the persistent environment** until it is deployed from a commit with
+  this pin. *Why:* the defect and its fix are in the server library.
+
+### Consequence
+
+- A person who stays more than 15 minutes on the new-password screen needs a new link.
+- Recovery works only through the repository's `recovery.html` link (`token_hash`), which the persistent environment already sends.
+- **Owed:** a deploy, a new iPhone build, and the recovery run again on the phone (jlogicsoftware/prudent#188).- **One Prudent test changed.** `GoalAllocationOrderMigrationTest` migrates to an older version first, and the new repeatable migration fails there
+  because its table does not exist yet (jZenDev/jZen#362; a deploy migrates with no target and is not affected). That first pass now runs versioned
+  migrations only; the pass to the latest version runs them all, and the test's assertions are unchanged.
+- **Verified:** `task verify:contracts` (no drift), `test:server` (1364 tests), `test:e2e` against the local stack, `zen:test:client`, `verify:analyze`,
+  `verify:controls`, `verify:boundaries`. **Not run:** a recovery from a mailed link through Prudent's own server (jZen's end-to-end suite covers it with
+  jZen's demo), the native image, a deploy.
+
+---
+
+## ADR-176 — Supabase's sign-up and recovery mail goes through Brevo, which rewrites its links; the templates are applied; password recovery does not finish
+
+**Date:** 2026-12-07. **Status:** accepted. **Refines:** ADR-084, ADR-170. **Supersedes part of:** ADR-079.
+jlogicsoftware/prudent#186, #188; jZenDev/jZen#356, #357.
+
+### Context
+
+The templates of ADR-084 could not be applied on their own: since 3 June 2026 Supabase does not let a new Free project on its default sender change
+the e-mail templates (<https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier>). Custom SMTP lifts that, so the
+sender had to come first.
+
+### Decision
+
+- **The hosted project sends through the relay the service is already configured for** (`SMTP_HOST` in `deploy/persistent.env`: Brevo), with the sender name
+  `Prudent` and the address `SMTP_FROM`. The address is on a subdomain the owner had authenticated for another product, so the two share one sending
+  reputation and one daily quota. DMARC stays at `p=none`. This is the arrangement `bugeater-quarkus` runs, chosen by the owner for that reason.
+- **Brevo's link rewriting is accepted.** Every link in the mail goes through a `*.sendibt3.com` redirect before it reaches Prudent's `/auth/confirm`.
+- **`docs/privacy-policy.md` says so**, in the same change and in wording the owner approved: "no tracking" is no longer true of the mail.
+
+### What this supersedes, and why
+
+- **"The relay is chosen against one criterion before any other: it must not rewrite transactional links or add an open pixel."** (ADR-079) → **reversed.**
+  *Why:* the owner chose the relay, domain and DNS records that already exist and cost nothing. What is given up is the reason #188 existed in part: before
+  the click the recipient sees a host that is neither Prudent nor the sender. Brevo also records the click, and the redirect it stores carries the
+  one-time token; as the relay it already carries the whole mail.
+- **"Not yet in effect on any environment"** (ADR-170) → **in effect on the persistent environment.** *Why:* the service was deployed (ADR-173) and
+  `task deploy:mail-templates` then wrote both templates and subjects and read them back, after its own checks of the Site URL, the Redirect URLs and
+  `GET /auth/confirm`.
+- **jlogicsoftware/prudent#186, "A link in the mail is not rewritten"** → **not met, by this decision.** It is not to be ticked.
+
+### What was seen (2026-12-07)
+
+- **A Gmail message's headers:** `dkim=pass` for the sending subdomain, `dmarc=pass` (`p=NONE`), `spf=pass` for Brevo's bounce domain, which is not the
+  `From` domain, so DMARC rests on DKIM. `From` is `Prudent`. Brevo added `List-Unsubscribe`. The link in the body named `*.sendibt3.com`. An open
+  pixel was not looked for.
+- **Web:** registration; the mail in the Inbox; Prudent's page on the service's origin; Continue; signed in.
+- **iPhone (iOS 27.2.1), a fresh release build** of `19e33d2` with jZen `26522c5`, with one difference from `main`: the owner's uncommitted
+  `client/pubspec.lock` (`app_links` 7.2.2, committed 7.2.1). Registration and recovery mails in the Inbox; Prudent's page; Continue offered to open the app;
+  the app opened signed in.
+- **Recovery does not finish.** The app showed "Choose a new password" and **Save password** was refused with "Please confirm your current password."
+  The server asks for `amr` `recovery`; GoTrue's `/verify` marks the session `otp` (read in `supabase/auth`'s source, the token was not decoded).
+  The defect is jZen's (jZenDev/jZen#357); Prudent does not work around it.
+
+### Consequence
+
+- **A person who forgets their password cannot set a new one.** That was true before this entry and is now known.
+- **#188 stays open** until jZen#357 is consumed, the service redeployed and recovery run again on the phone.
+- **#186 stays open:** no Outlook mailbox was tried, no warning has been sent by the service through the relay (so its `SMTP_*` is still unproven), and
+  the link criterion above is unmet.
+- **Not tried:** whether Gmail's unsubscribe makes Brevo withhold later sign-in mail from that address; whether any address in the mail, the browser or
+  the prompt names `supabase.co` (none was reported, nobody read each one for it); what the app shows when it is closed on the refused screen and reopened.
+- `/auth/confirm` is an unstyled English page that an application cannot change (jZenDev/jZen#356).
+
+---
+
 ## ADR-175 — A deploy ships only the jZen that the commit pins: the sibling checkout must be clean and at `JZEN_REF`, and there is no override
 
 **Date:** 2026-12-07. **Status:** accepted; tested offline, **no real deploy has run with it**. **Refines:** ADR-020, ADR-021.

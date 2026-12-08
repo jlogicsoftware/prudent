@@ -76,7 +76,9 @@ env:
   # keychainUnreadable, and advisory fixes), #346 to #348 (jZen's own tests and gate) and #349 (docs).
   # Includes jZen #353 (dbdd1ad, jZenDev/jZen#352): Cupertino segments are at least 44 pt tall.
   # Includes jZen #355 (26522c5, jZenDev/jZen#354): a sheet's content ends above the software keyboard.
-  JZEN_REF: 26522c5d1b76948c57036b5c526973a414908caa
+  # Includes jZen #359 (0a91337, jZenDev/jZen#357, ADR-177): a recovery link can set a new password (a new zen-identity table,
+  # zen_recovery_grants). Also #358 (a refused recovery offers Log out) and #360 (jZen's demo and local stack).
+  JZEN_REF: bcabee548982400cb14e9df9368f7c2a2185643d
 
 jobs:
   # Contract drift, the boundary gate, the Dart/Flutter suites, and the admin typecheck. Needs the

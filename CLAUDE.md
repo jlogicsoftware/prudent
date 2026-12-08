@@ -359,7 +359,7 @@ rows 6.1–6.28, 6.46–6.50, 6.54 in the server's order; the summary, carry-ove
 write rechecking its rule inside the store's turn through jZen's `expect` (#251), edits against the exact version read;
 `EnvelopeBelowZeroCheck` and `ArchivedGoalMoneyCheck`, whose repair entry's id derives from the entries it compensates, so
 two devices applying one repair write one record, and `RepairsMadeApartCheck` undoes two made from different reads (ADR-120); `GoalArithmetic` held to `golden/goal_progress.json`; ten parity scenarios (`budget_*`, `carry_over*`, `goal*`, `free_money`) agree with the live server.
-`JZEN_REF` is `26522c5` (jZen #355 keeps a sheet's content above the keyboard, ADR-174; before it `dbdd1ad`, jZen #338, #351 and #353: a code on every sync start failure, a confirmation on an issue action and 44 pt Cupertino segments, ADR-174; `audit.yml` has the same pin; before it `738c9ee`, jZen #335, which retries Maven's wrapper download once before every Maven task, ADR-161, jlogicsoftware/prudent#355, and Prudent's own `server/mvnw` is retried the same way through `mvnw:warm:server`, ADR-165, jlogicsoftware/prudent#366; before it `bc6256f`, jZen #322, the iOS tab bar's contrast, ADR-156; the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142, to `d13951e` for admin advisory fixes alone and to `f1ecc9a` in ADR-154 for jZen's `zen:secrets:*` tasks (jZen #318) and on to `bc6256f`: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
+`JZEN_REF` is `bcabee5` (jZen #359 lets a recovery link set a new password, ADR-177; before it `26522c5`, jZen #355 keeps a sheet's content above the keyboard, ADR-174; before it `dbdd1ad`, jZen #338, #351 and #353: a code on every sync start failure, a confirmation on an issue action and 44 pt Cupertino segments, ADR-174; `audit.yml` has the same pin; before it `738c9ee`, jZen #335, which retries Maven's wrapper download once before every Maven task, ADR-161, jlogicsoftware/prudent#355, and Prudent's own `server/mvnw` is retried the same way through `mvnw:warm:server`, ADR-165, jlogicsoftware/prudent#366; before it `bc6256f`, jZen #322, the iOS tab bar's contrast, ADR-156; the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142, to `d13951e` for admin advisory fixes alone and to `f1ecc9a` in ADR-154 for jZen's `zen:secrets:*` tasks (jZen #318) and on to `bc6256f`: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
 Unit 7 (ADR-118) is analytics: `Analytics` in `local/prudent_local_store/lib/src/analytics/` answers spend by category and by period with
 `AnalyticsResource`'s semantics (expenses only; a transfer, a correction, income and a refund are not spend; one currency, never
 inferred; whole-month windows; the UTC anchor), as `Settled`, leaving out of a figure only a record whose dispute changes *that* figure
@@ -447,13 +447,12 @@ proof of concept on `*.run.app`, Supabase Free with **no backups** (ADR-068, ADR
 `docs/persistent-environment.md`), signed in to from a browser and, since 2026-10-27, from a native iPhone
 build (ADR-078, #155, `docs/native-iphone-build.md`): registration, the mail, the return through
 `prudent://auth-callback`, a balance, an account and an expense, once, by hand — no task builds or
-installs it, and no notification or re-signing has been seen. The sign-up mail it sent was almost empty and
-its link named the Supabase project's host, which reads as phishing: the sender and relay (#186) are open, and consuming jZen's
-own-origin link (jZenDev/jZen#154, already in the pin; #188) is built in the repository by ADR-170 and applied nowhere: the templates link to
-`{{ .SiteURL }}/auth/confirm?token_hash=…`, `verify:deploy` checks that route, and `deploy:mail-templates` writes nothing until the project's Site URL serves it (ADR-079). Prudent's own `en`/`uk`/`pl` templates (#187, ADR-084) are written in
-`supabase/templates/`, gated offline by `task verify:mail-templates` and compared with, or written to, the hosted project by
-`task verify:mail-templates:hosted` / `task deploy:mail-templates` — **not yet applied** to the persistent environment, no mail
-client tried, the real Management API not yet called. It holds test data only; real finances
+installs it, and no notification or re-signing has been seen. Since 2026-12-07 (ADR-176) Supabase sends sign-in mail through the same Brevo relay with Prudent's `en`/`uk`/`pl`
+templates (ADR-084, ADR-170; `task verify:mail-templates` offline, `verify:mail-templates:hosted` / `deploy:mail-templates` against the project). DKIM and
+DMARC passed at Gmail; **Brevo rewrites every link** (accepted by the owner; `docs/privacy-policy.md` says so). Registration finishes from a
+browser and an iPhone. **Password recovery was refused at saving the
+new password (jZenDev/jZen#357); the fix is consumed (ADR-177) and not yet deployed or run again**, so #188 stays open, and so does #186
+(no Outlook tried, no warning sent by the service). It holds test data only; real finances
 wait for #47. Its first sign-in found that no Prudent message was registered for the native image
 (#158, fixed; `task verify:reflection` guards the list). Nine genuine secrets are required (the six of ADR-070 that remain, the `APP_DB_*` pair, the relay's `SMTP_USERNAME` and `SMTP_PASSWORD`, ADR-073, and
 `SUPABASE_SECRET_KEY`, ADR-075; `SUPABASE_KEY` is the public `sb_publishable_` key and, since ADR-085, a plain variable,
@@ -469,8 +468,8 @@ and the job gets no `APP_DB_*` at all, so the datasource falls back to the DDL r
 `SMTP_PASSWORD` as the placeholder `secret_bundle.sh placeholder`, because the image fails validation without them (ADR-073). `%prod.quarkus.flyway.username` and `.password` default to `no-ddl-role`, because with a Flyway `jdbc-url` set
 Quarkus refuses an empty or absent pair even in a process that never migrates (found by the native smoke). `verify:deploy` fails when the
 service or the migration job holds any of the nine as a variable (the job's placeholder excepted), when the service does not mount `PRUDENT_SECRETS` and only that, or the job `PRUDENT_SECRETS_MIGRATE` and only that, or when either bundle holds a key of the other. **The persistent environment is on the two secrets since 2026-12-07** (ADR-173: Cloud Run mounted both, `verify:deploy` was green with no DDL
-secret on the service, and the nine per-key secrets are deleted, so a revision from before that deploy can no longer start). No message has been
-sent through the relay, so `SMTP_*` is unproven; #343's invoice criterion is read under jZenDev/jZen#320;
+secret on the service, and the nine per-key secrets are deleted, so a revision from before that deploy can no longer start). The service has sent no
+message through the relay, so its `SMTP_*` is unproven; #343's invoice criterion is read under jZenDev/jZen#320;
 `task verify:secrets` (ADR-171, ADR-172) is the move's last step and the first acceptance criterion as a command — exactly `PRUDENT_SECRETS` and `PRUDENT_SECRETS_MIGRATE`, one active version each, run after the nine are deleted and never before —
 and `test_verify_secrets.py` also fails when any task, script or workflow runs `gcloud secrets create`, `versions access` or `versions add`;
 the six public configuration values (`SUPABASE_URL`, `SUPABASE_KEY`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the

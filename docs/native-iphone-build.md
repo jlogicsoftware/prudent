@@ -1,7 +1,7 @@
 # A native iPhone build against the persistent environment
 
-**Status (2026-10-27): done once, by the owner, on one iPhone, against the persistent proof of concept
-(`docs/persistent-environment.md`, ADR-078, jlogicsoftware/prudent#155).** This is the procedure that
+**Status: done by the owner on one iPhone, on 2026-10-27 and again on 2026-12-07, against the persistent proof of concept
+(`docs/persistent-environment.md`, ADR-078, ADR-176, jlogicsoftware/prudent#155).** This is the procedure that
 worked, what it showed, and — as plainly — what it did not. It holds **no environment fact** (ADR-021):
 `SERVICE_URL`, `GCP_PROJECT`, `GCP_REGION`, `SERVICE_NAME`, `DEVICE_ID` and `TEAM_ID` below are
 placeholders, and the real values live in the cloud, in Xcode and on the phone.
@@ -65,7 +65,7 @@ xcrun devicectl device process launch --device DEVICE_ID com.jlogicsoftware.prud
 
 | What was seen | Cause | Fix |
 |---|---|---|
-| `Error: could not code sign the application` with `Unable to log in with account … The login details … were rejected` and `No profiles for 'com.jlogicsoftware.prudent' were found` | Xcode's Apple ID session had expired; with it gone, automatic signing cannot create the provisioning profile, although the certificate is still in the keychain | Sign in again in Xcode → Settings → Accounts. It is interactive and cannot be scripted or retried |
+| `Error: could not code sign the application` with `Unable to log in with account … The login details … were rejected` (or, on 2026-12-07, `No Accounts: Add a new account in Accounts settings`) and `No profiles for 'com.jlogicsoftware.prudent' were found` | Xcode's Apple ID session had expired; with it gone, automatic signing cannot create the provisioning profile, although the certificate is still in the keychain | Sign in again in Xcode → Settings → Accounts. It is interactive and cannot be scripted or retried |
 | `Flutter` writes `client/ios/Podfile` (or `client/macos/Podfile`) back, or `task verify:swiftpm` fails | A plugin that was added or updated has no Swift package, so Flutter fell back to CocoaPods for it. The runners carry no CocoaPods integration (ADR-083), so that is a second build description arriving unannounced | Find the plugin (`flutter build ios` names it) and use a version or an alternative that ships a Swift package; do not commit the Podfile. `pod install` is never part of building Prudent |
 | `git status` shows `client/ios/Runner.xcodeproj/project.pbxproj` and `Runner.xcscheme` modified after the build | The toolchain (Xcode 27.1) rewrote the project file: `objectVersion` 54 to 60 and a reordered package reference | **Not part of this work, and not committed.** Decide on it separately; `git checkout -- client/ios` discards it |
 
@@ -85,24 +85,13 @@ Observed by the owner on the installed build, against the persistent environment
 
 ## What it did not show
 
-- **The mail was not good, and that is not fixed.** The confirmation mail was almost empty and its
-  address looked like phishing (the owner's description; the message itself was not inspected for this
-  record). It is Supabase's built-in sender and default template, and the link names the Supabase
-  project's host, so the link opens the browser on that host first. Tracked as #186 (sender and
-  relay), #187 (Prudent's own template in `en`, `uk`, `pl`) and jZenDev/jZen#154 with #188 (the link);
-  ADR-079. Do not give this build to anyone but the owner until they land.
-  **Since ADR-170 the repository's templates link to Prudent's own `/auth/confirm` page, and the framework half
-  (jZen `103f7b9`) is in the pin, but none of it has reached the environment: no redeploy, no templates applied, and the
-  record above still stands.** The flow it should give is: the mail's link opens Prudent's own page (a Continue page that spends nothing), Continue opens
-  `prudent://auth-callback?token_hash=…&type=…`, and the app submits the hash once. **That was not tried on a device**, and neither was
-  a registration or a password recovery with the new mail; the acceptance of #188 (no address in the mail, the browser or the prompt names `supabase.co`; Continue
-  opens the app; the person is signed in; the same for recovery) is open, and this section must be rewritten from what is seen then, including the
-  sentence above that the link "first opened in the browser, which offered to open Prudent".
+- **The mail was not good** on that day: almost empty, from Supabase's built-in sender, its link naming the Supabase project's host (ADR-079).
+  What replaced it is below.
 - **No notification has been seen to fire**, and none can be: a plan's reminder cannot be switched on in
   the UI yet (CLAUDE.md, M5).
 - **Both transports, as an automated check, are still unproven** (#159). The above was a person using the
   app; it is not `verify:deploy` reading a Prudent message as a signed-in user.
-- **The deployed service is older than `main`.** It predates the privacy export and erasure, the
+- **The deployed service was older than `main`** on 2026-10-27 (it has been redeployed since, ADR-173). It predates the privacy export and erasure, the
   readiness probe and the dormancy mail. Settings → "Privacy and data" was not tried and is expected to
   fail against it until a redeploy, which needs the mail relay and `SUPABASE_SECRET_KEY`
   (`docs/persistent-environment.md`, section 3).
@@ -114,6 +103,17 @@ Observed by the owner on the installed build, against the persistent environment
   Mac other than the owner's.
 - **No distribution.** This is a development install on a registered device. TestFlight and the App Store
   are not set up, and not part of #155.
+
+## Sign-up and recovery mail on the phone (2026-12-07, iOS 27.2.1)
+
+A fresh release build of `19e33d2` (jZen `26522c5`), with the owner's uncommitted `client/pubspec.lock` (`app_links` 7.2.2, committed 7.2.1).
+Reported by the owner (ADR-176, jlogicsoftware/prudent#188):
+
+- Both mails, registration and recovery, arrived in the Inbox. The link goes through the relay's redirect and opens **Prudent's own page** in the
+  browser; **Continue** offers to open Prudent, and the app opens signed in.
+- **Registration finishes. Recovery does not:** on "Choose a new password", **Save password** answers "Please confirm your current password."
+  (jZenDev/jZen#357).
+- Not checked: that no address along the way names `supabase.co` (none was reported), and what a restart of the app shows after the refusal.
 
 ## After the user is deleted from Supabase
 
