@@ -450,8 +450,8 @@ build (ADR-078, #155, `docs/native-iphone-build.md`): registration, the mail, th
 installs it, and no notification or re-signing has been seen. Since 2026-12-07 (ADR-176) Supabase sends sign-in mail through the same Brevo relay with Prudent's `en`/`uk`/`pl`
 templates (ADR-084, ADR-170; `task verify:mail-templates` offline, `verify:mail-templates:hosted` / `deploy:mail-templates` against the project). DKIM and
 DMARC passed at Gmail; **Brevo rewrites every link** (accepted by the owner; `docs/privacy-policy.md` says so). Registration finishes from a
-browser and an iPhone. **Password recovery was refused at saving the
-new password (jZenDev/jZen#357); the fix is consumed (ADR-177), deployed on 2026-12-08 and not run again**, so #188 stays open, and so does #186
+browser and an iPhone. **Password recovery finishes from the iPhone since 2026-12-08** (it was refused at saving the new password, jZenDev/jZen#357,
+ADR-177; ADR-180), which completes #188; #186 stays open
 (no Outlook tried, no warning sent by the service). It holds test data only; real finances
 wait for #47. Its first sign-in found that no Prudent message was registered for the native image
 (#158, fixed; `task verify:reflection` guards the list). Nine genuine secrets are required (the six of ADR-070 that remain, the `APP_DB_*` pair, the relay's `SMTP_USERNAME` and `SMTP_PASSWORD`, ADR-073, and
