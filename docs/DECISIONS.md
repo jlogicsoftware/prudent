@@ -13,6 +13,55 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-181 — #186 is read criterion by criterion: the hosted check now proves the sender and the one relay, the link criterion is amended, and two live proofs remain
+
+**Date:** 2026-12-09. **Status:** accepted (the check; and, decided by the owner on 2026-12-09, the amended link criterion). **Refines:** ADR-073, ADR-176, ADR-180. jlogicsoftware/prudent#186.
+
+### Context
+
+#186 was left open by ADR-176 and ADR-180 without a list of what was and was not met. Nothing in the issue's list of criteria could be re-run as a
+command except the Site URL and Redirect URLs (`task verify:mail-templates:hosted`, ADR-170); that the project had left Supabase's built-in sender, and that
+it used the relay the service is deployed with, rested on a sentence in ADR-176.
+
+### Decision
+
+- **`scripts/hosted_mail_templates.py` (both `check` and `apply`) now reads the sender too** and fails, naming the field and never a value, when
+  `smtp_host`, `smtp_user` or `smtp_admin_email` is empty (the project is on the built-in sender), when `smtp_sender_name` is not `Prudent`, and, for each of
+  `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` that is exported, when the project's value differs or is empty (two relays to verify instead of one); a run without those variables loaded skips the comparison, so the runbook loads them with `set -a; . deploy/persistent.env; set +a`. It reads the login's
+  name only to see that one is set, and never the password. The field names are those of the Management API's published OpenAPI document
+  (`AuthConfigResponse_Output`, read 2026-12-09). `apply` refuses to write while any of it fails: since 3 June 2026 a Free project on the built-in sender cannot keep a template.
+  `scripts/test_hosted_mail_templates.py` has six new tests; with the sender check removed from the script seven tests fail.
+- **Where #186 stands, criterion by criterion** (evidence in brackets; the live run of the new check is the first thing that can contradict a row marked "recorded"):
+  - *Custom SMTP, one authenticated subdomain, Gmail Inbox, `dkim=pass`, `dmarc=pass`:* **done, recorded** (ADR-176, headers read by the owner on 2026-12-07).
+  - *A fresh Outlook Inbox:* **not done** (ADR-176, ADR-180: never tried).
+  - *The dormancy warning on the same relay:* **configured, not proven.** `SMTP_HOST`/`SMTP_FROM` are plain values on the service (`verify:deploy`), the login is in `PRUDENT_SECRETS`, and the mailer's `%prod` wiring is
+    tested only against a mock and a relay that always throws (ADR-073); the service has never sent a message.
+  - *A link in the mail is not rewritten:* **amended by the owner on 2026-12-09** (see "The link criterion"). As the issue first read it, it was not met: ADR-176 accepts Brevo's rewriting and `docs/privacy-policy.md` says so. As amended it is
+    met on the declaration, and the part that still needs a live look is that the link lands on Prudent's own origin (step A of the owner's live steps).
+  - *The built-in sender is no longer used; Site URL and Redirect URLs checked:* **done, recorded** (ADR-176: `deploy:mail-templates` ran, with its own Site URL and Redirect URL checks); **now re-runnable** by `task verify:mail-templates:hosted`.
+  - *The steps in `docs/persistent-environment.md` section 3 with placeholders, and what was and was not tried:* **done** for the sign-in mail; the Outlook check and the service's own warning are written there as the owner's live steps since this entry.
+  - *The owner's three decisions (domain, relay, DMARC `p=none`):* **taken** (ADR-176).
+
+### The link criterion
+
+**Decided by the owner on 2026-12-09: change the criterion, keep Brevo.** The criterion now reads: *"A link in the mail is not rewritten, or the rewriting is declared (privacy policy) and the link still lands on Prudent's own origin."*
+What is kept: the setup that exists, at no cost, one relay and reputation shared with the owner's other product. What stays true, and is not hidden by the amendment: before the click the recipient sees a host that is neither Prudent
+nor the sender; the relay records the click and holds the one-time token in its redirect; `docs/privacy-policy.md` has to keep saying so.
+
+**Rejected alternative: choose another relay that does not rewrite** (the issue's context names Postmark, Resend and Amazon SES, a claim of the sibling product's that was never checked for Prudent). It would cost a new account and DNS records on a
+sending domain, a new login in Supabase and in `PRUDENT_SECRETS`, a deploy, the policy's wording changed, and both mails (sign-in and warning) re-proven; it would buy the criterion as written and a mail whose visible and real links agree.
+The owner judged that not worth it for a proof of concept that holds test data only.
+
+**#186 now closes after exactly two live proofs**, both written as steps in `docs/persistent-environment.md` section 3: **a fresh Outlook Inbox** (the sign-up mail, with `dkim=pass`, `dmarc=pass` and a link that lands on Prudent's origin), and
+**one dormancy warning sent by the deployed service through the same relay**. Nothing else in the issue is open.
+
+### Consequence
+
+- **Verified:** `scripts/test_hosted_mail_templates.py` (29 tests). **Not run:** the check against the real project (it needs the owner's token), a message from the service, an Outlook mailbox.
+- **Stale statements corrected in the same change:** `docs/persistent-environment.md` (the default sender is not the only address the owner's account receives from; the notifications "waiting for the sender"; "verify the sender domain"), and the row for jZenDev/jZen#154 in `docs/jzen/README.md`.
+
+---
+
 ## ADR-180 — Password recovery finishes on the iPhone, which completes #188
 
 **Date:** 2026-12-08. **Status:** accepted. **Refines:** ADR-170, ADR-176, ADR-177.

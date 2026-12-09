@@ -452,7 +452,8 @@ templates (ADR-084, ADR-170; `task verify:mail-templates` offline, `verify:mail-
 DMARC passed at Gmail; **Brevo rewrites every link** (accepted by the owner; `docs/privacy-policy.md` says so). Registration finishes from a
 browser and an iPhone. **Password recovery finishes from the iPhone since 2026-12-08** (it was refused at saving the new password, jZenDev/jZen#357,
 ADR-177; ADR-180), which completes #188; #186 stays open
-(no Outlook tried, no warning sent by the service). It holds test data only; real finances
+(no Outlook tried, no warning sent by the service: those two live proofs are all that is left, ADR-181; the owner amended the link criterion on 2026-12-09 to accept Brevo's rewriting once the privacy policy declares it;
+`task verify:mail-templates:hosted` now also fails when the project is on Supabase's built-in sender or on a relay other than the service's). It holds test data only; real finances
 wait for #47. Its first sign-in found that no Prudent message was registered for the native image
 (#158, fixed; `task verify:reflection` guards the list). Nine genuine secrets are required (the six of ADR-070 that remain, the `APP_DB_*` pair, the relay's `SMTP_USERNAME` and `SMTP_PASSWORD`, ADR-073, and
 `SUPABASE_SECRET_KEY`, ADR-075; `SUPABASE_KEY` is the public `sb_publishable_` key and, since ADR-085, a plain variable,

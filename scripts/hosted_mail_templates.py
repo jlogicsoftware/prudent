@@ -9,7 +9,8 @@ product `bugeater-quarkus` records exactly that: "nothing checks it"). The Manag
 
   check   GET the project's auth config and fail, naming each field, when a subject or a body is not
           the repository's, when its Site URL is not a bare https origin or its Redirect URLs lack
-          `prudent://auth-callback`, or when the origin does not serve `/auth/confirm`. Changes nothing.
+          `prudent://auth-callback`, when the origin does not serve `/auth/confirm`, or when the project
+          is not sending through the one relay (below). Changes nothing.
   apply   the same three questions FIRST, on what the project holds now, and no PATCH unless all pass;
           then PATCH the repository's subjects and bodies, GET again and run the comparison. A PATCH
           the API accepted but did not keep is a failure, not a success.
@@ -23,6 +24,15 @@ Site URL is the origin you meant: set `WEB_API_URL` to the service origin and a 
 failure too. It proves only what a GET shows at the moment of the write, which is the moment a dead link
 would otherwise be created.
 
+THE SENDER (ADR-181, jlogicsoftware/prudent#186). Supabase's built-in sender delivers only to members of the
+organisation and, since 3 June 2026, does not let a Free project change its templates, so a project with no custom
+SMTP is a project whose mail is not Prudent's. The check fails when `smtp_host`, `smtp_user` or `smtp_admin_email`
+is empty, or the sender name is not `Prudent`, and, for each of `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` that is
+exported (the values the service itself is deployed with, deploy/persistent.env), when the project's differs: the
+dormancy warning and the sign-in mail are then one relay to verify, not two. It reads the login's NAME only to see
+that one is set, never the password, and prints no host or address, so its output can be pasted into an issue. It
+cannot prove the relay accepts the login or delivers: only a message does.
+
 The same files the offline gate checks (`scripts/verify_mail_templates.py`) are the source: the
 subject and `content_path` of every `[auth.email.template.*]` in `supabase/config.toml`. Only
 `confirmation` and `recovery` are sent; adding another type means adding it to `FIELDS` here and
@@ -33,8 +43,9 @@ Needs, from the environment (never written into the repository, ADR-021):
   SUPABASE_PROJECT_REF    the hosted project's reference
 Either missing is exit 2 with the name of the variable, not a skipped check. `SUPABASE_API_URL`
 overrides the public API host (the tests point it at a local stub). Optional: `WEB_API_URL`, the
-service origin the web bundle was compiled for (deploy/persistent.env holds it); `ALLOW_INSECURE_SITE_URL=1`
-lets the tests' stub serve over http and nothing else.
+service origin the web bundle was compiled for, and `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, the relay the service is
+deployed with (deploy/persistent.env holds them); `ALLOW_INSECURE_SITE_URL=1` lets the tests' stub serve over http and
+nothing else.
 
 Usage: hosted_mail_templates.py check|apply [REPO_ROOT]
 Exit: 0 in sync (and, for apply, written); 1 differs or the API refused; 2 not configured.
@@ -124,6 +135,34 @@ def project_problems(have: dict) -> list:
     return out
 
 
+SENDER_NAME = "Prudent"
+
+
+def sender_problems(have: dict) -> list:
+    """What is wrong with the project's mail sender: built-in, unnamed, or not the relay the service uses.
+
+    Messages name fields and environment variables, never a value: the host and the address are
+    environment facts (ADR-021) and the output may be pasted into an issue.
+    """
+    out = []
+    for field in ("smtp_host", "smtp_user", "smtp_admin_email"):
+        if not (have.get(field) or "").strip():
+            out.append(f"{field}: the project has none, so it still sends through Supabase's built-in sender "
+                       "(members of the organisation only, and no template changes on the Free plan)")
+    if (have.get("smtp_sender_name") or "").strip() != SENDER_NAME:
+        out.append(f"smtp_sender_name: the project's sender name is not `{SENDER_NAME}`")
+    for field, variable in (("smtp_host", "SMTP_HOST"), ("smtp_port", "SMTP_PORT"), ("smtp_admin_email", "SMTP_FROM")):
+        wanted_value = os.environ.get(variable, "").strip().lower()
+        have_value = str(have.get(field) or "").strip().lower()
+        # An empty host or address is already named above; an empty port is not, so it counts here.
+        if field != "smtp_port" and not have_value:
+            continue
+        if wanted_value and have_value != wanted_value:
+            out.append(f"{field}: the project's value is not {variable}, the relay the service sends the dormancy "
+                       "warning through; the two mails would need two relays verified")
+    return out
+
+
 def route_problems(have: dict, problems: list) -> list:
     """The route probe, on the origin the links will name. Skipped (and said) when the origin is unusable."""
     site = (have.get("site_url") or "").strip()
@@ -152,12 +191,14 @@ def main() -> int:
     have = call("GET", url, token)
     unsafe = project_problems(have)
     unsafe += route_problems(have, unsafe)
+    unsafe += sender_problems(have)
     if mode == "apply":
         if unsafe:
             for line in unsafe:
                 print(f"FAIL  {line}")
             print("      Nothing was written: a template that links to a route that does not serve is a dead link in "
-                  "every mail.\n      Deploy the service first, see docs/persistent-environment.md section 3.")
+                  "every mail, and a project on Supabase's built-in sender cannot keep one.\n      Deploy the service "
+                  "and set the project's custom SMTP first, see docs/persistent-environment.md section 3.")
             return 1
         call("PATCH", url, token, want)
         have = call("GET", url, token)
@@ -165,8 +206,8 @@ def main() -> int:
     for line in unsafe + drift:
         print(f"FAIL  {line}")
     if drift or unsafe:
-        print("      Apply with `task deploy:mail-templates` once the service serves /auth/confirm; "
-              "see docs/persistent-environment.md section 3.")
+        print("      Apply the templates with `task deploy:mail-templates` once the service serves /auth/confirm; "
+              "the sender is set in the Supabase dashboard; see docs/persistent-environment.md section 3.")
         return 1
     print(f"ok    {len(FIELDS)} templates and subjects on the hosted project match supabase/templates/"
           + (" (written, then read back)" if mode == "apply" else ""))
