@@ -696,6 +696,13 @@ tasks:
       deploy/persistent.env), or does not serve GET /auth/confirm as jZen's landing page; and when the
       Redirect URLs lack prudent://auth-callback.
 
+      Since ADR-181 (jlogicsoftware/prudent#186) it also fails when the project is on Supabase's built-in
+      sender (no custom SMTP host, login name or sender address), when the sender name is not Prudent, and,
+      for each of SMTP_HOST, SMTP_PORT and SMTP_FROM that is in the environment (this task does not read
+      deploy/persistent.env: load it with `set -a; . deploy/persistent.env; set +a`, or the comparison is
+      skipped), when the project's differs or, for the port, is empty: the sign-in mail and the dormancy warning are then one relay, not two. It names the
+      field and never a value, never reads the password, and cannot prove the relay delivers.
+
       scripts/test_hosted_mail_templates.py (run by verify:mail-templates, in CI) is what proves the
       check can fail, against a stub of the endpoint. The real API was not called by it; see
       docs/persistent-environment.md section 3 for what was and was not run against a real project.

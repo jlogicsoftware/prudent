@@ -47,7 +47,7 @@ One person holds everything, which is the POC's choice rather than a recommendat
 |---|---|---|
 | The Google account that owns the GCP project | Everything in GCP; `roles/owner` | The owner |
 | The billing account | The bill; a closed or unpaid account suspends Cloud Run | The owner's organisation's account, chosen at creation |
-| The Supabase organisation | The database, GoTrue (sign-in), the project's keys | The owner; the account that is the organisation's member is also the only address the default mail sender will deliver to |
+| The Supabase organisation | The database, GoTrue (sign-in), the project's keys | The owner; the sign-in mail goes through the mail relay since 2026-12-07 (section 3), not Supabase's default sender |
 | The Supabase personal access token | Management-API calls (pooler `db_host`, project deletion) | Whoever provisions: minted per session, revoked afterwards, never stored in Secret Manager or Git |
 | The domain's DNS (Cloudflare) | The `HOST` record and the ownership-verification record | The owner |
 | The deployer's machine | `gcloud` login, Docker, the working copy | Whoever deploys; nothing is kept only there |
@@ -242,6 +242,20 @@ user in at once (ADR-078, `docs/native-iphone-build.md`).
    into Supabase only; nothing in this repository holds them.
 3. Apply the templates (below).
 
+**Re-running what step 2 set (ADR-181).** With `SUPABASE_ACCESS_TOKEN` and `SUPABASE_PROJECT_REF` in the shell, and `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` in the environment, `task verify:mail-templates:hosted` also fails, naming the field and printing no value, when the project holds no custom SMTP host, login name or
+sender address, when the sender name is not `Prudent`, or when its host, port or address is not the one the service is deployed with (two relays instead of one). It never reads the password,
+and it cannot say whether the relay accepts the login or delivers: only a message can.
+
+`task verify:mail-templates:hosted` does not read `deploy/persistent.env` (it does not go through `scripts/with_env_file.sh`), and the file is `KEY=value` without `export`, so
+naming the variables is not enough. Load them into the shell that runs the task, with no value typed or printed:
+
+```sh
+set -a; . deploy/persistent.env; set +a
+```
+
+**Without those three variables the comparison with the service's relay is skipped, silently**; the checks for a built-in sender, a missing login and the sender name still run. A run that
+did not load them has not shown that the project and the service use one relay.
+
 **The relay in use rewrites every link** to its own tracking redirect (`*.sendibt3.com`) before the person reaches Prudent's page, and adds a
 `List-Unsubscribe` header. The owner accepted that (ADR-176). The same relay is configured for the dormancy warning below.
 
@@ -281,7 +295,7 @@ template changes in the repository this is not finished until `deploy:mail-templ
 green.** The Site URL and Redirect URLs of this section are set by the same endpoint and are not touched by it.
 Only the two types above are templated; e-mail change, magic link and reauthentication keep Supabase's default
 because nothing in Prudent can send them, and the password-changed and e-mail-changed notifications are not
-enabled until the sender is settled (#186), all in ADR-084. Locally, `task run:supabase` shows the recovery
+enabled (ADR-084 held them back until the sender was settled; it has been since 2026-12-07, and nobody has decided to enable them), all in ADR-084. Locally, `task run:supabase` shows the recovery
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
 **What was and was not tried:** `task deploy:mail-templates` ran on 2026-12-07 and both templates and subjects were read back as the repository's. A
 registration from a browser, and a registration and a recovery from an iPhone, delivered to the Inbox, opened Prudent's page and signed the person in
@@ -298,13 +312,66 @@ and the secrets `SMTP_USERNAME` and `SMTP_PASSWORD` created (runbook step 2). It
 message, the warning a dormant account must be sent before it can be erased (`docs/privacy-policy.md`,
 "How long it is kept"), so until it is in place nothing in this environment ever expires. Any SMTP
 relay with a submission port and STARTTLS will do; this repository names none, and the choice is the
-owner's. Before relying on it: verify the sender domain with the relay (SPF and DKIM), and send one
-real warning to an address you control (a throwaway user whose `last_login_at` you set far enough back
-in the database, then the job's trigger) and read it. **That has not been done**: the code and its
+owner's. Since 2026-12-07 the sending subdomain is authenticated (SPF and DKIM at the relay; `dkim=pass` and `dmarc=pass` at Gmail, ADR-176), and the service's `SMTP_HOST` and `SMTP_FROM`
+are the relay and sender Supabase uses (`task verify:mail-templates:hosted` with those variables exported compares them). What is left is to send one
+real warning from the service and read it (**the owner's live steps**, below). **That has not been done**: the code and its
 failure paths are tested against a mock and a relay that always fails, and the service has never authenticated
 against the relay (Supabase's sign-in mail goes through it with a login entered in Supabase, which says nothing of the service's). `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
 holds none of the nine as a variable (nor the DDL pair in that file); it does not send a message. Supabase Auth's own mail uses the same relay (above); it rewrites links,
 and a warning's link is expected to be rewritten too, which has not been seen.
+
+**The owner's live steps for #186 (ADR-181).** Nothing here was run by the session that wrote it. Placeholders are in `<angle brackets>` or are the shell variables of
+`deploy/persistent.env`; no value is written here (ADR-021). Use one **fresh Outlook.com mailbox** for both parts: it is the Outlook check, and it is the throwaway
+account the warning goes to.
+
+*A. Outlook, sign-up mail.*
+1. In the web app at the service origin, register `<THROWAWAY ADDRESS>` (the new Outlook mailbox) with a throwaway password. Open Outlook on the web.
+2. Look at: is the message in the **Inbox** and not Junk; is there any warning banner; the sender name (`Prudent`); the subject (three languages).
+3. Open the message source (the message's `…` menu → View → View message source) and read `Authentication-Results`: `dkim=pass` and `dmarc=pass` for the sending subdomain. Hover the button
+   and read the host: it is expected to be the relay's tracking redirect (ADR-176).
+4. Confirm the address through the link and sign in once. The amended criterion (ADR-181) needs the link to land on Prudent's own origin: record the origin the browser shows after the redirect, and that it is the service's.
+   Also record the date, the client (Outlook on the web), the folder, any banner, and the two results.
+
+*B. One dormancy warning, sent by the deployed service through the relay.* The retention cycle warns **every** account that is due (`zen.identity.retention.batch-size`, 500), not one,
+so the first query is the safety check. Run the SQL as the database's DDL login (Supabase's SQL editor, or `psql` with a connection you hold; do not paste the password anywhere).
+1. Load the three `SMTP_*` values and run the check, in one shell: `set -a; . deploy/persistent.env; set +a`, then `task verify:mail-templates:hosted` (with `SUPABASE_ACCESS_TOKEN` and
+   `SUPABASE_PROJECT_REF` already set). Expect `ok`. If the `SMTP_*` variables are not in the environment the comparison with the service's relay is skipped without a word, so check
+   `echo "${SMTP_HOST:+set}"` prints `set` first. If it fails, stop and read what it names.
+2. Nobody else is due. Expect `0`:
+   ```sql
+   select count(*) from users
+   where is_premium = false and deletion_warning_sent_at is null
+     and email not like 'anon!_%' escape '!' and last_login_at < now() - interval '330 days';
+   ```
+3. Age the throwaway only (expect `UPDATE 1`), then repeat the query above (expect exactly `1`):
+   ```sql
+   update users set last_login_at = now() - interval '331 days' where email = '<THROWAWAY ADDRESS>';
+   ```
+4. The job runs daily and the tick runs it only when a day has passed since its last run. Read it, and if it ran within a day make it due:
+   ```sql
+   select last_run_at, last_status from zen_jobs where id = 'user-retention';
+   update zen_jobs set last_run_at = null where id = 'user-retention';
+   ```
+   The same run also sends the final warning to anyone whose first warning is old enough and anonymises anyone past the final one, so it must find nobody but the throwaway. On this
+   environment no earlier warning mark should exist; confirm it before the tick (expect `0`, and if it is not, stop and read who they are before firing anything):
+   ```sql
+   select count(*) from users where deletion_warning_sent_at is not null;
+   ```
+5. Fire the tick (the same command as runbook step (d) above), then wait a minute:
+   ```sh
+   gcloud scheduler jobs run prudent-jobs-tick --location="$GCP_REGION" --project="$GCP_PROJECT"
+   ```
+6. Read three things, and only the three together say it worked:
+   - The service log: `gcloud logging read 'resource.type="cloud_run_revision" AND (textPayload:"Dormancy FIRST warning" OR jsonPayload.message:"Dormancy FIRST warning")' --project="$GCP_PROJECT" --limit=5 --freshness=1h`
+     (the query is unverified: Cloud Run may carry the line as text or inside `jsonPayload.message`, so both are searched). It expects `Dormancy FIRST warning delivered to account <id>`. `... was not delivered; it stays where it is` is the failure (the framework's own line beside it names the relay's refusal,
+     and an SMTP refusal can quote the address, ADR-073). If the query returns nothing, open Logs Explorer for the service over the last hour and search `Dormancy`; the database mark and the
+     mailbox below do not depend on the log and are the other two checks.
+   - The database: `select deletion_warning_sent_at from users where email = '<THROWAWAY ADDRESS>';` is set. That stamp exists only when the relay accepted the message (ADR-073).
+   - The mailbox: the warning is in the Outlook Inbox, in the account's language, with the days left and a link. Record the sender, `dkim`/`dmarc`, and the host the link names.
+7. **Clean up completely.** Sign in once as the throwaway (that clears the countdown), then Settings → Privacy and data → Delete my data; it deletes the Supabase sign-in record too.
+   Check the address is gone from Authentication → Users in the dashboard and from `users`. If a step fails twice, stop and ask; do not retry blindly.
+8. Record the date, the result of each of the six reads and the cleanup, here and in an ADR, and say what was not seen. If the warning was not delivered, that is a finding for the relay's credentials in
+   `PRUDENT_SECRETS` (`secret_bundle.sh set service SMTP_PASSWORD`, section 3), not a reason to loosen any check.
 
 **Rebinding a service that still holds the five public values as secrets (#166).** It is needed
 once, by an environment made before the change, and never by a new one. Cloud Run will not retype a
@@ -592,8 +659,8 @@ an undelete; a deployer without Owner.
   the deployed origin, and a build is tied to the origin it was compiled for, so moving the origin
   (section 5) means a new build as well as a new bundle. Its signing lapses on a schedule that was not
   observed.
-- **The sign-up and recovery mail** (ADR-176, #186): no Outlook mailbox tried; its links pass through the relay's tracking redirect,
-  which `docs/privacy-policy.md` says.
+- **The sign-up and recovery mail** (ADR-176, ADR-181, #186): no Outlook mailbox tried, and no message ever sent by the service through the relay (the owner's live steps are in section 3);
+  its links pass through the relay's tracking redirect, which `docs/privacy-policy.md` says, and the owner amended the issue's criterion accordingly on 2026-12-09: the rewriting is declared and the link still lands on Prudent's origin (ADR-181). #186 closes after the two live proofs of section 3.
 - **Backups (#47)** are not provided by this environment and are not closed by it.
 
 The native JSON serializer requires reflection for generated protobuf messages and enums.

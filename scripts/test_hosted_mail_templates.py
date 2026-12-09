@@ -79,9 +79,15 @@ def run(mode, project=None, env=None, **extra):
     return subprocess.run([sys.executable, "-I", str(SCRIPT), mode], capture_output=True, text=True, env=environment)
 
 
+# A project on a custom relay, as the dashboard's SMTP settings leave it. `.invalid` and `.test` are the
+# reserved names of ADR-021; nothing here is an environment fact. No smtp_pass: the check never reads it.
+RELAY = {"smtp_host": "smtp.relay.invalid", "smtp_port": "587", "smtp_user": "relay-login",
+         "smtp_admin_email": "noreply@mail.prudent.test", "smtp_sender_name": "Prudent"}
+
+
 def hosted_project(want, origin, **overrides):
-    """The state of a project whose Site URL is `origin` and whose Redirect URLs hold the native return."""
-    state = dict(want, site_url=origin, uri_allow_list=f"{origin}/auth/callback,prudent://auth-callback")
+    """The state of a project whose Site URL is `origin`, whose Redirect URLs hold the native return and which sends through a relay."""
+    state = dict(want, site_url=origin, uri_allow_list=f"{origin}/auth/callback,prudent://auth-callback", **RELAY)
     state.update(overrides)
     return state
 
@@ -223,6 +229,60 @@ class Hosted(unittest.TestCase):
     def test_a_project_without_the_native_return_address_is_refused(self):
         out = self.refused(self.state(uri_allow_list=f"{self.site.origin}/auth/callback"))
         self.assertIn("prudent://auth-callback", out)
+
+    # --- ADR-181 (#186): the project sends through the relay the service is deployed with --------------------
+
+    def test_a_project_on_the_built_in_sender_is_refused_by_both_modes(self):
+        built_in = {k: None for k in RELAY}
+        with Project(self.state(**built_in)) as p:
+            r = run("check", p)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            for field in ("smtp_host", "smtp_user", "smtp_admin_email", "smtp_sender_name"):
+                self.assertIn(field, r.stdout)
+            self.assertIn("built-in sender", r.stdout)
+            self.assertEqual([m for m, *_ in p.requests], ["GET"])
+        out = self.refused(self.state(**built_in))
+        self.assertIn("custom SMTP", out)
+
+    def test_a_missing_login_name_is_refused(self):
+        out = self.refused(self.state(smtp_user=""))
+        self.assertIn("smtp_user: the project has none", out)
+
+    def test_another_sender_name_is_refused(self):
+        out = self.refused(self.state(smtp_sender_name="Supabase Auth"))
+        self.assertIn("smtp_sender_name", out)
+
+    def test_the_relay_the_service_uses_passes_and_another_one_fails(self):
+        same = {"SMTP_HOST": "SMTP.relay.invalid", "SMTP_PORT": "587", "SMTP_FROM": "NoReply@mail.prudent.test"}
+        with Project(self.state()) as p:
+            r = run("check", p, **same)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for variable, other in (("SMTP_HOST", "smtp.other.invalid"), ("SMTP_PORT", "465"),
+                                ("SMTP_FROM", "noreply@other.test")):
+            with self.subTest(variable=variable), Project(self.state()) as p:
+                r = run("check", p, **dict(same, **{variable: other}))
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertIn(variable, r.stdout)
+                self.assertIn("two relays", r.stdout)
+
+    def test_an_empty_port_is_a_mismatch_when_the_service_has_one(self):
+        # The project's port was skipped silently when empty, so a project with no port passed beside a service that has one.
+        with Project(self.state(smtp_port="")) as p:
+            r = run("check", p, SMTP_PORT="587")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("smtp_port", r.stdout)
+        self.assertIn("SMTP_PORT", r.stdout)
+        self.assertNotIn("587", r.stdout)
+        with Project(self.state(smtp_port="")) as p:
+            r = run("check", p)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_the_output_names_no_host_address_or_login(self):
+        with Project(self.state(smtp_host="smtp.relay.invalid", smtp_user="relay-login")) as p:
+            r = run("check", p, SMTP_HOST="smtp.other.invalid", SMTP_FROM="noreply@other.test")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        for value in ("smtp.relay.invalid", "smtp.other.invalid", "relay-login", "mail.prudent.test", "other.test"):
+            self.assertNotIn(value, r.stdout + r.stderr)
 
     def test_check_fails_on_the_same_problems_and_still_writes_nothing(self):
         with Server(NoRoute) as dead, Project(hosted_project(self.want, dead.origin)) as p:
