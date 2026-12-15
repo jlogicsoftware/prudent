@@ -51,9 +51,9 @@ abstract final class DerivedIds {
   }
 
   /// The one entry an envelope repair writes (ADR-120): [action] (`allocate_deficit`,
-  /// `withdraw_all`) for goal [goalId], computed from exactly the entries [entryIds] (in any order).
-  /// Two devices that read the same entries and choose the same repair derive the same id and write
-  /// one record, so a deficit is made good once, not once per device.
+  /// `withdraw_all`, `undo_overshoot`) for goal [goalId], computed from exactly the entries
+  /// [entryIds] (in any order). Two devices that read the same entries and choose the same repair
+  /// derive the same id and write one record, so a deficit is made good once, not once per device.
   static String goalRepair(String goalId, String action, Iterable<String> entryIds) {
     if (action.isEmpty) throw ArgumentError.value(action, 'action', 'is empty');
     final ids = [for (final id in entryIds) _id(id)]..sort();

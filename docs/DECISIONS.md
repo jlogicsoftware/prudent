@@ -13,6 +13,85 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-185 — An undo of repairs made apart is computed from the repairs and what they read, not from a person's own entries
+
+**Date:** 2026-12-15. **Status:** accepted (the fix decided by the owner on 2026-12-15). **Corrects:** ADR-120, for Prudent Local only. Found by the `local-merge-reviewer` pass on ADR-184.
+
+### Context
+
+When two repairs made apart overshoot, `RepairsMadeApartCheck` offers one `undo_overshoot`. Its amount came from the repairs and the entries they read, but its id and its list came from **all** the goal's entries. Two faults followed:
+
+- **An ordinary entry that only one device held gave two undos.** With an overshoot of 500 on both devices and 500 that one person then added by hand, both people applying the undo left the goal at 0 instead of 500 with nothing
+  listed. With 2000 added it left 1500, and the check offered to take that out too.
+- **An undo already made was ignored when a further repair arrived.** With three repairs, 1100 of overshoot left and 1500 added by a person, the check listed 2200, so its undo took 1100 of that person's money.
+
+### Decision
+
+- **The undo lists the repairs of the group, every repair that saw part of it, and the entries these list; nothing else.** Its id, amount, time and place in the history derive from those, so two devices that hold the same repairs and every entry these
+  list write one undo, whatever other ordinary entries only one of them holds.
+- **The overshoot is the sum of exactly those entries.** Every repair brings what it lists to zero, the undo included, when its device held all of it; so an earlier undo is counted and the rest is what is still too much.
+- **The undo's precondition is that the goal's repairs and the entries they list are those shown.** Another repair arriving refuses it; a person's own entry does not, a withdrawal of the overshoot by hand included: the undo then takes the goal below zero, which is listed. `allocate_deficit` and `withdraw_all` repair the whole envelope and
+  keep reading, listing and checking every entry.
+- **Two groups over the same entries are listed once**, since one undo settles both.
+
+### What this supersedes, and why
+
+- **"computed from all the goal's entries, so two devices that apply it write it once"** (ADR-120, Decision) → **changed** to the repairs and what they list. *Why:* two devices that show the same overshoot need not hold the same ordinary
+  entries, and then they wrote it twice.
+- **The undo "computed from all the goal's entries"** (ADR-126, Decision) and **"no test pins what the undo does beside"** an entry no repair read (ADR-126, "Still not covered") → **changed**, for the same reason; tests pin it now.
+
+### Consequence
+
+- **Two older faults of ADR-120 remain, and can still take a person's own money out of a goal with nothing listed:**
+  - **An undo acted on between two parts of a sync** (jlogicsoftware/prudent#394). A repair can arrive before an entry it lists. The check leaves the missing entry out of the sum, so the undo can be too large, and once written it counts as settling the group.
+  - **An undo on one device and an `allocate_deficit` on another** (jlogicsoftware/prudent#395). The check compares repairs of one kind only, and an undo of an overshoot is a withdrawal, so when both take out the same overshoot nothing is listed.
+- An undo is numbered above the entries it lists only, so it can stand below a person's entry recorded before it on the same device (ADR-141's order, which already allows this between devices).
+- The entries stay append-only and no wording, stored field or derived-id encoding changes; only the entries an undo lists do. An undo written by a build before this one and an undo of the same group by this one have different ids;
+  Prudent Local is not released.
+- **Verified:** eight two-device and three-device tests in `budgets_goals_two_devices_test.dart`. Six fail on the old code: an own entry of 200, 500 and 2000, a third repair after an undo, the precondition, and two groups listed once. Two pass on it
+  and guard the new code: two undos of different groups, and an undo refused once an entry its repairs list arrives. Also the whole `prudent_local_store` suite. Nothing was seen on a device.
+
+---
+
+## ADR-184 — A deficit filled both by a person's own entry and by the repair on another device is not listed: both entries count
+
+**Date:** 2026-12-15. **Status:** accepted (decided by the owner on 2026-12-15). **Refines:** ADR-120, for Prudent Local only. Found by a review of the free-money fix for envelopes below zero (ADR-183), which neither causes nor closes it.
+
+### Context
+
+`RepairsMadeApartCheck` compares a repair only with other repairs. With 10000 eligible, goal A at -500 after two offline withdrawals and goal B at 3000, one device fills the deficit offline with an ordinary `MOVE` of 500 from B
+while the other applies `allocate_deficit`. After the sync A holds 500, B 2500 and free money is 7000. With an ordinary `ALLOCATE` of 500 instead of the `MOVE`, A holds 500, B 3000 and 6500 is free. If the first device also
+set aside all its free money before the sync, free money ends at -500. In every case no integrity issue is listed.
+
+### Decision
+
+- **This is not listed.** The person's entry and the repair both stay in the history and both count.
+- **No money is lost or invented by it.** An envelope is virtual: the extra 500 is set aside in the goal, free money is 500 lower, and an ordinary `WITHDRAW` takes it back, also when free money is negative. An archived goal refuses
+  a withdrawal, but there `ArchivedGoalMoneyCheck` lists the money and offers to take it out.
+- **It is the state two ordinary entries already reach.** Two people who each top up one goal offline are not listed either, and free money may be negative after a merge (ADR-051, phase-0 row 6.26).
+- **Two repairs made apart are still listed** (ADR-120): there the app computed every amount, and no person chose one.
+
+**Rejected alternative: flag the goal's entries the repair did not read.** A legitimate allocation made after the repair is not among them either, and the stored order does not tell the two apart: a repair is numbered just above
+the entries it compensates (ADR-141), so an entry made apart and a later one normally both stand above it. The check would flag ordinary use.
+
+**Rejected alternative: record on every ordinary entry the repairs its device had seen.** That does tell them apart, but it costs a stored field on every entry, a rule for withdrawals made since, and wording in three languages. It
+could still flag a person who meant to add 500 to a goal and had never seen a deficit.
+
+### What this supersedes, and why
+
+- **"Devices that read different entries still write two repairs, and that is named, not prevented."** (ADR-120, Decision) → **refined.** *Why:* it stays true of two repairs; this entry states that a repair beside a person's own
+  entry is deliberately outside it, where before it was unmentioned.
+
+### Consequence
+
+- No behaviour changes. `RepairsMadeApartCheck`'s documentation names the limit, and a two-device test in `budgets_goals_two_devices_test.dart` pins the `MOVE` case with free money at -500, the empty issue list, and the withdrawal
+  that brings the goal and free money back to zero.
+- **`undo_overshoot` could take a person's own entry out of the goal**, which would make "both count" untrue. ADR-185 corrects that where both devices hold the same repairs, and names two older faults that remain.
+- The person is not told why the goal holds more than expected; the goal's history shows both entries.
+- **Verified:** the whole `prudent_local_store` suite. The `ALLOCATE` case was run once and is not pinned by a test. Nothing was seen on a device.
+
+---
+
 ## ADR-183 — Prudent Local counts an envelope below zero as zero in free money, so its deficit is not money to set aside
 
 **Date:** 2026-12-15. **Status:** accepted (the design chosen by the owner on 2026-12-15). **Refines:** ADR-051 and ADR-116, for Prudent Local only. Found by tracing the code
