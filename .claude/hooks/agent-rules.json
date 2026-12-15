@@ -1,0 +1,138 @@
+{
+  "//": "Which subagent a PR needs, by the files it changes, in the order they run. Read by .claude/hooks/agent_guard.py. mode `run`: started without asking. mode `offer`: the user is asked first, in plain words. `after`: wait for the others, then run. `label` is what the user is told instead of the agent's name.",
+  "rules": [
+    {
+      "agent": "pr-reviewer",
+      "mode": "run",
+      "label": "independent code review",
+      "paths": [
+        "*.java",
+        "*.dart",
+        "*.ts",
+        "*.tsx",
+        "*.sql",
+        "*.proto",
+        "*.py",
+        "*.sh",
+        "*.yml",
+        "*.yaml",
+        "*.gradle.kts",
+        "*.properties",
+        "*.html",
+        "*.swift",
+        "*.kt",
+        ".claude/settings.json",
+        ".claude/hooks/*"
+      ],
+      "exclude": [
+        "*/generated/*",
+        "*.generated.ts",
+        "*.pb.dart",
+        "*.pbenum.dart",
+        "*.pbjson.dart"
+      ]
+    },
+    {
+      "agent": "local-merge-reviewer",
+      "mode": "run",
+      "label": "check of what offline devices do to the data after a sync",
+      "paths": [
+        "local/prudent_local_store/lib/*",
+        "proto/prudent_local/*"
+      ],
+      "exclude": [
+        "*/generated/*"
+      ]
+    },
+    {
+      "agent": "l10n-reviewer",
+      "mode": "run",
+      "label": "check of the en/uk/pl wording",
+      "paths": [
+        "*.arb",
+        "supabase/templates/*",
+        "*/RetentionMessages*.java"
+      ]
+    },
+    {
+      "agent": "regression-guard",
+      "mode": "run",
+      "label": "check that nothing that worked was broken",
+      "min_deleted": 40,
+      "paths": [
+        "*/src/main/*.java",
+        "*/lib/*.dart",
+        "admin/src/*",
+        "Taskfile.yml",
+        "scripts/*"
+      ],
+      "exclude": [
+        "*/generated/*",
+        "*.generated.ts",
+        "*.pb.dart",
+        "*.pbenum.dart",
+        "*.pbjson.dart",
+        "scripts/test_*"
+      ]
+    },
+    {
+      "agent": "device-verify",
+      "mode": "offer",
+      "label": "look at the changed screen on a simulator, macOS or Android",
+      "paths": [
+        "packages/prudent_ui/lib/*.dart",
+        "client/lib/*.dart",
+        "local/prudent_local_client/lib/*.dart",
+        "client/ios/*",
+        "client/macos/*",
+        "client/android/*",
+        "local/prudent_local_client/ios/*",
+        "local/prudent_local_client/macos/*",
+        "local/prudent_local_client/android/*"
+      ],
+      "exclude": [
+        "*/generated/*"
+      ]
+    },
+    {
+      "agent": "visual-verify",
+      "mode": "offer",
+      "label": "look at the changed screen in a browser",
+      "paths": [
+        "packages/prudent_ui/lib/*.dart",
+        "client/lib/*.dart",
+        "client/web/*",
+        "admin/src/*"
+      ],
+      "exclude": [
+        "*/generated/*",
+        "*.generated.ts"
+      ]
+    },
+    {
+      "agent": "docs-and-tickets",
+      "mode": "run",
+      "label": "documents brought in line with the change",
+      "paths": [
+        "*.java",
+        "*.dart",
+        "*.ts",
+        "*.tsx",
+        "*.sql",
+        "*.proto",
+        "*.py",
+        "*.sh",
+        "Taskfile.yml",
+        ".github/*"
+      ],
+      "exclude": [
+        "*/generated/*",
+        "*.generated.ts",
+        "*.pb.dart",
+        "*.pbenum.dart",
+        "*.pbjson.dart"
+      ],
+      "after": true
+    }
+  ]
+}
