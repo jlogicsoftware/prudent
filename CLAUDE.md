@@ -708,7 +708,8 @@ Two more guards close the gap between "a rule exists" and "a rule fires":
 without running a suite (config: `verify-rules.json`; docs, `.claude/` and generated output are
 exempt, and it never fires twice in a row). `skill_guard.py` also matches **commands**, not just
 paths — so `long-job` arrives on the first slow build and `deploy` on the first `gcloud`, which
-are skills no file edit could ever have summoned.
+are skills no file edit could ever have summoned. `agent_guard.py` does the same for the subagents:
+see "The agents run themselves" below.
 
 **Everything this repository publishes is written in English** — documentation, ADRs, code
 comments, issues, pull requests (title, body, comments, reviews) and commit messages — whatever
@@ -767,8 +768,37 @@ run the runbook's teardown (step 4) against the persistent environment; do use t
 | `agents/l10n-reviewer` | check new en/uk/pl strings and table them for the user to approve; read-only |
 | `hooks/` | the guards above, their config, and their tests |
 
-Run the hook tests with `python3 .claude/hooks/test_git_guard.py` and
-`python3 .claude/hooks/test_skill_guard.py`.
+**The agents run themselves; nobody has to know their names.** When a moment below comes, start the
+agent without asking the user to name it, and say in one plain sentence what is being checked. Where
+the table says *offer*, ask one question in the user's language that says what will be looked at and
+where, with a yes/no answer, and leave the agent's name out of it.
+
+| Moment | What happens |
+|---|---|
+| The work is finished and its suites are green | tell the user that the checks start with the PR, and offer to open it |
+| The user asks for a PR and the branch changes code | `pr-reviewer`, in parallel with `local-merge-reviewer`, `l10n-reviewer` and `regression-guard` when the files call for them; fix the MUST FIX findings; then `docs-and-tickets` with the reviewers' "Documents" notes; then the PR |
+| That branch changes a screen | *offer* `device-verify` or `visual-verify` before the PR opens |
+| The user asks, in any words, to review a change, a branch or a PR | the same reviewers, chosen by the changed files |
+| New user-facing wording is ready to show the user | `l10n-reviewer` first, then its table |
+| The user asks whether something works or looks right on a phone, a Mac or the web | `device-verify` or `visual-verify` |
+| A PR was merged, or the user asks to update documents or tick an issue's boxes | `docs-and-tickets`; *offer* it after a merge when an issue still has open boxes |
+
+`.claude/hooks/agent_guard.py` enforces the PR rows: it refuses `gh pr create` until every agent that
+the changed files call for has a finished run whose brief names that branch, and it raises the offers
+once. It does not read the verdicts, notice commits made after a review, or check that the documents
+pass came last: after a fix that changes behaviour, have the reviewer look at the fix again.
+`.claude/hooks/agent-rules.json` says which files call for which agent; a new agent gets a rule there,
+or the hook's test fails. A documents-only branch passes. For a change already reviewed in another
+session, or a user who said no, put `SKIP_AGENTS="<reason>"` directly in front of `gh` and tell the
+user. Put the branch name, the worktree path, the range and the issue number in every brief. No hook
+sees a PR opened on the GitHub site.
+
+None of this loosens the approvals. The fixes and the document edits these agents lead to are
+committed only after the user agreed: ask once for all of them, when the checks are done. Merging,
+closing an issue and new user-facing wording are asked for too.
+
+Run the hook tests with `python3 .claude/hooks/test_<name>_guard.py`, for `git`, `skill`, `agent`,
+`verify`, `worktree` and `english`.
 
 Permissions are prefix rules in the tracked `.claude/settings.json` (read-only git, inspection
 tools, this repo's own build and test entry points). `settings.local.json` is for genuine
