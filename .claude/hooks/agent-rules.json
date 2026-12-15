@@ -1,5 +1,5 @@
 {
-  "//": "Which subagent a PR needs, by the files it changes, in the order they run. Read by .claude/hooks/agent_guard.py. mode `run`: started without asking. mode `offer`: the user is asked first, in plain words. `after`: wait for the others, then run. `label` is what the user is told instead of the agent's name.",
+  "//": "Which subagent a PR needs, by the files it changes, in the order they run. Read by .claude/hooks/agent_guard.py. mode `run`: started without asking. mode `offer`: the user is asked first, in plain words. `after`: wait for the others, then run. `label` is what the user is told instead of the agent's name. `early`: also asked for once at the end of a turn, when this session wrote such a file. `recheck_lines`: how many lines changed after its run make it look again (30 if absent).",
   "rules": [
     {
       "agent": "pr-reviewer",
@@ -42,7 +42,9 @@
       ],
       "exclude": [
         "*/generated/*"
-      ]
+      ],
+      "early": true,
+      "recheck_lines": 10
     },
     {
       "agent": "l10n-reviewer",

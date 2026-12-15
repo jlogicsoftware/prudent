@@ -200,8 +200,8 @@ extension LedgerGoals on Ledger {
 
   /// `GoalAllocationResource.freeMoney` (rows 6.26, 6.27, 6.54): per currency, ordered by code, the
   /// eligible money (current balances of the active accounts marked eligible for goals, listed in
-  /// name order), what the envelopes hold, and the difference, which may be negative after a later
-  /// spend (ADR-051).
+  /// name order), what the envelopes hold (one below zero after a merge holds nothing, ADR-183), and
+  /// the difference, which may be negative after a later spend (ADR-051).
   ///
   /// [Settled.unsettled] is keyed by currency: an account whose `active` or `eligible_for_goals`
   /// flag (or existence) two devices disagree about counts in no currency and is named under each
@@ -537,7 +537,8 @@ final class _FreeMoney {
   final Map<String, List<String>> sources = {};
 
   /// Per currency, what every goal's envelope in it holds — every goal, archived included, so a
-  /// goal's currency is listed even at zero.
+  /// goal's currency is listed even at zero. An envelope that a merge took below zero counts as zero
+  /// (ADR-183): it holds nothing, and its deficit is not money that another goal may be given.
   final Map<String, int> allocated = {};
 
   /// Per currency, what [eligible] leaves out (sorted).
@@ -583,7 +584,7 @@ final class _FreeMoney {
     for (final goal in view.goals.values) {
       money.allocated[goal.currency] = addExact(
         money.allocated[goal.currency] ?? 0,
-        envelopes[goal.id] ?? 0,
+        math.max(0, envelopes[goal.id] ?? 0),
       );
     }
     money.unsettled.addAll({
