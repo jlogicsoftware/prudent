@@ -566,7 +566,7 @@ kind, account, amount, currency, title) in date order) and **`record_list_order`
 | 6.24 | An envelope never goes below zero | resource `:218` | `allocations_test`; integrity check |
 | 6.25 | An envelope cannot overflow | resource `:225` | `allocations_test` |
 | 6.26 | An allocation is at most the free money | resource `:234` | `allocations_test` (at write time only; after merge free money may be negative, ADR-051) |
-| 6.27 | Free money = balances of active eligible accounts − envelopes (one a merge took below zero counts as zero, ADR-183), per currency, may be negative | `FreeMoney.java:61–111`; ADR-051, ADR-183 | parity scenario `free_money` (mirrors `GoalFreeMoneyTest`) |
+| 6.27 | Free money = balances of active eligible accounts − envelopes (one a merge took below zero counts as zero, ADR-183), per currency, may be negative | `FreeMoney.java:61–111`; ADR-051, ADR-183 | parity scenario `free_money` (mirrors `GoalFreeMoneyTest`); `budgets_goals_two_devices_test` for an envelope below zero |
 | 6.28 | Progress: whole percent rounded down; monthly contribution rounded up over inclusive months; guidance reasons | `GoalProgressCalculator.java:49–105`; ADR-052 | parity scenario `goal_progress` (mirrors `GoalProgressTest`) |
 | 6.29 | A plan needs a title, a nonzero amount, its account and category, a held currency | `PlanResource.java:187–221` | `plans_test` (mirrors `PlanResourceTest`) |
 | 6.30 | Recurrence invariants: interval 1–1000, count 1–10000, one end, end not before start, once is single | `CHECK plans.sql:50–58`; `RecurrenceRule.java:60–92` | `recurrence_test` (mirrors `PlanSchemaTest`) |

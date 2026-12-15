@@ -13,7 +13,7 @@ own — ADR-001 is the first instance.
 
 ---
 
-## ADR-183 — Prudent Local counts an envelope below zero as zero in free money, so a deficit is never money to set aside
+## ADR-183 — Prudent Local counts an envelope below zero as zero in free money, so its deficit is not money to set aside
 
 **Date:** 2026-12-15. **Status:** accepted (the design chosen by the owner on 2026-12-15). **Refines:** ADR-051 and ADR-116, for Prudent Local only. Found by tracing the code
 during a trial review of jlogicsoftware/prudent#267.
@@ -28,7 +28,10 @@ answered 10500 free with nothing in `unsettled`, an `ALLOCATE` of 10500 was acce
 
 - **In the free-money figure an envelope below zero holds nothing:** `allocated` is the sum of `max(0, envelope)` over the goals of a currency. The cap on `ALLOCATE` reads the same figure, as ADR-051 requires.
 - **Only that figure changes.** The goal's own envelope and progress still show the negative amount, and the integrity issue and its repair (ADR-120) are as they were.
-- **Free money may still be negative** after later spending or an account made ineligible (ADR-051, phase-0 row 6.27).
+- **Only an envelope whose total is below zero is covered.** An ordinary entry that lifts the total above zero absorbs a deficit, and nothing here can tell: two `withdraw_all` repairs made apart on an archived goal, which is
+  then reactivated and given more than they overshot, leave a positive envelope that is still too small. Free money then reads too high until `goal.repairs_made_apart`, which is listed, is settled (ADR-120).
+- **Free money may still be negative** after later spending or an account made ineligible (ADR-051, phase-0 row 6.27), and after a merge: with 1000 eligible and all of it in one goal, two offline `MOVE`s of 1000 to two other
+  goals leave -1000 free, before the repair and after it.
 - **On the wire, `free_minor` is still `eligible_minor` less `allocated_minor`**, and `allocated_minor` is again "never negative", as `goal_allocations.proto` says. What no longer holds in Prudent Local is that
   `allocated_minor` equals the plain sum of the goals' envelopes while one of them is below zero; nothing in the screens adds them up.
 - **The server is untouched.** It refuses an entry that would take an envelope below zero (row 6.24), so on every state it can hold the two rules give one answer.
@@ -48,7 +51,8 @@ its note and refusal would say something untrue and need new wording in three la
 - The free-money card does not itself say that a goal needs repair; the integrity issue does.
 - While an envelope is below zero, a `MOVE` into it raises free money by the part that fills the deficit, because that money stops being counted in the goal it left (the proto's "a MOVE never changes the
   total allocated" describes the server). An `ALLOCATE` into it lowers free money only by the part above the deficit, and is still refused when it is more than the free money. The figure never exceeds the eligible money.
-- **Verified:** three two-device tests in `budgets_goals_two_devices_test.dart`: the case above (red before, 10500; green after), a second goal whose 3000 the deficit does not offset, and an archived goal below zero; and the whole `prudent_local_store` suite, which runs every parity scenario, unchanged, against its stated server outcome.
+- **Verified:** four two-device tests in `budgets_goals_two_devices_test.dart`, red before and green after: the case above (10500 before), a second goal whose 3000 the deficit does not offset, an archived goal below zero, and the `MOVE` and `ALLOCATE` into a deficit described above; and the whole `prudent_local_store` suite, which runs every parity scenario, unchanged, against its stated server outcome.
+  The two limits in the Decision (the deficit absorbed by an ordinary entry, and free money negative after a merge) were reproduced in the review's own tests, which are not in the repository.
   **Not run:** the parity suite against the live server, and nothing was seen on a device.
 
 ---

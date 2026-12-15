@@ -1000,6 +1000,40 @@ void main() {
       }
     });
 
+    test('filling an envelope below zero by hand: an allocation lowers free money only above the '
+        'deficit and is still capped by it, and a move raises it', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      final trip = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      Device.ok(await entry(laptop, allocate, 3000, target: trip));
+      await devices.sync();
+      Device.ok(await entry(laptop, withdraw, 800, source: bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      await devices.sync();
+      Future<int> free() async =>
+          Device.ok(await laptop.freeMoney()).value.currencies.single.freeMinor.toInt();
+      expect(await free(), 7000);
+      // -500 to -200: the allocation only fills the deficit.
+      Device.ok(await entry(laptop, allocate, 300, target: bike));
+      expect(await free(), 7000);
+      // Nothing is free, so filling the rest by an allocation is refused.
+      Device.ok(await entry(laptop, allocate, 7000, target: trip));
+      expect(await free(), 0);
+      expect(statusOf(await entry(laptop, allocate, 200, target: bike)), 409);
+      // A move of 500 leaves 9500 in one goal and 300 in the other: 200 of it filled the deficit.
+      Device.ok(
+        await entry(
+          laptop,
+          wire.GoalAllocationKind.GOAL_ALLOCATION_KIND_MOVE,
+          500,
+          source: trip,
+          target: bike,
+        ),
+      );
+      expect(await free(), 200);
+    });
+
     test('money put into a goal archived meanwhile: reactivate it, or withdraw it', () async {
       await setUpLedger();
       final bike = await goal(laptop);
