@@ -301,7 +301,7 @@ enabled (ADR-084 held them back until the sender was settled; it has been since 
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
 **What was and was not tried:** `task deploy:mail-templates` ran on 2026-12-07 and both templates and subjects were read back as the repository's. A
 registration from a browser, and a registration and a recovery from an iPhone, delivered to the Inbox, opened Prudent's page and signed the person in
-(ADR-176). **Setting the new password after a recovery is refused (jZenDev/jZen#357).** No Outlook or Apple Mail client was tried. Locally,
+(ADR-176). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
 a `task run:supabase` inbox shows the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.
 After the three steps above, send a real registration and a real recovery to an address you control, and check that **no address in the mail, the
 browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue opens the app and the person is signed in; record the date, the client
