@@ -349,6 +349,14 @@ class Hosted(unittest.TestCase):
                     self.assertNotIn("FAKE", r.stdout + r.stderr)
                     self.assertEqual(p.requests, [])
 
+    def test_a_token_put_in_the_reference_is_refused_without_being_printed(self):
+        with Project(self.state(), status=401) as p:
+            r = run("check", p, SUPABASE_ACCESS_TOKEN=REF, SUPABASE_PROJECT_REF="sbp_fake1")
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("SUPABASE_PROJECT_REF", r.stdout)
+            self.assertNotIn("sbp_fake1", r.stdout + r.stderr)
+            self.assertEqual(p.requests, [])
+
     def test_missing_token_is_not_a_skip(self):
         r = run("check", env={"SUPABASE_PROJECT_REF": REF})
         self.assertEqual(r.returncode, 2)

@@ -286,7 +286,7 @@ dead link (`bugeater-quarkus#496` hit this). So, in this order:
    `uri_allow_list`) as above. A wrong Site URL breaks every new link.
 2. Deploy the service (`task deploy:persistent`, owner-run) and run `task verify:deploy`; it now fails when `GET /auth/confirm` is not jZen's
    landing page or the service's `AUTH_REDIRECT_URIS` lacks the native address.
-3. Only then `task deploy:mail-templates`. It reads the project, probes `/auth/confirm` at the project's own Site URL and **sends no write** while the
+3. Only then `task deploy:mail-templates`, through the loader as in the block above. It reads the project, probes `/auth/confirm` at the project's own Site URL and **sends no write** while the
    probe, the Site URL (a bare https origin, equal to `WEB_API_URL` when that is exported) or the Redirect URLs are wrong. The refusal says "Nothing was written".
 
 What this cannot do: it sees the service at the moment of the write, not a rollback afterwards (run `task verify:deploy` after any deploy), and it cannot know a

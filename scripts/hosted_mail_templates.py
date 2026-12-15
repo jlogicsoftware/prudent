@@ -117,6 +117,8 @@ def differences(want: dict, have: dict) -> list:
 
 
 PRINTABLE = re.compile(r"^[!-~]+\Z")
+# The API failures print the reference, so a token pasted here (`sbp_…`) must not get that far.
+REFERENCE = re.compile(r"^[a-z0-9]+\Z")
 BARE_HTTPS_ORIGIN = re.compile(r"^https://[^/?#\s]+$")
 
 
@@ -197,10 +199,11 @@ def main() -> int:
               "see docs/persistent-environment.md section 3.")
         return 2
     token, ref = os.environ["SUPABASE_ACCESS_TOKEN"].strip(), os.environ["SUPABASE_PROJECT_REF"].strip()
-    for name, value in (("SUPABASE_ACCESS_TOKEN", token), ("SUPABASE_PROJECT_REF", ref)):
-        # urllib refuses such a value itself, in a traceback that quotes it: the token would be printed.
-        if not PRINTABLE.match(value):
-            print(f"FAIL  {name} holds a space, a line break or another character it cannot have; copy it again")
+    for name, value, shape in (("SUPABASE_ACCESS_TOKEN", token, PRINTABLE), ("SUPABASE_PROJECT_REF", ref, REFERENCE)):
+        # urllib refuses a line break itself, in a traceback that quotes the value: the token would be printed.
+        if not shape.match(value):
+            print(f"FAIL  {name} holds a character it cannot have (a space, a line break, or the other variable's "
+                  "value); copy it again")
             return 2
     url = f"{os.environ.get('SUPABASE_API_URL', DEFAULT_API).rstrip('/')}/v1/projects/{ref}/config/auth"
 
