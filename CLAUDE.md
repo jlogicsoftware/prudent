@@ -760,6 +760,11 @@ run the runbook's teardown (step 4) against the persistent environment; do use t
 | `skills/long-job` | how to wait on a slow command, with this repo's measured durations |
 | `agents/visual-verify` | drive a change in a real browser; returns pass/fail + screenshots |
 | `agents/regression-guard` | review a diff for what it broke and what it duplicated |
+| `agents/pr-reviewer` | independent review of a PR against its issue, the ADRs and these rules; read-only |
+| `agents/local-merge-reviewer` | what two or three offline devices do to a `prudent_local_store` change; read-only |
+| `agents/docs-and-tickets` | make documents, the ADR number and ticket checkboxes true after a review |
+| `agents/device-verify` | drive a change on an iOS Simulator, macOS or Android; returns pass/fail/blocked + screenshots |
+| `agents/l10n-reviewer` | check new en/uk/pl strings and table them for the user to approve; read-only |
 | `hooks/` | the guards above, their config, and their tests |
 
 Run the hook tests with `python3 .claude/hooks/test_git_guard.py` and
