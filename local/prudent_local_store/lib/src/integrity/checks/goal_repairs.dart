@@ -37,6 +37,20 @@ abstract final class GoalRepairs {
         e,
   ];
 
+  /// The repairs of [goalId] among [entries], and the entries they list: what an overshoot is computed
+  /// from (ADR-185).
+  static List<GoalAllocation> repairEntriesOf(Iterable<GoalAllocation> entries, String goalId) {
+    final ofGoal = entriesOf(entries, goalId);
+    final ids = {
+      for (final e in ofGoal)
+        if (e.compensates.isNotEmpty) ...[e.id, ...e.compensates],
+    };
+    return [
+      for (final e in ofGoal)
+        if (ids.contains(e.id)) e,
+    ];
+  }
+
   /// What [entry] adds to [goalId]'s envelope: its amount when it targets the goal, minus it when it
   /// takes from it, nothing otherwise.
   static int signedFor(GoalAllocation entry, String goalId) {
@@ -46,8 +60,10 @@ abstract final class GoalRepairs {
     return out;
   }
 
-  /// An entry of [kind] and [amount] for [goal] that compensates exactly [read] — the goal's entries
-  /// the issue was computed from — written once, and only while the goal's entries are still those.
+  /// An entry of [kind] and [amount] for [goal] that compensates exactly [read] — the entries the issue
+  /// was computed from — written once, and only while what the issue was read from is unchanged:
+  /// the goal's entries are still exactly [read]; or, for an undo, which leaves a person's own entries
+  /// alone, the goal's [repairEntriesOf] are still exactly [repairsShown].
   static IntegrityAction compensate(
     PrudentLocalStore store, {
     required String code,
@@ -55,8 +71,10 @@ abstract final class GoalRepairs {
     required AllocationKind kind,
     required int amount,
     required List<GoalAllocation> read,
+    List<GoalAllocation>? repairsShown,
   }) {
     final ids = {for (final e in read) e.id};
+    final shown = repairsShown == null ? ids : {for (final e in repairsShown) e.id};
     final latest = read.map((e) => e.createdAtMs).reduce((a, b) => a > b ? a : b);
     final entry = GoalAllocation(
       id: DerivedIds.goalRepair(goal.id, code, ids),
@@ -82,7 +100,12 @@ abstract final class GoalRepairs {
           return switch (store.goalAllocations.list()) {
             ZenFailure(:final error) => error,
             ZenSuccess(:final data) =>
-              _sameIds(entriesOf(data, goal.id), ids)
+              _sameIds(
+                    repairsShown == null
+                        ? entriesOf(data, goal.id)
+                        : repairEntriesOf(data, goal.id),
+                    shown,
+                  )
                   ? null
                   : const ZenConflictError(
                       "The goal's envelope changed since this was shown; look at it again.",

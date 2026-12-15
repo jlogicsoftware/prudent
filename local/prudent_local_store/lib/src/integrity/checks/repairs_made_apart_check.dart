@@ -14,12 +14,22 @@ import 'goal_repairs.dart';
 /// nobody, which no other check notices, since a positive envelope is a legitimate state.
 ///
 /// Each repair lists what it compensated (`GoalAllocation.compensates`). Two repairs of one goal and
-/// one kind neither of which lists the other were made without seeing each other. Together with the
-/// entries they read, their combined effect should have been to bring the envelope to zero once; the
+/// one kind neither of which lists the other were made without seeing each other. Every repair brings
+/// the entries it lists to zero, so the repairs and everything they list should sum to zero; the
 /// difference is the overshoot, undone by **one** compensating entry — never a delete, the history is
-/// append-only. That entry lists every repair of the group, so it is aware of them, and its id derives
-/// from what it read, so two devices that apply it write it once. Any later repair that lists the whole
-/// group (a deficit repaired again from the merged entries) settles it the same way.
+/// append-only. A repair that saw part of the group counts in that sum too: an undo made before a third
+/// repair arrived has already taken some of the overshoot out. Any later repair that lists the whole
+/// group (a deficit repaired again from the merged entries) settles it.
+///
+/// **The undo lists those entries and no others** (ADR-185). An entry of a person's own that no repair
+/// read is no part of the overshoot: it stays in the goal, and since it is not in the undo's id either,
+/// two devices write one undo although only one of them holds that entry.
+///
+/// **Only repairs are compared** (ADR-184). A person's own `MOVE` or `ALLOCATE` that filled the same
+/// deficit on another device is not listed: both entries count, as two people's top-ups do, and a
+/// withdrawal takes the extra back (an archived goal's money is `ArchivedGoalMoneyCheck`'s). Nor could
+/// it be told from a legitimate later entry: neither is in the repair's `compensates`, and both
+/// normally stand above it in the recorded order.
 final class RepairsMadeApartCheck implements IntegrityCheck {
   const RepairsMadeApartCheck();
 
@@ -35,6 +45,8 @@ final class RepairsMadeApartCheck implements IntegrityCheck {
       byGoal.putIfAbsent(goalId, () => []).add(entry);
     }
     for (final MapEntry(key: goalId, value: repairs) in byGoal.entries) {
+      // Repairs apart and the undos of them can each be a group over the same entries: listed once.
+      final listed = <String>{};
       final goal = snapshot.goals[goalId];
       if (goal == null) continue;
       for (final kind in AllocationKind.values) {
@@ -49,25 +61,19 @@ final class RepairsMadeApartCheck implements IntegrityCheck {
         // A repair made afterwards that saw every one of them — an `undo_overshoot`, or a deficit
         // repaired again — was computed from their sum, and settled them.
         if (repairs.any((r) => apartIds.every(r.compensates.contains))) continue;
-        // What the repairs together read, without themselves: the entries they meant to balance.
-        final readIds = {
-          for (final r in apart)
-            for (final id in r.compensates)
-              if (!apartIds.contains(id)) id,
+        // The group, the repairs that saw part of it, and everything these list.
+        final involved = {
+          for (final r in repairs)
+            if (apartIds.contains(r.id) || r.compensates.any(apartIds.contains)) ...[
+              r.id,
+              ...r.compensates,
+            ],
         };
-        var read = 0;
-        for (final id in readIds) {
-          if (snapshot.goalAllocations[id] case final entry?) {
-            read += GoalRepairs.signedFor(entry, goalId);
-          }
-        }
-        var repaired = 0;
-        for (final r in apart) {
-          repaired += GoalRepairs.signedFor(r, goalId);
-        }
-        // Brought to zero once, the read entries plus the repairs would sum to zero.
-        final overshoot = read + repaired;
+        final read = [for (final id in involved) ?snapshot.goalAllocations[id]];
+        // Brought to zero once, they would sum to zero.
+        final overshoot = read.fold(0, (sum, e) => sum + GoalRepairs.signedFor(e, goalId));
         if (overshoot == 0) continue;
+        if (!listed.add((involved.toList()..sort()).join('+'))) continue;
         final ids = apartIds.toList()..sort();
         yield IntegrityIssue(
           code: 'goal.repairs_made_apart',
@@ -88,7 +94,8 @@ final class RepairsMadeApartCheck implements IntegrityCheck {
                   ? AllocationKind.ALLOCATION_KIND_WITHDRAW
                   : AllocationKind.ALLOCATION_KIND_ALLOCATE,
               amount: overshoot.abs(),
-              read: GoalRepairs.entriesOf(snapshot.goalAllocations.values, goalId),
+              read: read,
+              repairsShown: GoalRepairs.repairEntriesOf(snapshot.goalAllocations.values, goalId),
             ),
           ],
         );

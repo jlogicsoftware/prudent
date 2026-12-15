@@ -12,7 +12,8 @@ import '../generated/prudent_local/v1/store.pb.dart';
 /// above everything its device held — two in one millisecond, a clock stepped back and an entry from
 /// a device whose clock runs ahead included — and entries two devices wrote apart, which have no
 /// common order of recording, fall by what their clocks said. A repair (ADR-120) is numbered above
-/// the entries it compensates only, which are all its goal's.
+/// the entries it compensates only: all its goal's, or for an undo of repairs made apart the repairs and
+/// what they read (ADR-185), so an undo can stand below a person's entry recorded before it.
 ///
 /// One exception: a later move's larger numbers can lift an older entry above one this device
 /// recorded afterwards, where its clock was not past it.
