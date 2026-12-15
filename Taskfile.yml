@@ -688,8 +688,12 @@ tasks:
       confirmation or recovery subject or body is not the repository's. It changes nothing.
 
       Needs SUPABASE_ACCESS_TOKEN (a personal access token, minted for the session and revoked
-      afterwards, never stored) and SUPABASE_PROJECT_REF in the environment; either missing is a
-      failure, not a skip. No project reference is written in this repository (ADR-021).
+      afterwards, never stored), SUPABASE_PROJECT_REF, and SMTP_HOST, SMTP_PORT and SMTP_FROM (the relay
+      the service is deployed with) in the environment; any of them missing is a failure that names the
+      variable, not a skip (ADR-182). No project reference is written in this repository (ADR-021).
+      This task reads no file. For the persistent environment, with the token and the reference exported:
+
+        sh scripts/with_env_file.sh deploy/persistent.env task verify:mail-templates:hosted
 
       Since ADR-170 (jlogicsoftware/prudent#188) it also fails when the project's Site URL is not a
       bare https origin, is not WEB_API_URL (when that is set: the service origin, in
@@ -697,11 +701,11 @@ tasks:
       Redirect URLs lack prudent://auth-callback.
 
       Since ADR-181 (jlogicsoftware/prudent#186) it also fails when the project is on Supabase's built-in
-      sender (no custom SMTP host, login name or sender address), when the sender name is not Prudent, and,
-      for each of SMTP_HOST, SMTP_PORT and SMTP_FROM that is in the environment (this task does not read
-      deploy/persistent.env: load it with `set -a; . deploy/persistent.env; set +a`, or the comparison is
-      skipped), when the project's differs or, for the port, is empty: the sign-in mail and the dormancy warning are then one relay, not two. It names the
-      field and never a value, never reads the password, and cannot prove the relay delivers.
+      sender (no custom SMTP host, login name or sender address), when the sender name is not Prudent, and
+      when its host, port or sender address is not SMTP_HOST, SMTP_PORT or SMTP_FROM: the sign-in mail and
+      the dormancy warning are then one relay, not two. For the sender it names the field and never a value;
+      a Site URL or API failure does print the origin or the project reference. It never reads the password,
+      and cannot prove the relay delivers.
 
       scripts/test_hosted_mail_templates.py (run by verify:mail-templates, in CI) is what proves the
       check can fail, against a stub of the endpoint. The real API was not called by it; see
@@ -715,7 +719,8 @@ tasks:
       Sends the confirmation and recovery subjects and bodies to the hosted project's `config/auth`
       (PATCH, Management API) and then runs the same comparison as verify:mail-templates:hosted, so
       a write the API accepted but did not keep fails. It changes the mail the environment sends,
-      so it is run by the owner, deliberately, with the same token and reference as the check.
+      so it is run by the owner, deliberately, with the same five variables as the check; one missing, or a
+      project on another relay than the service's, is refused before anything is written (ADR-181, ADR-182).
 
       Run the offline gate first (verify:mail-templates). THE ORDER (ADR-170, jlogicsoftware/prudent#188):
       the templates link to the project's Site URL plus /auth/confirm, and until the application at that origin

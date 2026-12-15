@@ -71,11 +71,12 @@ class Project:
 
 def run(mode, project=None, env=None, **extra):
     environment = {"PATH": os.environ["PATH"], "ALLOW_INSECURE_SITE_URL": "1",
-                   "ORIGIN_ATTEMPTS": "1", "ORIGIN_RETRY_SECONDS": "0"}
+                   "ORIGIN_ATTEMPTS": "1", "ORIGIN_RETRY_SECONDS": "0", **SERVICE}
     if project:
         environment["SUPABASE_API_URL"] = project.url
     environment.update(env if env is not None else {"SUPABASE_ACCESS_TOKEN": "tok", "SUPABASE_PROJECT_REF": REF})
     environment.update(extra)
+    environment = {k: v for k, v in environment.items() if v is not None}  # None unsets a variable
     return subprocess.run([sys.executable, "-I", str(SCRIPT), mode], capture_output=True, text=True, env=environment)
 
 
@@ -83,6 +84,8 @@ def run(mode, project=None, env=None, **extra):
 # reserved names of ADR-021; nothing here is an environment fact. No smtp_pass: the check never reads it.
 RELAY = {"smtp_host": "smtp.relay.invalid", "smtp_port": "587", "smtp_user": "relay-login",
          "smtp_admin_email": "noreply@mail.prudent.test", "smtp_sender_name": "Prudent"}
+# The same relay as the service is deployed with it. Every run gets it unless the test says otherwise.
+SERVICE = {"SMTP_HOST": "smtp.relay.invalid", "SMTP_PORT": "587", "SMTP_FROM": "noreply@mail.prudent.test"}
 
 
 def hosted_project(want, origin, **overrides):
@@ -273,9 +276,41 @@ class Hosted(unittest.TestCase):
         self.assertIn("smtp_port", r.stdout)
         self.assertIn("SMTP_PORT", r.stdout)
         self.assertNotIn("587", r.stdout)
-        with Project(self.state(smtp_port="")) as p:
-            r = run("check", p)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    # --- ADR-182: no value to compare with is a failure, not a skipped comparison ---------------------------
+
+    def test_a_missing_or_blank_relay_variable_fails_both_modes_and_sends_nothing(self):
+        for mode in ("check", "apply"):
+            for variable in SERVICE:
+                for how, value in (("missing", None), ("empty", ""), ("blank", "  ")):
+                    with self.subTest(mode=mode, variable=variable, how=how), Project(self.state()) as p:
+                        present = {k: v for k, v in SERVICE.items() if k != variable}
+                        env = {"SUPABASE_ACCESS_TOKEN": "tok", "SUPABASE_PROJECT_REF": REF, variable: value}
+                        r = run(mode, p, env=env)
+                        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                        self.assertIn(f"{variable} is not set", r.stdout)
+                        for other, held in present.items():
+                            self.assertNotIn(f"{other} is not set", r.stdout)
+                            self.assertNotIn(held, r.stdout + r.stderr)
+                        self.assertNotIn("ok ", r.stdout)
+                        self.assertEqual(p.requests, [])
+
+    def test_every_missing_variable_is_named_in_one_run(self):
+        r = run("check", env=dict.fromkeys(SERVICE))
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        for variable in ("SUPABASE_ACCESS_TOKEN", "SUPABASE_PROJECT_REF", *SERVICE):
+            self.assertIn(f"{variable} is not set", r.stdout)
+
+    def test_the_committed_environment_file_supplies_the_relay(self):
+        # The runbook's command: the loader must hand over all three, or it would send the owner to a failure.
+        r = subprocess.run(["sh", str(REPO / "scripts" / "with_env_file.sh"), str(REPO / "deploy" / "persistent.env"),
+                            sys.executable, "-I", str(SCRIPT), "check"],
+                           capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("SUPABASE_ACCESS_TOKEN is not set", r.stdout)
+        self.assertNotIn("SMTP_HOST is not set", r.stdout)
+        self.assertNotIn("SMTP_PORT is not set", r.stdout)
+        self.assertNotIn("SMTP_FROM is not set", r.stdout)
 
     def test_the_output_names_no_host_address_or_login(self):
         with Project(self.state(smtp_host="smtp.relay.invalid", smtp_user="relay-login")) as p:

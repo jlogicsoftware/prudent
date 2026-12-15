@@ -11,9 +11,10 @@ product `bugeater-quarkus` records exactly that: "nothing checks it"). The Manag
           the repository's, when its Site URL is not a bare https origin or its Redirect URLs lack
           `prudent://auth-callback`, when the origin does not serve `/auth/confirm`, or when the project
           is not sending through the one relay (below). Changes nothing.
-  apply   the same three questions FIRST, on what the project holds now, and no PATCH unless all pass;
-          then PATCH the repository's subjects and bodies, GET again and run the comparison. A PATCH
-          the API accepted but did not keep is a failure, not a success.
+  apply   everything `check` asks EXCEPT the subjects and bodies FIRST, on what the project holds now (Site
+          URL, Redirect URLs, the route, the sender and its relay), and no PATCH unless all pass; then
+          PATCH the repository's subjects and bodies, GET again and run the comparison. A PATCH the API
+          accepted but did not keep is a failure, not a success.
 
 THE ORDER (ADR-170, jlogicsoftware/prudent#188). The templates link to `{{ .SiteURL }}/auth/confirm`.
 The project's Site URL is what that placeholder renders, so the origin to ask is the one the project
@@ -27,11 +28,15 @@ would otherwise be created.
 THE SENDER (ADR-181, jlogicsoftware/prudent#186). Supabase's built-in sender delivers only to members of the
 organisation and, since 3 June 2026, does not let a Free project change its templates, so a project with no custom
 SMTP is a project whose mail is not Prudent's. The check fails when `smtp_host`, `smtp_user` or `smtp_admin_email`
-is empty, or the sender name is not `Prudent`, and, for each of `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` that is
-exported (the values the service itself is deployed with, deploy/persistent.env), when the project's differs: the
-dormancy warning and the sign-in mail are then one relay to verify, not two. It reads the login's NAME only to see
-that one is set, never the password, and prints no host or address, so its output can be pasted into an issue. It
-cannot prove the relay accepts the login or delivers: only a message does.
+is empty, or the sender name is not `Prudent`, or the project's host, port or address is not `SMTP_HOST`, `SMTP_PORT`
+or `SMTP_FROM` (the values the service itself is deployed with, deploy/persistent.env): the dormancy warning and the
+sign-in mail are then one relay to verify, not two. The three are required in both modes (ADR-182): without them the
+question has no answer, and "ok" would claim one. It reads the login's NAME only to see that one is set, never the
+password. It cannot prove the relay accepts the login or delivers: only a message does.
+
+WHAT THE OUTPUT SHOWS. The sender's messages name a field and a variable, never the relay's host, port, address or
+login. The other messages are not so careful: a Site URL problem prints the Site URL and `WEB_API_URL`, and an API
+failure prints the project's reference. Read the output before pasting it into an issue.
 
 The same files the offline gate checks (`scripts/verify_mail_templates.py`) are the source: the
 subject and `content_path` of every `[auth.email.template.*]` in `supabase/config.toml`. Only
@@ -41,11 +46,12 @@ reading the API reference first.
 Needs, from the environment (never written into the repository, ADR-021):
   SUPABASE_ACCESS_TOKEN   a personal access token, minted for the session and revoked afterwards
   SUPABASE_PROJECT_REF    the hosted project's reference
-Either missing is exit 2 with the name of the variable, not a skipped check. `SUPABASE_API_URL`
-overrides the public API host (the tests point it at a local stub). Optional: `WEB_API_URL`, the
-service origin the web bundle was compiled for, and `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, the relay the service is
-deployed with (deploy/persistent.env holds them); `ALLOW_INSECURE_SITE_URL=1` lets the tests' stub serve over http and
-nothing else.
+  SMTP_HOST, SMTP_PORT, SMTP_FROM   the relay the service is deployed with
+Any of them missing or blank is exit 2 with the name of the variable, before any request: not a skipped check. For the
+persistent environment `sh scripts/with_env_file.sh deploy/persistent.env task verify:mail-templates:hosted` supplies
+the three and `WEB_API_URL`. `SUPABASE_API_URL` overrides the public API host (the tests point it at a local stub).
+Optional: `WEB_API_URL`, the service origin the web bundle was compiled for; `ALLOW_INSECURE_SITE_URL=1` lets the
+tests' stub serve over http and nothing else.
 
 Usage: hosted_mail_templates.py check|apply [REPO_ROOT]
 Exit: 0 in sync (and, for apply, written); 1 differs or the API refused; 2 not configured.
@@ -136,13 +142,15 @@ def project_problems(have: dict) -> list:
 
 
 SENDER_NAME = "Prudent"
+# Management API field -> the variable that holds what the service is deployed with.
+RELAY = {"smtp_host": "SMTP_HOST", "smtp_port": "SMTP_PORT", "smtp_admin_email": "SMTP_FROM"}
 
 
 def sender_problems(have: dict) -> list:
     """What is wrong with the project's mail sender: built-in, unnamed, or not the relay the service uses.
 
-    Messages name fields and environment variables, never a value: the host and the address are
-    environment facts (ADR-021) and the output may be pasted into an issue.
+    These messages name fields and environment variables, never a value: the host and the address are
+    environment facts (ADR-021). `main` has already refused to run without every variable of `RELAY`.
     """
     out = []
     for field in ("smtp_host", "smtp_user", "smtp_admin_email"):
@@ -151,13 +159,13 @@ def sender_problems(have: dict) -> list:
                        "(members of the organisation only, and no template changes on the Free plan)")
     if (have.get("smtp_sender_name") or "").strip() != SENDER_NAME:
         out.append(f"smtp_sender_name: the project's sender name is not `{SENDER_NAME}`")
-    for field, variable in (("smtp_host", "SMTP_HOST"), ("smtp_port", "SMTP_PORT"), ("smtp_admin_email", "SMTP_FROM")):
-        wanted_value = os.environ.get(variable, "").strip().lower()
+    for field, variable in RELAY.items():
+        wanted_value = os.environ[variable].strip().lower()
         have_value = str(have.get(field) or "").strip().lower()
         # An empty host or address is already named above; an empty port is not, so it counts here.
         if field != "smtp_port" and not have_value:
             continue
-        if wanted_value and have_value != wanted_value:
+        if have_value != wanted_value:
             out.append(f"{field}: the project's value is not {variable}, the relay the service sends the dormancy "
                        "warning through; the two mails would need two relays verified")
     return out
@@ -179,11 +187,15 @@ def main() -> int:
         return 2
     mode = sys.argv[1]
     root = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent
-    token, ref = os.environ.get("SUPABASE_ACCESS_TOKEN"), os.environ.get("SUPABASE_PROJECT_REF")
-    for name, value in (("SUPABASE_ACCESS_TOKEN", token), ("SUPABASE_PROJECT_REF", ref)):
-        if not value:
-            print(f"FAIL  {name} is not set; the hosted project cannot be compared without it")
-            return 2
+    missing = [name for name in ("SUPABASE_ACCESS_TOKEN", "SUPABASE_PROJECT_REF", *RELAY.values())
+               if not os.environ.get(name, "").strip()]
+    for name in missing:
+        print(f"FAIL  {name} is not set; the hosted project cannot be compared without it")
+    if missing:
+        print("      Nothing was read or written. The SMTP_* values are the ones the service is deployed with; "
+              "see docs/persistent-environment.md section 3.")
+        return 2
+    token, ref = os.environ["SUPABASE_ACCESS_TOKEN"], os.environ["SUPABASE_PROJECT_REF"]
     url = f"{os.environ.get('SUPABASE_API_URL', DEFAULT_API).rstrip('/')}/v1/projects/{ref}/config/auth"
 
     want = wanted(root)
