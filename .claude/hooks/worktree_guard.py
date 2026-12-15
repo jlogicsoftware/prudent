@@ -23,6 +23,7 @@ prefix the command with `ALLOW_FOREIGN=1`.
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -57,7 +58,7 @@ def repo_root(cwd: str) -> str | None:
     return os.path.realpath(out) if out else None
 
 
-def session_paths(transcript: str, root: str) -> set[str]:
+def session_paths(transcript: str, root: str, shell: bool = True) -> set[str]:
     """Repo-relative paths this session wrote, recovered from its transcript."""
     paths: set[str] = set()
     if not transcript or not os.path.exists(transcript):
@@ -98,11 +99,24 @@ def session_paths(transcript: str, root: str) -> set[str]:
                 name, inp = b.get("name"), b.get("input") or {}
                 if name in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
                     add(inp.get("file_path") or inp.get("notebook_path") or "")
-                elif name == "Bash":
+                elif name == "Bash" and shell:
                     cmd = inp.get("command") or ""
                     for rx in WRITE_FORMS:
                         for m in rx.finditer(cmd):
                             add(m.group(1).strip("\"'"))
+    return paths
+
+
+def subagent_paths(transcript: str, root: str) -> set[str]:
+    """Paths written by the agents this session started, which are its work as well.
+
+    Each has a transcript of its own under `<session>/subagents/`. Only the file tools
+    count there, not guesses from shell commands: a reviewer runs many and writes nothing.
+    """
+    paths: set[str] = set()
+    for name in sorted(glob.glob(os.path.join(glob.escape(os.path.splitext(transcript or "")[0]),
+                                              "subagents", "*.jsonl"))):
+        paths |= session_paths(name, root, shell=False)
     return paths
 
 
@@ -155,7 +169,8 @@ def main() -> int:
     root = repo_root(cwd)
     if not root:
         return 0
-    mine = session_paths(payload.get("transcript_path") or "", root)
+    transcript = payload.get("transcript_path") or ""
+    mine = session_paths(transcript, root) | subagent_paths(transcript, root)
 
     invocations = git_argv(command)
     names = [subcommand(a) for a in invocations]

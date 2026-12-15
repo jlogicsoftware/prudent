@@ -12,8 +12,12 @@ def check(name, cond, detail=""):
 def edit(p):  return {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":p}}]}}
 def bash(c):  return {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":c}}]}}
 
-def run(root, cmd, events):
+def run(root, cmd, events, agents=()):
     tp = os.path.join(root, "t.jsonl")
+    sub = os.path.join(root, "t", "subagents")
+    os.makedirs(sub, exist_ok=True)
+    with open(os.path.join(sub,"agent-1.jsonl"),"w") as f:
+        for e in agents: f.write(json.dumps(e)+"\n")
     with open(tp,"w") as f:
         for e in events: f.write(json.dumps(e)+"\n")
     payload = {"hook_event_name":"PreToolUse","tool_name":"Bash","cwd":root,
@@ -87,6 +91,18 @@ with tempfile.TemporaryDirectory() as root:
     subprocess.run(["git","checkout","-q","--","theirs.txt"],**q)
     rc,err = run(root, 'git checkout feature/x', [edit(os.path.join(root,"mine.txt"))])
     check("switch passes when only the session's files are dirty", rc==0, err[:200])
+
+    print("subagents")
+    subprocess.run(["git","restore","--staged","."],**q)
+    open(os.path.join(root,"other.txt"),"w").write("by an agent\n")
+    subprocess.run(["git","add","other.txt"],**q)
+    for name, event, want in (
+            ("a file a subagent of this session edited is the session's", edit(os.path.join(root,"other.txt")), 0),
+            ("a guess from a subagent's shell command is not enough", bash("echo x > other.txt"), 2)):
+        # run() writes the session transcript; the agents' ones lie beside it.
+        rc,err = run(root, 'git commit -m "x"', [], agents=[event])
+        check(name, rc==want, err[:200])
+    subprocess.run(["git","restore","--staged","."],**q)
 
     print("robustness")
     rc,err = run(root, 'ls -la', [])
