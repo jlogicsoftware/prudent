@@ -930,6 +930,76 @@ void main() {
       }
     });
 
+    test('an envelope below zero is not free money: no allocation draws on the deficit, and '
+        'repairing it leaves free money where it was', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      final trip = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      Device.ok(await entry(laptop, withdraw, 800, source: bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      await devices.sync();
+      Future<int> free(Ledger on) async =>
+          Device.ok(await on.freeMoney()).value.currencies.single.freeMinor.toInt();
+      for (final ledger in both()) {
+        expect(await free(ledger), 10000);
+        expect(statusOf(await entry(ledger, allocate, 10500, target: trip)), 409);
+      }
+      final issue = Device.ok(devices.phone.integrity().evaluate()).single;
+      Device.ok(await issue.actions.single.run());
+      await devices.sync();
+      for (final ledger in both()) {
+        expect(await free(ledger), 10000);
+      }
+    });
+
+    test('an envelope below zero does not offset what another goal of the currency holds', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      final trip = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      Device.ok(await entry(laptop, allocate, 3000, target: trip));
+      await devices.sync();
+      Device.ok(await entry(laptop, withdraw, 800, source: bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      await devices.sync();
+      for (final ledger in both()) {
+        final money = Device.ok(await ledger.freeMoney());
+        expect(money.unsettled, isEmpty);
+        expect(money.value.currencies.single.allocatedMinor, Int64(3000));
+        expect(money.value.currencies.single.freeMinor, Int64(7000));
+        expect(statusOf(await entry(ledger, allocate, 7001, target: trip)), 409);
+      }
+      // What is free can still be set aside, to the last minor unit.
+      Device.ok(await entry(laptop, allocate, 7000, target: trip));
+      expect(
+        Device.ok(await laptop.freeMoney()).value.currencies.single.freeMinor,
+        Int64.ZERO,
+      );
+    });
+
+    test('an archived goal whose envelope is below zero adds nothing to free money', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      final trip = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      // The laptop empties the goal and archives it; the phone, offline, withdraws from it too.
+      Device.ok(await entry(laptop, withdraw, 1000, source: bike));
+      Device.ok(await laptop.archiveGoal(bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      await devices.sync();
+      for (final ledger in both()) {
+        final envelopes = Device.ok(await ledger.listGoalEnvelopes()).envelopes;
+        expect(envelopes.singleWhere((e) => e.goalId == bike).amountMinor, Int64(-700));
+        final money = Device.ok(await ledger.freeMoney()).value.currencies.single;
+        expect(money.allocatedMinor, Int64.ZERO);
+        expect(money.freeMinor, Int64(10000));
+        expect(statusOf(await entry(ledger, allocate, 10001, target: trip)), 409);
+      }
+    });
+
     test('money put into a goal archived meanwhile: reactivate it, or withdraw it', () async {
       await setUpLedger();
       final bike = await goal(laptop);
