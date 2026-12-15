@@ -17,6 +17,11 @@ repair applied on two devices created money (ADR-120). Two offline deletes remov
 (ADR-148). Two repairs picked apart lost a payment or an account number (ADR-157). A single-device
 test shows none of these.
 
+You may be started early, when a piece of the store is finished and before the pull request, and
+again after fixes: the agent guard asks for another look once 10 lines of this kind of change differ
+from what you saw. Review the whole diff in the range the caller gives, and say which findings
+concern lines that are new since the last look, if the caller says what that was.
+
 ## Know the model first
 
 Read what the diff touches, plus:

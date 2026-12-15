@@ -786,12 +786,21 @@ where, with a yes/no answer, and leave the agent's name out of it.
 
 `.claude/hooks/agent_guard.py` enforces the PR rows: it refuses `gh pr create` until every agent that
 the changed files call for has a finished run whose brief names that branch, and it raises the offers
-once. It does not read the verdicts, notice commits made after a review, or check that the documents
-pass came last: after a fix that changes behaviour, have the reviewer look at the fix again.
+once. `agent_memory.py` remembers the changed lines each agent was started on, so a rebase, a merge of
+`main` or a review made in another session asks for nothing twice, while code added or taken out later is
+owed a second look: 30 changed lines (10 for `local-merge-reviewer`) or more than half of the change. Smaller
+fixes pass, so after one that changes behaviour have the reviewer look again anyway; a message to the
+same agent is enough, if it names the branch (any other message is a question, not a look).
+Reviewed lines that were never committed and then dropped are not noticed. The hook does not read the verdicts or check that the documents pass came last.
+
+A rule marked `early` is also asked for once at the end of a turn, when this session wrote such a file:
+only `local-merge-reviewer`, whose late findings cost the most. After `gh pr merge` has merged, the
+hook names the worktree and the branch that are left and points to "The last step" below.
 `.claude/hooks/agent-rules.json` says which files call for which agent; a new agent gets a rule there,
 or the hook's test fails. A documents-only branch passes. For a change already reviewed in another
-session, or a user who said no, put `SKIP_AGENTS="<reason>"` directly in front of `gh` and tell the
-user. Put the branch name, the worktree path, the range and the issue number in every brief. No hook
+session before this hook existed, or a user who said no, put `SKIP_AGENTS="<reason>"` directly in front of `gh` and tell the
+user. Put the branch name, the worktree path, the range and the issue number in every brief;
+the branch that is named first is the one the run counts for. No hook
 sees a PR opened on the GitHub site.
 
 None of this loosens the approvals. The fixes and the document edits these agents lead to are
@@ -816,7 +825,9 @@ task only:
 6. Report what was removed, and what was kept and why.
 
 Anything made by the user or by another session is not touched; when it is unclear whose a thing is,
-ask. Work found on the way that is not in the PR is reported, never deleted. No hook enforces this step.
+ask. Work found on the way that is not in the PR is reported, never deleted. The hook only
+reminds, and not at all when the merge was made on the GitHub site, in the app or by auto-merge: when the
+user says that a PR was merged, start from step 2.
 
 Run the hook tests with `python3 .claude/hooks/test_<name>_guard.py`, for `git`, `skill`, `agent`,
 `verify`, `worktree` and `english`.
