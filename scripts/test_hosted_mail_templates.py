@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Proves scripts/hosted_mail_templates.py can fail. Run by `task verify:mail-templates:hosted` first.
+"""Proves scripts/hosted_mail_templates.py can fail. Run by `task verify:mail-templates`, in CI.
 
 Against a stub of the Management API's `config/auth` endpoint on a local port, never the real one:
 the stub keeps whatever it is PATCHed (or, in one test, quietly does not), so each verdict the
@@ -332,6 +332,22 @@ class Hosted(unittest.TestCase):
             self.assertEqual(r.returncode, 1)
             self.assertIn("401", r.stdout + r.stderr)
             self.assertNotIn("do-not-print", r.stdout + r.stderr)
+
+    def test_a_token_with_a_stray_line_ending_works_and_is_never_printed(self):
+        with Project(self.state()) as p:
+            r = run("check", p, SUPABASE_ACCESS_TOKEN="tok\r\n", SUPABASE_PROJECT_REF=REF + "\r")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(p.requests[0][1:], (f"/v1/projects/{REF}/config/auth", "Bearer tok"))
+
+    def test_a_malformed_token_or_reference_is_refused_without_being_printed(self):
+        for variable in ("SUPABASE_ACCESS_TOKEN", "SUPABASE_PROJECT_REF"):
+            for bad in ("FAKE1\nFAKE2", "FAKE1\rFAKE2", "FAKE1 FAKE2", "FAKE1\u2014FAKE2"):
+                with self.subTest(variable=variable, bad=bad), Project(self.state()) as p:
+                    r = run("check", p, **{variable: bad})
+                    self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                    self.assertIn(variable, r.stdout)
+                    self.assertNotIn("FAKE", r.stdout + r.stderr)
+                    self.assertEqual(p.requests, [])
 
     def test_missing_token_is_not_a_skip(self):
         r = run("check", env={"SUPABASE_PROJECT_REF": REF})

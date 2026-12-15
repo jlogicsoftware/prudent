@@ -266,13 +266,15 @@ calls carry no language), with the subject naming all three; they carry only `{{
 `{{ .RedirectTo | urlquery }}` and `{{ .Email }}`, so no host (the link is the project's Site URL plus `/auth/confirm`, ADR-170) and no ledger data is in them. A hosted project does not read
 `supabase/config.toml`, so they reach it only through the Management API (or by pasting them into
 Authentication → Email Templates). With `SUPABASE_ACCESS_TOKEN` (a personal access token, minted for the
-session and revoked afterwards) and `SUPABASE_PROJECT_REF` of the environment exported in the shell, and the last two
-run through the loader as above (`sh scripts/with_env_file.sh deploy/persistent.env task …`):
+session and revoked afterwards) and `SUPABASE_PROJECT_REF` of the environment exported in the shell:
 
 ```sh
-task verify:mail-templates          # offline: placeholders, the exact link, hosts, languages, subjects; also in CI
-task verify:mail-templates:hosted   # GET config/auth; fails, naming each field, when the project differs
-task deploy:mail-templates          # refuses unless the Site URL serves /auth/confirm; then PATCH the four fields and compare
+# offline: placeholders, the exact link, hosts, languages, subjects; also in CI
+task verify:mail-templates
+# GET config/auth; fails, naming each field, when the project differs
+sh scripts/with_env_file.sh deploy/persistent.env task verify:mail-templates:hosted
+# refuses unless the Site URL serves /auth/confirm; then PATCH the four fields and compare
+sh scripts/with_env_file.sh deploy/persistent.env task deploy:mail-templates
 ```
 
 **The order, and why the apply step enforces it (ADR-170, #188).** The templates link to `{{ .SiteURL }}/auth/confirm`. Until the

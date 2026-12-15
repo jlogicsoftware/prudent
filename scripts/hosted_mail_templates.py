@@ -36,7 +36,7 @@ password. It cannot prove the relay accepts the login or delivers: only a messag
 
 WHAT THE OUTPUT SHOWS. The sender's messages name a field and a variable, never the relay's host, port, address or
 login. The other messages are not so careful: a Site URL problem prints the Site URL and `WEB_API_URL`, and an API
-failure prints the project's reference. Read the output before pasting it into an issue.
+failure prints the project's reference. The token is never printed. Read the output before pasting it into an issue.
 
 The same files the offline gate checks (`scripts/verify_mail_templates.py`) are the source: the
 subject and `content_path` of every `[auth.email.template.*]` in `supabase/config.toml`. Only
@@ -116,6 +116,7 @@ def differences(want: dict, have: dict) -> list:
     return out
 
 
+PRINTABLE = re.compile(r"^[!-~]+\Z")
 BARE_HTTPS_ORIGIN = re.compile(r"^https://[^/?#\s]+$")
 
 
@@ -195,7 +196,12 @@ def main() -> int:
         print("      Nothing was read or written. The SMTP_* values are the ones the service is deployed with; "
               "see docs/persistent-environment.md section 3.")
         return 2
-    token, ref = os.environ["SUPABASE_ACCESS_TOKEN"], os.environ["SUPABASE_PROJECT_REF"]
+    token, ref = os.environ["SUPABASE_ACCESS_TOKEN"].strip(), os.environ["SUPABASE_PROJECT_REF"].strip()
+    for name, value in (("SUPABASE_ACCESS_TOKEN", token), ("SUPABASE_PROJECT_REF", ref)):
+        # urllib refuses such a value itself, in a traceback that quotes it: the token would be printed.
+        if not PRINTABLE.match(value):
+            print(f"FAIL  {name} holds a space, a line break or another character it cannot have; copy it again")
+            return 2
     url = f"{os.environ.get('SUPABASE_API_URL', DEFAULT_API).rstrip('/')}/v1/projects/{ref}/config/auth"
 
     want = wanted(root)
