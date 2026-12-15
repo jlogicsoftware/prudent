@@ -30,7 +30,7 @@ When two repairs made apart overshoot, `RepairsMadeApartCheck` offers one `undo_
 - **The undo lists the repairs of the group, every repair that saw part of it, and the entries these list; nothing else.** Its id, amount, time and place in the history derive from those, so two devices that hold the same repairs and every entry these
   list write one undo, whatever other ordinary entries only one of them holds.
 - **The overshoot is the sum of exactly those entries.** Every repair brings what it lists to zero, the undo included, when its device held all of it; so an earlier undo is counted and the rest is what is still too much.
-- **The undo's precondition is that the goal's repairs and the entries they list are those shown.** Another repair arriving refuses it; a person's own entry does not. `allocate_deficit` and `withdraw_all` repair the whole envelope and
+- **The undo's precondition is that the goal's repairs and the entries they list are those shown.** Another repair arriving refuses it; a person's own entry does not, a withdrawal of the overshoot by hand included: the undo then takes the goal below zero, which is listed. `allocate_deficit` and `withdraw_all` repair the whole envelope and
   keep reading, listing and checking every entry.
 - **Two groups over the same entries are listed once**, since one undo settles both.
 
@@ -38,6 +38,7 @@ When two repairs made apart overshoot, `RepairsMadeApartCheck` offers one `undo_
 
 - **"computed from all the goal's entries, so two devices that apply it write it once"** (ADR-120, Decision) → **changed** to the repairs and what they list. *Why:* two devices that show the same overshoot need not hold the same ordinary
   entries, and then they wrote it twice.
+- **The undo "computed from all the goal's entries"** (ADR-126, Decision) and **"no test pins what the undo does beside"** an entry no repair read (ADR-126, "Still not covered") → **changed**, for the same reason; tests pin it now.
 
 ### Consequence
 
@@ -47,8 +48,8 @@ When two repairs made apart overshoot, `RepairsMadeApartCheck` offers one `undo_
 - An undo is numbered above the entries it lists only, so it can stand below a person's entry recorded before it on the same device (ADR-141's order, which already allows this between devices).
 - The entries stay append-only and no wording, stored field or derived-id encoding changes; only the entries an undo lists do. An undo written by a build before this one and an undo of the same group by this one have different ids;
   Prudent Local is not released.
-- **Verified:** seven two-device and three-device tests in `budgets_goals_two_devices_test.dart`, five of them red before (an own entry of 200, 500 and 2000; a third repair after an undo; the precondition), one that already passed (two
-  undos of different groups) and one for two groups listed once (red without that rule), and the whole `prudent_local_store` suite. Nothing was seen on a device.
+- **Verified:** eight two-device and three-device tests in `budgets_goals_two_devices_test.dart`. Six fail on the old code: an own entry of 200, 500 and 2000, a third repair after an undo, the precondition, and two groups listed once. Two pass on it
+  and guard the new code: two undos of different groups, and an undo refused once an entry its repairs list arrives. Also the whole `prudent_local_store` suite. Nothing was seen on a device.
 
 ---
 

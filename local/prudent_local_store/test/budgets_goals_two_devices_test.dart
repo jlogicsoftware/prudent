@@ -1087,6 +1087,47 @@ void main() {
       }
     }));
 
+    test('an undo offered before an entry a repair lists has arrived is refused once it arrives, and '
+        'the overshoot is listed again as it is', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      Device.ok(await entry(laptop, withdraw, 800, source: bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      await devices.sync();
+      await apply(devices.laptop, 'goal.envelope_below_zero');
+      final held = {for (final e in Device.ok(devices.phone.store.goalAllocations.list())) e.id};
+      // The phone counts 600 more than the laptop; its ledger would refuse a withdrawal at -500.
+      expect(statusOf(await entry(phone, withdraw, 600, source: bike)), 409);
+      await raw(devices.phone, AllocationKind.ALLOCATION_KIND_WITHDRAW, bike, 600);
+      await apply(devices.phone, 'goal.envelope_below_zero');
+      final written = [
+        for (final e in Device.ok(devices.phone.store.goalAllocations.list()))
+          if (!held.contains(e.id)) e,
+      ];
+      Future<void> deliver(GoalAllocation e) async {
+        final name = 'goal_allocations:${e.id}';
+        final sent = devices.phone.zen.outgoing(name)!;
+        final report = Device.ok(
+          await devices.laptop.zen.receive([ZenIncomingRecord(name, sent.payload, null)]),
+        );
+        expect(report.problems, isEmpty);
+      }
+
+      IntegrityIssue listed() => Device.ok(devices.laptop.integrity().evaluate()).singleWhere(
+        (i) => i.code == 'goal.repairs_made_apart',
+      );
+      await deliver(written.singleWhere((e) => e.compensates.isNotEmpty));
+      final early = listed();
+      expect(early.facts['overshootMinor'], '1100');
+      await deliver(written.singleWhere((e) => e.compensates.isEmpty));
+      expect(await early.actions.single.run(), isA<ZenFailure<Object?>>());
+      expect(listed().facts['overshootMinor'], '500');
+      Device.ok(await listed().actions.single.run());
+      expect(await envelopeOf(devices.laptop), 0);
+    });
+
     test('deficit repairs made apart, and withdrawals from the archived goal made apart after them: '
         'two groups over the same entries are listed once', () async {
       await setUpLedger();
