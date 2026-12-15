@@ -781,7 +781,8 @@ where, with a yes/no answer, and leave the agent's name out of it.
 | The user asks, in any words, to review a change, a branch or a PR | the same reviewers, chosen by the changed files |
 | New user-facing wording is ready to show the user | `l10n-reviewer` first, then its table |
 | The user asks whether something works or looks right on a phone, a Mac or the web | `device-verify` or `visual-verify` |
-| A PR was merged, or the user asks to update documents or tick an issue's boxes | `docs-and-tickets`; *offer* it after a merge when an issue still has open boxes |
+| The user asks to update documents or tick an issue's boxes | `docs-and-tickets` |
+| CI is green on the PR's last commit and no MUST FIX is open | ask one question: merge and clean up? See "The last step" below |
 
 `.claude/hooks/agent_guard.py` enforces the PR rows: it refuses `gh pr create` until every agent that
 the changed files call for has a finished run whose brief names that branch, and it raises the offers
@@ -796,6 +797,26 @@ sees a PR opened on the GitHub site.
 None of this loosens the approvals. The fixes and the document edits these agents lead to are
 committed only after the user agreed: ask once for all of them, when the checks are done. Merging,
 closing an issue and new user-facing wording are asked for too.
+
+**The last step: merge and clean up.** The user should not have to dictate this list. Before asking,
+name every SHOULD FIX that is still open. One yes covers all of the steps below, for this PR and this
+task only:
+
+1. Merge (squash, as `main`'s history has it), then check that `gh pr view <n> --json state` says
+   `MERGED`. If it does not, stop here and delete nothing.
+2. Update `main` in the main checkout with `git pull --ff-only`, only when `main` is checked out there.
+   The user's modified files stay as they are; if they stand in the way, say so and leave it.
+3. Run `docs-and-tickets` when an issue still has open boxes or a document says "not merged yet". An
+   edit to a document is a new branch and PR; closing an issue is asked for.
+4. Remove what this task made: its worktree, its local and remote branch, scratch files, and the
+   processes, simulators, emulators, containers and throwaway resources it started. A squash merge
+   leaves the branch looking unmerged to git, so delete it with `-D` only after its tip equals the
+   PR's `headRefOid`, and remove a worktree only when `git status --short` in it is empty.
+5. Archive this task's own side sessions whose work is merged and whose trees are clean.
+6. Report what was removed, and what was kept and why.
+
+Anything made by the user or by another session is not touched; when it is unclear whose a thing is,
+ask. Work found on the way that is not in the PR is reported, never deleted. No hook enforces this step.
 
 Run the hook tests with `python3 .claude/hooks/test_<name>_guard.py`, for `git`, `skill`, `agent`,
 `verify`, `worktree` and `english`.
