@@ -43,11 +43,11 @@ final class ArchivedGoalMoneyCheck implements IntegrityCheck {
         actions: [
           GoalRepairs.reactivate(store, goal, now),
           if (repaired.incomplete)
-            GoalRepairs.notYet('withdraw_all')
+            GoalRepairs.notYet(GoalRepairs.withdrawAll)
           else
             GoalRepairs.compensate(
               store,
-              code: 'withdraw_all',
+              code: GoalRepairs.withdrawAll,
               goal: goal,
               kind: AllocationKind.ALLOCATION_KIND_WITHDRAW,
               amount: amount,

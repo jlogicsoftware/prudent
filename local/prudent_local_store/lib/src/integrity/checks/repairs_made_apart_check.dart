@@ -13,12 +13,14 @@ import 'goal_repairs.dart';
 /// merged envelope ends beyond it: above zero after two `allocate_deficit`s, money set aside by
 /// nobody, which no other check notices, since a positive envelope is a legitimate state.
 ///
-/// **One sum decides** (ADR-186). Each repair lists what it compensated (`GoalAllocation.compensates`)
-/// and brings that to zero, so a goal's repairs and everything they list add up to zero. They do not
-/// when two repairs were made without seeing each other, whatever kind each is — an undo of an overshoot
-/// and a deficit made good can both take out the same 500 — and the difference is the overshoot,
-/// undone by **one** compensating entry — never a delete, the history is append-only. That entry lists
-/// them all, so the sum is zero again; so does a later repair of the whole envelope.
+/// **One sum decides** (ADR-186), whatever kind each repair is: an undo of an overshoot and a deficit made
+/// good can both take out the same 500. Each repair lists what it compensated
+/// (`GoalAllocation.compensates`). When one of them lists all the others, it settled them. When none does,
+/// the repairs and everything they list should add up to what the goal held after the last repair they all
+/// agree on, plus what the people themselves have put in and taken out since, and never to less than zero
+/// ([RepairedEntries] says how a `withdraw_all` counts). The difference is the overshoot, undone by
+/// **one** compensating entry — never a delete, the history is append-only — which lists them all and so
+/// is the last link.
 ///
 /// **While an entry a repair lists has not arrived, no sum is right** (ADR-186), so no repair of the goal
 /// is written ([GoalRepairs.notYet]). Repairs made apart stay listed meanwhile, without an amount.
@@ -43,7 +45,7 @@ final class RepairsMadeApartCheck implements IntegrityCheck {
     for (final goal in snapshot.goals.values) {
       final repaired = RepairedEntries.of(snapshot.goalAllocations.values, goal.id);
       if (!repaired.madeApart) continue;
-      final RepairedEntries(:held, :latest, :incomplete, sum: overshoot) = repaired;
+      final RepairedEntries(:held, :latest, :incomplete, :overshoot) = repaired;
       yield IntegrityIssue(
         code: 'goal.repairs_made_apart',
         collection: 'goal_allocations',

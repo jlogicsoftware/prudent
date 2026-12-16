@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fixnum/fixnum.dart';
 import 'package:prudent_local_core/prudent_local_core.dart';
 import 'package:zen_core/zen_core.dart';
@@ -30,6 +32,10 @@ import '../integrity_issue.dart';
 /// invariant a merge broke, so it writes through the store's structural rules only. Routing it through
 /// `Ledger.createGoalAllocation` would refuse exactly the repairs that are needed.
 abstract final class GoalRepairs {
+  /// The code of the repair that empties an archived goal. It is part of the entry's id, by which the
+  /// entry is recognised later, so it is never renamed.
+  static const String withdrawAll = 'withdraw_all';
+
   /// The entries that put money into or took it out of [goalId], from [entries].
   static List<GoalAllocation> entriesOf(Iterable<GoalAllocation> entries, String goalId) => [
     for (final e in entries)
@@ -131,7 +137,8 @@ abstract final class GoalRepairs {
       entries.length == ids.length && entries.every((e) => ids.contains(e.id));
 }
 
-/// A goal's repairs and every entry they list (ADR-186): what `RepairsMadeApartCheck` holds to zero.
+/// A goal's repairs and every entry they list (ADR-186): what `RepairsMadeApartCheck` finds an overshoot
+/// in.
 final class RepairedEntries {
   /// Those this device holds.
   final List<GoalAllocation> held;
@@ -144,41 +151,100 @@ final class RepairedEntries {
   /// with one last link; two or more were made apart.
   final List<String> latest;
 
-  /// What [held] adds up to. Every repair brings what it lists to zero, so it is zero unless repairs
-  /// were made apart; it means nothing while [incomplete].
-  final int sum;
+  /// What [held] adds up to beyond what it should ([_due]); below zero when the repairs took out too
+  /// much. Zero when one repair is the last link: it was computed from all the others. It means nothing
+  /// while [incomplete].
+  final int overshoot;
 
-  const RepairedEntries._(this.held, this.incomplete, this.latest, this.sum);
+  const RepairedEntries._(this.held, this.incomplete, this.latest, this.overshoot);
 
   factory RepairedEntries.of(Iterable<GoalAllocation> entries, String goalId) {
     final ofGoal = GoalRepairs.entriesOf(entries, goalId);
-    final listed = {for (final e in ofGoal) ...e.compensates};
-    final repairs = {
+    final repairs = [
       for (final e in ofGoal)
-        if (e.compensates.isNotEmpty) e.id,
-    };
-    final ids = repairs.union(listed);
+        if (e.compensates.isNotEmpty) e,
+    ];
+    final listed = {for (final r in repairs) ...r.compensates};
+    final ids = {for (final r in repairs) r.id, ...listed};
     final held = [
       for (final e in ofGoal)
         if (ids.contains(e.id)) e,
     ];
+    final incomplete = held.length < ids.length;
     return RepairedEntries._(
       held,
-      held.length < ids.length,
-      repairs.difference(listed).toList()..sort(),
-      held.fold(0, (sum, e) => addExact(sum, GoalRepairs.signedFor(e, goalId))),
+      incomplete,
+      [
+        for (final r in repairs)
+          if (!listed.contains(r.id)) r.id,
+      ]..sort(),
+      incomplete ? 0 : subtractExact(_sum(held, goalId), _due(held, repairs, goalId)),
     );
   }
 
-  /// Whether `RepairsMadeApartCheck` lists these: they do not add up to zero, or, while the sum is not
-  /// known, two of them were made apart.
-  bool get madeApart => incomplete ? latest.length > 1 : sum != 0;
+  /// What [held] should add up to: what the *people* did, never below zero.
+  ///
+  /// Two repairs made apart each fill, or empty, what their device read, so together they do it twice.
+  /// Counted is what the goal held after `settled`, the last repair that every other one had read or was
+  /// read by. If some repair had neither read it nor been read by it, the two were made apart, and
+  /// nothing is settled at that point. Added to that are the people's own entries since. Held to zero
+  /// instead, an undo would take out money a person had added before a repair read it.
+  ///
+  /// A `withdraw_all` since then took out what it had read, because a person chose to. Subtracted is what
+  /// was the people's in it, if anything: when their own entries were below zero, what it took out had
+  /// been put in by repairs, and the deficit still counts. Every `withdraw_all` since `settled` had read
+  /// it.
+  static int _due(List<GoalAllocation> held, List<GoalAllocation> repairs, String goalId) {
+    final reads = {for (final r in repairs) r.id: r.compensates.toSet()};
+    GoalAllocation? settled;
+    for (final r in repairs) {
+      final apart = repairs.any(
+        (o) => o.id != r.id && !reads[o.id]!.contains(r.id) && !reads[r.id]!.contains(o.id),
+      );
+      // Two that pass are in one chain, and the later one lists more.
+      if (!apart && (settled == null || r.compensates.length > settled.compensates.length)) {
+        settled = r;
+      }
+    }
+    final before = settled == null ? const <String>{} : {settled.id, ...reads[settled.id]!};
+    final emptied = [
+      for (final r in repairs)
+        if (!before.contains(r.id) && _tookEverything(r, goalId)) reads[r.id]!,
+    ];
+    final counted = [
+      for (final e in held)
+        if (before.contains(e.id) || e.compensates.isEmpty) e,
+    ];
+    final due = _sum(counted, goalId);
+    if (emptied.isEmpty) return math.max(0, due);
+    int theirs(Set<String> read) =>
+        _sum(counted.where((e) => before.contains(e.id) || read.contains(e.id)), goalId);
+    // The largest of each alone and of all together, never their sum: two made apart can have taken
+    // the same money, and a deficit after the first does not bring back what the first took.
+    final taken = [
+      ...emptied,
+      {for (final read in emptied) ...read},
+    ].map(theirs).fold(0, math.max);
+    return math.max(0, subtractExact(due, taken));
+  }
 
-  /// What an envelope of [amount] will hold once the overshoot listed beside it is undone: the entries no
-  /// repair has read. An envelope check lists its own break only if this is one too. Otherwise the undo
-  /// comes first, and a repair of the whole envelope beside it would be a second entry for one
-  /// difference, or would fill it with what a person has put in since; a break of the other kind that
-  /// the undo leaves is listed then. While [incomplete] nothing can be undone, so it is [amount], and
-  /// both are listed.
-  int leftOnceUndone(int amount) => incomplete ? amount : subtractExact(amount, sum);
+  static int _sum(Iterable<GoalAllocation> entries, String goalId) =>
+      entries.fold(0, (sum, e) => addExact(sum, GoalRepairs.signedFor(e, goalId)));
+
+  /// Whether [repair] is a `withdraw_all`. An undo can be a withdrawal too, and the entry does not say
+  /// which it is; its id does, since the repair's code is part of it.
+  static bool _tookEverything(GoalAllocation repair, String goalId) =>
+      repair.kind == AllocationKind.ALLOCATION_KIND_WITHDRAW &&
+      repair.id == DerivedIds.goalRepair(goalId, GoalRepairs.withdrawAll, repair.compensates);
+
+  /// Whether `RepairsMadeApartCheck` lists these: there is an overshoot, or, while it is not known, two
+  /// of them were made apart.
+  bool get madeApart => incomplete ? latest.length > 1 : overshoot != 0;
+
+  /// What an envelope of [amount] will hold once the overshoot listed beside it is undone. An envelope
+  /// check lists its own break only if this is one too. Otherwise the undo comes first, and a repair of
+  /// the whole envelope beside it would be a second entry for one difference, or would fill it with what
+  /// a person has put in since; a break of the other kind that the undo leaves is listed then. While
+  /// [incomplete] nothing can be undone, so it is [amount], and both are listed.
+  int leftOnceUndone(int amount) => incomplete ? amount : subtractExact(amount, overshoot);
 }
