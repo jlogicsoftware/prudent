@@ -87,6 +87,16 @@ abstract final class IntegrityRefusals {
   /// the person.
   static const String unsettled = 'integrity.unsettled';
 
+  /// A repair of a goal found that an entry an earlier repair lists has not arrived from another device
+  /// yet, so its amount would be wrong (ADR-186). Nothing was changed.
+  static const String entriesMissing = 'integrity.entries_missing';
+
+  /// The error that carries [entriesMissing].
+  static const ZenError entriesMissingError = ZenConflictError(
+    "Some of this goal's entries have not arrived yet, so nothing was changed; sync and try again.",
+    internalData: {'code': entriesMissing},
+  );
+
   /// A repair of an occurrence found its payment, or its skip, in a conflict two devices have not
   /// settled yet. Nothing was changed. Not [unsettled], whose words speak of a balance.
   static const String paymentUnsettled = 'integrity.payment_unsettled';

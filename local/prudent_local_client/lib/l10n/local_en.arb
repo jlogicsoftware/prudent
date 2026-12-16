@@ -175,6 +175,7 @@
   "repairIssueGone": "This was resolved or changed on another device, so nothing was changed. Go back and look at the issues again.",
   "repairTargetGone": "What you chose is gone or can no longer take this, so nothing was changed. Go back and look at the issues again.",
   "repairUnsettled": "This balance has conflicts waiting to be resolved, so nothing was changed. Resolve them first.",
+  "repairEntriesMissing": "Some of this goal's entries have not arrived from your other device yet, so nothing was changed. Sync and try again.",
   "repairPaymentUnsettled": "This payment, or its skip, has conflicts waiting to be resolved, so nothing was changed. Resolve them first.",
   "actionUnknown": "{code}: {name}",
   "@actionUnknown": {

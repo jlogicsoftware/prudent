@@ -135,6 +135,7 @@ ZenResult<Object?> _worded(ZenResult<Object?> result, LocalLocalizations t) {
       IntegrityRefusals.issueGone => t.repairIssueGone,
       IntegrityRefusals.targetGone => t.repairTargetGone,
       IntegrityRefusals.unsettled => t.repairUnsettled,
+      IntegrityRefusals.entriesMissing => t.repairEntriesMissing,
       IntegrityRefusals.paymentUnsettled => t.repairPaymentUnsettled,
       _ => null,
     };

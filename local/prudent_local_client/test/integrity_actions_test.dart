@@ -17,6 +17,7 @@ import 'package:prudent_local_client/l10n/pl_store_localizations.dart';
 import 'package:prudent_local_store/prudent_local_store.dart';
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart' as wire;
+import 'package:prudent_proto/generated/prudent/v1/goals.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart' as wire;
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
 import 'package:zen_ui_store/zen_ui_store.dart';
@@ -331,6 +332,58 @@ void main() {
       expect(record.posting.accountId, made.books.account);
       expect(c.writes, 0);
     });
+
+    testWidgets(
+      'a goal repair while an entry an earlier repair lists has not arrived: said in the app\'s words, '
+      'nothing written',
+      (tester) async {
+        final (c, _) = await _open(tester, _l.issueEnvelopeBelowZero, (
+          devices,
+        ) async {
+          final store = devices.phone.prudent;
+          final bike = ok(
+            await devices.phone.ledger.createGoal(
+              wire.CreateGoalRequest(
+                name: 'Bike',
+                currency: 'PLN',
+                targetAmountMinor: Int64(5000),
+              ),
+            ),
+          ).id;
+          final taken = GoalAllocation(
+            id: store.newId(),
+            kind: AllocationKind.ALLOCATION_KIND_WITHDRAW,
+            sourceGoalId: bike,
+            currency: 'PLN',
+            amountMinor: Int64(500),
+            createdAtMs: Int64(1),
+            recordedOrder: Int64(1),
+          );
+          ok(await store.addGoalAllocation(taken));
+          // It made good a deficit of which the other part is still on its way.
+          ok(
+            await store.addGoalAllocation(
+              GoalAllocation(
+                id: store.newId(),
+                kind: AllocationKind.ALLOCATION_KIND_ALLOCATE,
+                targetGoalId: bike,
+                currency: 'PLN',
+                amountMinor: Int64(100),
+                createdAtMs: Int64(2),
+                recordedOrder: Int64(2),
+                compensates: [taken.id, store.newId()]..sort(),
+              ),
+            ),
+          );
+        });
+        await c.ask(_l.actionAllocateDeficit);
+        expect(
+          find.text(_s.issueFailed(_l.repairEntriesMissing)),
+          findsOneWidget,
+        );
+        expect(c.writes, 0);
+      },
+    );
 
     testWidgets(
       'choose_default_account: the picked account becomes the default',

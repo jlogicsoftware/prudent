@@ -403,7 +403,12 @@ void main() {
 
     /// An entry written to [device]'s store directly, as a merge can leave one: the ledger refuses a
     /// withdrawal from a negative envelope and an allocation into an archived goal.
-    Future<void> raw(Device device, AllocationKind kind, String goalId, int amount) async {
+    Future<GoalAllocation> raw(
+      Device device,
+      AllocationKind kind,
+      String goalId,
+      int amount,
+    ) async {
       final entry = GoalAllocation(
         id: device.store.newId(),
         kind: kind,
@@ -416,7 +421,7 @@ void main() {
       } else {
         entry.sourceGoalId = goalId;
       }
-      Device.ok(await device.store.addGoalAllocation(entry));
+      return Device.ok(await device.store.addGoalAllocation(entry));
     }
 
     test('deficits repaired on two devices that read different entries: the overshoot is named and '
@@ -458,8 +463,8 @@ void main() {
       }
     });
 
-    test('an archived goal emptied on two devices that read different entries: both issues clear '
-        'with one repair', () async {
+    test('an archived goal emptied on two devices that read different entries: one issue, '
+        'cleared with one repair', () async {
       await setUpLedger();
       final bike = await goal(laptop);
       await devices.sync();
@@ -473,13 +478,10 @@ void main() {
         Device.ok(await issue.actions.singleWhere((a) => a.code == 'withdraw_all').run());
       }
       await devices.sync();
-      // 1250 - 1200 - 1250 = -1200: below zero, and the two repairs made apart.
-      final issues = Device.ok(devices.laptop.integrity().evaluate());
-      expect(issues.map((i) => i.code).toSet(), {
-        'goal.envelope_below_zero',
-        'goal.repairs_made_apart',
-      });
-      final apart = issues.singleWhere((i) => i.code == 'goal.repairs_made_apart');
+      // 1250 - 1200 - 1250 = -1200: below zero by what the two repairs made apart overshot, and by
+      // nothing else, so it is listed as that and not a second time as a deficit (ADR-186).
+      final apart = Device.ok(devices.laptop.integrity().evaluate()).single;
+      expect(apart.code, 'goal.repairs_made_apart');
       expect(apart.facts['overshootMinor'], '1200');
       Device.ok(await apart.actions.single.run());
       await devices.sync();
@@ -505,7 +507,13 @@ void main() {
         Device.ok(await issue.actions.singleWhere((a) => a.code == 'withdraw_all').run());
       }
       await devices.sync();
-      // The person picks the deficit instead: computed from every entry, the group with them.
+      // 25 more went out since, which no repair read, so the deficit is listed beside the overshoot.
+      // The person picks it: computed from every entry, the group with them.
+      await raw(devices.phone, AllocationKind.ALLOCATION_KIND_WITHDRAW, bike, 25);
+      expect(
+        Device.ok(devices.phone.integrity().evaluate()).map((i) => i.code),
+        unorderedEquals(['goal.envelope_below_zero', 'goal.repairs_made_apart']),
+      );
       final deficit = Device.ok(devices.phone.integrity().evaluate())
           .singleWhere((i) => i.code == 'goal.envelope_below_zero');
       Device.ok(await deficit.actions.single.run());
@@ -1191,6 +1199,16 @@ void main() {
       }
     }));
 
+    /// Hands one entry of [from] to [to] and no other: a sync that has delivered only part.
+    Future<void> deliver(Device from, Device to, GoalAllocation e) async {
+      final name = 'goal_allocations:${e.id}';
+      final sent = from.zen.outgoing(name)!;
+      final report = Device.ok(
+        await to.zen.receive([ZenIncomingRecord(name, sent.payload, null)]),
+      );
+      expect(report.problems, isEmpty);
+    }
+
     test('an undo offered before an entry a repair lists has arrived is refused once it arrives, and '
         'the overshoot is listed again as it is', () async {
       await setUpLedger();
@@ -1210,22 +1228,13 @@ void main() {
         for (final e in Device.ok(devices.phone.store.goalAllocations.list()))
           if (!held.contains(e.id)) e,
       ];
-      Future<void> deliver(GoalAllocation e) async {
-        final name = 'goal_allocations:${e.id}';
-        final sent = devices.phone.zen.outgoing(name)!;
-        final report = Device.ok(
-          await devices.laptop.zen.receive([ZenIncomingRecord(name, sent.payload, null)]),
-        );
-        expect(report.problems, isEmpty);
-      }
-
       IntegrityIssue listed() => Device.ok(devices.laptop.integrity().evaluate()).singleWhere(
         (i) => i.code == 'goal.repairs_made_apart',
       );
-      await deliver(written.singleWhere((e) => e.compensates.isNotEmpty));
+      await deliver(devices.phone, devices.laptop, written.singleWhere((e) => e.compensates.isNotEmpty));
       final early = listed();
-      expect(early.facts['overshootMinor'], '1100');
-      await deliver(written.singleWhere((e) => e.compensates.isEmpty));
+      expect(early.facts['overshootMinor'], isNull, reason: 'not known while the 600 is missing');
+      await deliver(devices.phone, devices.laptop, written.singleWhere((e) => e.compensates.isEmpty));
       expect(await early.actions.single.run(), isA<ZenFailure<Object?>>());
       expect(listed().facts['overshootMinor'], '500');
       Device.ok(await listed().actions.single.run());
@@ -1285,6 +1294,754 @@ void main() {
       Device.ok(await current.run());
       expect(await envelopeOf(three.laptop), 300);
     }));
+
+    // jlogicsoftware/prudent#394.
+    test('a repair that arrives before an entry it lists: no repair is written over the gap, the '
+        'break stays listed, and once the entry is here a person\'s own entry stays whole', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      Device.ok(await entry(laptop, withdraw, 800, source: bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      await devices.sync();
+      await apply(devices.laptop, 'goal.envelope_below_zero');
+      final late = await raw(devices.phone, AllocationKind.ALLOCATION_KIND_WITHDRAW, bike, 600);
+      await apply(devices.phone, 'goal.envelope_below_zero');
+      final repair = Device.ok(devices.phone.store.goalAllocations.list()).singleWhere(
+        (e) => e.compensates.contains(late.id),
+      );
+      await deliver(devices.phone, devices.laptop, repair);
+      Device.ok(await entry(laptop, allocate, 800, target: bike));
+
+      final held = Device.ok(devices.laptop.store.goalAllocations.list()).length;
+      final issue = Device.ok(devices.laptop.integrity().evaluate()).single;
+      expect(issue.code, 'goal.repairs_made_apart');
+      expect(issue.facts, isNot(contains('overshootMinor')));
+      final refused = await issue.actions.single.run();
+      expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.entriesMissing);
+      expect(Device.ok(devices.laptop.store.goalAllocations.list()), hasLength(held));
+
+      await devices.sync();
+      // Shown before the entry came: the amount is known only to a new look at the issues.
+      final stale = await issue.actions.single.run();
+      expect(stale.errorOrNull?.internalData?['code'], IntegrityRefusals.issueGone);
+      for (final device in devices.both) {
+        final listed = Device.ok(device.integrity().evaluate()).single;
+        expect((listed.code, listed.facts['overshootMinor']), ('goal.repairs_made_apart', '500'));
+        Device.ok(await listed.actions.single.run());
+      }
+      // Shown over the gap, refused after it too: it was never computed.
+      expect(await issue.actions.single.run(), isA<ZenFailure<Object?>>());
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(await envelopeOf(device), 800);
+        expect(Device.ok(device.integrity().evaluate()), isEmpty);
+      }
+    });
+
+    for (final archived in [false, true]) {
+      test('while an entry a repair lists is missing, ${archived ? 'an archived goal that holds money '
+                'is listed and not emptied' : 'an envelope below zero is listed and not filled'}', () async {
+        await setUpLedger();
+        final bike = await goal(laptop);
+        Device.ok(await entry(laptop, allocate, 1000, target: bike));
+        await devices.sync();
+        Device.ok(await entry(laptop, withdraw, 800, source: bike));
+        Device.ok(await entry(phone, withdraw, 700, source: bike));
+        await devices.sync();
+        // The phone's repair of 600 reads 100 more than the laptop holds.
+        final late = await raw(devices.phone, AllocationKind.ALLOCATION_KIND_WITHDRAW, bike, 100);
+        await apply(devices.phone, 'goal.envelope_below_zero');
+        final repair = Device.ok(devices.phone.store.goalAllocations.list()).singleWhere(
+          (e) => e.compensates.isNotEmpty,
+        );
+        await deliver(devices.phone, devices.laptop, repair);
+        // Without the 100 the laptop reads 100.
+        expect(await envelopeOf(devices.laptop), 100);
+        if (archived) {
+          final stored = Device.ok(devices.laptop.store.goals.get(bike));
+          Device.ok(
+            await devices.laptop.store.putGoal(
+              stored.deepCopy()..status = GoalState.GOAL_STATE_ARCHIVED,
+            ),
+          );
+        } else {
+          await raw(devices.laptop, AllocationKind.ALLOCATION_KIND_WITHDRAW, bike, 300);
+        }
+        final (issueCode, actionCode) = archived
+            ? ('goal.archived_holds_money', 'withdraw_all')
+            : ('goal.envelope_below_zero', 'allocate_deficit');
+        IntegrityIssue listed() => Device.ok(devices.laptop.integrity().evaluate()).single;
+        IntegrityAction offered() => listed().actions.singleWhere((a) => a.code == actionCode);
+        expect(listed().code, issueCode);
+        final refused = await offered().run();
+        expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.entriesMissing);
+
+        await deliver(devices.phone, devices.laptop, late);
+        if (!archived) Device.ok(await offered().run());
+        expect(await envelopeOf(devices.laptop), 0);
+        expect(Device.ok(devices.laptop.integrity().evaluate()), isEmpty);
+      });
+    }
+
+    // jlogicsoftware/prudent#395.
+    for (final own in [400, 500]) {
+      test('an overshoot undone on one device and absorbed by a deficit repair on the others: named '
+          'across the two kinds, and the $own a person added stays whole', () async {
+        final three = await TwoDevices.create(withTablet: true);
+        try {
+          final [first, second, third] = [for (final d in three.all) Ledger(d.store, clock: tick)];
+          Device.ok(
+            await first.createAccount(
+              wire.CreateAccountRequest(
+                name: 'Wallet',
+                type: wire.AccountType.ACCOUNT_TYPE_CASH,
+                isActive: true,
+                eligibleForGoals: true,
+                balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100000))],
+              ),
+            ),
+          );
+          final bike = await goal(first);
+          Device.ok(await entry(first, allocate, 1000, target: bike));
+          await three.sync();
+          Device.ok(await entry(first, withdraw, 800, source: bike));
+          Device.ok(await entry(second, withdraw, 700, source: bike));
+          await three.sync();
+          // Two repairs from two reads leave 500 too much on every device.
+          await raw(three.phone, AllocationKind.ALLOCATION_KIND_WITHDRAW, bike, 600);
+          await apply(three.laptop, 'goal.envelope_below_zero');
+          await apply(three.phone, 'goal.envelope_below_zero');
+          await three.sync();
+          for (final device in three.all) {
+            expect(await envelopeOf(device), 500);
+          }
+          // The phone and the tablet each take out 500, and the deficit is made good between them.
+          Device.ok(await entry(second, withdraw, 500, source: bike));
+          Device.ok(await entry(third, withdraw, 500, source: bike));
+          for (final device in [three.phone, three.tablet!, three.phone]) {
+            await device.syncNow();
+          }
+          expect(await envelopeOf(three.phone), -500);
+          await apply(three.phone, 'goal.envelope_below_zero');
+          // The laptop, away, adds money by hand and undoes the overshoot.
+          Device.ok(await entry(first, allocate, own, target: bike));
+          await apply(three.laptop, 'goal.repairs_made_apart');
+          await three.sync();
+          for (final device in three.all) {
+            // Below zero when it is less than 500, and still not a deficit to fill: that would take it.
+            expect(await envelopeOf(device), own - 500);
+            final issue = Device.ok(device.integrity().evaluate()).single;
+            expect((issue.code, issue.facts['overshootMinor']), ('goal.repairs_made_apart', '500'));
+            Device.ok(await issue.actions.single.run());
+          }
+          await three.sync();
+          for (final device in three.all) {
+            expect(await envelopeOf(device), own);
+            expect(Device.ok(device.store.goalAllocations.conflicts()), isEmpty);
+            expect(Device.ok(device.integrity().evaluate()), isEmpty);
+          }
+        } finally {
+          await three.dispose();
+        }
+      });
+    }
+
+    test('an archived goal that holds only an overshoot is listed once, and money added after it is '
+        'reactivated is not used to fill what its repairs took out twice', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      final car = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      Device.ok(await entry(laptop, withdraw, 800, source: bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      Device.ok(await laptop.archiveGoal(car));
+      Device.ok(await entry(phone, allocate, 1200, target: car));
+      await devices.sync();
+      await raw(devices.phone, AllocationKind.ALLOCATION_KIND_WITHDRAW, bike, 600);
+      await raw(devices.phone, AllocationKind.ALLOCATION_KIND_ALLOCATE, car, 50);
+      for (final device in devices.both) {
+        for (final issue in Device.ok(device.integrity().evaluate())) {
+          Device.ok(await issue.actions.singleWhere((a) => a.code != 'reactivate_goal').run());
+        }
+      }
+      await devices.sync();
+      // The bike holds 500 nobody put there, and is archived; the car, at -1200, is in use again.
+      final stored = Device.ok(devices.laptop.store.goals.get(bike));
+      Device.ok(
+        await devices.laptop.store.putGoal(
+          stored.deepCopy()..status = GoalState.GOAL_STATE_ARCHIVED,
+        ),
+      );
+      Device.ok(await laptop.reactivateGoal(car));
+      Device.ok(await entry(laptop, allocate, 500, target: car));
+      await devices.sync();
+      for (final device in devices.both) {
+        final issues = Device.ok(device.integrity().evaluate());
+        expect(issues.map((i) => i.code), ['goal.repairs_made_apart', 'goal.repairs_made_apart']);
+        for (final issue in issues) {
+          Device.ok(await issue.actions.single.run());
+        }
+      }
+      await devices.sync();
+      for (final ledger in both()) {
+        expect(
+          {
+            for (final e in Device.ok(await ledger.listGoalEnvelopes()).envelopes)
+              e.goalId: e.amountMinor.toInt(),
+          },
+          {bike: 0, car: 500},
+        );
+      }
+      for (final device in devices.both) {
+        expect(Device.ok(device.integrity().evaluate()), isEmpty);
+      }
+    });
+
+    // jlogicsoftware/prudent#395, "Related".
+    test('an archived goal emptied on one device and its overshoot undone on the other: one issue '
+        'for the one break, and one entry settles it', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      Device.ok(await entry(laptop, withdraw, 800, source: bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      await devices.sync();
+      await raw(devices.phone, AllocationKind.ALLOCATION_KIND_WITHDRAW, bike, 600);
+      for (final device in devices.both) {
+        await apply(device, 'goal.envelope_below_zero');
+      }
+      await devices.sync();
+      // 500 too much, 300 of a person's own, and the goal archived meanwhile: two breaks, both named.
+      Device.ok(await entry(laptop, allocate, 300, target: bike));
+      final stored = Device.ok(devices.laptop.store.goals.get(bike));
+      Device.ok(
+        await devices.laptop.store.putGoal(
+          stored.deepCopy()..status = GoalState.GOAL_STATE_ARCHIVED,
+        ),
+      );
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(
+          Device.ok(device.integrity().evaluate()).map((i) => i.code),
+          unorderedEquals(['goal.archived_holds_money', 'goal.repairs_made_apart']),
+        );
+      }
+      final emptied = Device.ok(devices.laptop.integrity().evaluate()).singleWhere(
+        (i) => i.code == 'goal.archived_holds_money',
+      );
+      Device.ok(await emptied.actions.singleWhere((a) => a.code == 'withdraw_all').run());
+      await apply(devices.phone, 'goal.repairs_made_apart');
+      await devices.sync();
+      // 800 - 800 - 500: one break, and nothing else to choose, so the two devices cannot alternate.
+      for (final device in devices.both) {
+        expect(await envelopeOf(device), -500);
+        final issue = Device.ok(device.integrity().evaluate()).single;
+        expect((issue.code, issue.facts['overshootMinor']), ('goal.repairs_made_apart', '500'));
+        Device.ok(await issue.actions.single.run());
+      }
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(await envelopeOf(device), 0);
+        expect(Device.ok(device.store.goalAllocations.conflicts()), isEmpty);
+        expect(Device.ok(device.integrity().evaluate()), isEmpty);
+      }
+    });
+
+    // ADR-186: an undo takes out what the repairs put in twice, not what people added.
+    test(
+      'two deficits made good apart, each after a person added money there: the undo leaves what '
+      'was added beyond the deficit',
+      () async {
+        await setUpLedger();
+        final bike = await goal(laptop);
+        Device.ok(await entry(laptop, allocate, 1000, target: bike));
+        await devices.sync();
+        for (final ledger in both()) {
+          Device.ok(await entry(ledger, withdraw, 1000, source: bike));
+        }
+        await devices.sync();
+        // At -1000, each adds 900 and has the last 100 made good: 1800 was added against 1000.
+        for (final (device, ledger) in [(devices.laptop, laptop), (devices.phone, phone)]) {
+          Device.ok(await entry(ledger, allocate, 900, target: bike));
+          await apply(device, 'goal.envelope_below_zero');
+        }
+        await devices.sync();
+        for (final device in devices.both) {
+          expect(await envelopeOf(device), 1000);
+          final issue = Device.ok(device.integrity().evaluate()).single;
+          expect((issue.code, issue.facts['overshootMinor']), ('goal.repairs_made_apart', '200'));
+          Device.ok(await issue.actions.single.run());
+        }
+        await devices.sync();
+        for (final device in devices.both) {
+          expect(await envelopeOf(device), 800);
+          expect(Device.ok(device.store.goalAllocations.conflicts()), isEmpty);
+          expect(Device.ok(device.integrity().evaluate()), isEmpty);
+        }
+      },
+    );
+
+    test(
+      'a deficit made good on one device and the archived goal emptied on another: the undo leaves '
+      'what a person added that was not taken out',
+      () async {
+        final three = await TwoDevices.create(withTablet: true);
+        try {
+          final [first, second, third] = [for (final d in three.all) Ledger(d.store, clock: tick)];
+          Device.ok(
+            await first.createAccount(
+              wire.CreateAccountRequest(
+                name: 'Wallet',
+                type: wire.AccountType.ACCOUNT_TYPE_CASH,
+                isActive: true,
+                eligibleForGoals: true,
+                balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100000))],
+              ),
+            ),
+          );
+          final bike = await goal(first);
+          Device.ok(await entry(first, allocate, 1000, target: bike));
+          await three.sync();
+          Device.ok(await entry(third, withdraw, 1000, source: bike));
+          Device.ok(await third.archiveGoal(bike));
+          Device.ok(await entry(first, withdraw, 800, source: bike));
+          Device.ok(await entry(second, withdraw, 700, source: bike));
+          for (final device in [three.laptop, three.phone, three.laptop]) {
+            await device.syncNow();
+          }
+          Device.ok(await entry(first, allocate, 400, target: bike));
+          await apply(three.laptop, 'goal.envelope_below_zero');
+          Device.ok(await entry(second, allocate, 1700, target: bike));
+          for (final device in [three.tablet!, three.phone]) {
+            await device.syncNow();
+          }
+          expect(await envelopeOf(three.phone), 200);
+          final emptied = Device.ok(three.phone.integrity().evaluate()).single;
+          Device.ok(await emptied.actions.singleWhere((a) => a.code == 'withdraw_all').run());
+          await three.sync();
+          Device.ok(await first.reactivateGoal(bike));
+          await three.sync();
+          // 400 of the laptop's person, which nobody took out, and 100 that made good a deficit the
+          // phone's 1700 had covered.
+          for (final device in three.all) {
+            expect(await envelopeOf(device), 500);
+            final issue = Device.ok(device.integrity().evaluate()).single;
+            expect((issue.code, issue.facts['overshootMinor']), ('goal.repairs_made_apart', '100'));
+            Device.ok(await issue.actions.single.run());
+          }
+          await three.sync();
+          for (final device in three.all) {
+            expect(await envelopeOf(device), 400);
+            expect(Device.ok(device.store.goalAllocations.conflicts()), isEmpty);
+            expect(Device.ok(device.integrity().evaluate()), isEmpty);
+          }
+        } finally {
+          await three.dispose();
+        }
+      },
+    );
+
+    test(
+      'two undos made apart, one of two repairs and one of three: the deficit all the repairs had '
+      'read is not forgotten, and no money appears',
+      () async {
+        final three = await TwoDevices.create(withTablet: true);
+        try {
+          final ledgers = [for (final d in three.all) Ledger(d.store, clock: tick)];
+          Device.ok(
+            await ledgers.first.createAccount(
+              wire.CreateAccountRequest(
+                name: 'Wallet',
+                type: wire.AccountType.ACCOUNT_TYPE_CASH,
+                isActive: true,
+                eligibleForGoals: true,
+                balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100000))],
+              ),
+            ),
+          );
+          final bike = await goal(ledgers.first);
+          Device.ok(await entry(ledgers.first, allocate, 1000, target: bike));
+          await three.sync();
+          Device.ok(await entry(ledgers[0], withdraw, 1000, source: bike));
+          Device.ok(await entry(ledgers[1], withdraw, 1000, source: bike));
+          await three.sync();
+          for (final (i, own) in [10, 20, 900].indexed) {
+            Device.ok(await entry(ledgers[i], allocate, own, target: bike));
+            await apply(three.all[i], 'goal.envelope_below_zero');
+          }
+          for (final device in [three.laptop, three.phone, three.laptop]) {
+            await device.syncNow();
+          }
+          await apply(three.laptop, 'goal.repairs_made_apart');
+          for (final device in [three.tablet!, three.phone]) {
+            await device.syncNow();
+          }
+          await apply(three.phone, 'goal.repairs_made_apart');
+          await three.sync();
+          // The people put in 1930 and took out 2000.
+          for (final device in three.all) {
+            final issue = Device.ok(device.integrity().evaluate()).single;
+            expect(issue.code, 'goal.repairs_made_apart');
+            Device.ok(await issue.actions.single.run());
+          }
+          await three.sync();
+          for (final device in three.all) {
+            expect(await envelopeOf(device), 0);
+            expect(Device.ok(device.store.goalAllocations.conflicts()), isEmpty);
+            expect(Device.ok(device.integrity().evaluate()), isEmpty);
+          }
+        } finally {
+          await three.dispose();
+        }
+      },
+    );
+
+    // The goal's -1000 was made good twice by repairs. Emptying the archived goal takes out what the
+    // repairs put in, so it must not count as having paid that deficit off.
+    for (final (choice, codes) in [
+      ('undone and kept', ['undo_overshoot']),
+      ('emptied', ['withdraw_all']),
+      ('undone, then emptied', ['undo_overshoot', 'withdraw_all']),
+    ]) {
+      test('an archived goal $choice on one device while another made the same deficit good: the '
+          'deficit is not forgotten', () async {
+        final three = await TwoDevices.create(withTablet: true);
+        try {
+          final ledgers = [for (final d in three.all) Ledger(d.store, clock: tick)];
+          Device.ok(
+            await ledgers.first.createAccount(
+              wire.CreateAccountRequest(
+                name: 'Wallet',
+                type: wire.AccountType.ACCOUNT_TYPE_CASH,
+                isActive: true,
+                eligibleForGoals: true,
+                balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100000))],
+              ),
+            ),
+          );
+          final bike = await goal(ledgers.first);
+          Device.ok(await entry(ledgers.first, allocate, 1000, target: bike));
+          await three.sync();
+          Device.ok(await entry(ledgers[0], withdraw, 1000, source: bike));
+          Device.ok(await entry(ledgers[1], withdraw, 1000, source: bike));
+          await three.sync();
+          Device.ok(await entry(ledgers[1], allocate, 800, target: bike));
+          await apply(three.phone, 'goal.envelope_below_zero');
+          Device.ok(await entry(ledgers[1], allocate, 50, target: bike));
+          Device.ok(await entry(ledgers[2], allocate, 400, target: bike));
+          await apply(three.tablet!, 'goal.envelope_below_zero');
+          await apply(three.laptop, 'goal.envelope_below_zero');
+          Device.ok(await ledgers.first.archiveGoal(bike));
+          for (final device in [three.laptop, three.phone]) {
+            await device.syncNow();
+          }
+          for (final code in codes) {
+            final actions = [
+              for (final i in Device.ok(three.phone.integrity().evaluate())) ...i.actions,
+            ];
+            Device.ok(await actions.singleWhere((a) => a.code == code).run());
+          }
+          Device.ok(await ledgers[1].reactivateGoal(bike));
+          await three.sync();
+          for (final device in three.all) {
+            await apply(device, 'goal.repairs_made_apart');
+          }
+          await three.sync();
+          // 800, 50 and 400 went in against the -1000.
+          for (final device in three.all) {
+            expect(await envelopeOf(device), 250);
+            expect(Device.ok(device.store.goalAllocations.conflicts()), isEmpty);
+            expect(Device.ok(device.integrity().evaluate()), isEmpty);
+          }
+        } finally {
+          await three.dispose();
+        }
+      });
+    }
+
+    for (final (choice, left) in [('kept', 50), ('emptied again', 0)]) {
+      test(
+        'a goal emptied, reopened, overdrawn and $choice while another device made the first deficit '
+        'good: what was taken out first does not come back',
+        () async {
+          final three = await TwoDevices.create(withTablet: true);
+          try {
+            final [l, p, t] = [for (final d in three.all) Ledger(d.store, clock: tick)];
+            Future<void> both() async {
+              for (final device in [three.laptop, three.phone, three.laptop]) {
+                await device.syncNow();
+              }
+            }
+
+            Future<void> run(String code) async {
+              final actions = [
+                for (final i in Device.ok(three.phone.integrity().evaluate())) ...i.actions,
+              ];
+              Device.ok(await actions.singleWhere((a) => a.code == code).run());
+            }
+
+            Device.ok(
+              await l.createAccount(
+                wire.CreateAccountRequest(
+                  name: 'Wallet',
+                  type: wire.AccountType.ACCOUNT_TYPE_CASH,
+                  isActive: true,
+                  eligibleForGoals: true,
+                  balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100000))],
+                ),
+              ),
+            );
+            final bike = await goal(l);
+            Device.ok(await entry(l, allocate, 1000, target: bike));
+            await three.sync();
+            Device.ok(await entry(l, withdraw, 1000, source: bike));
+            Device.ok(await entry(p, withdraw, 1000, source: bike));
+            await three.sync();
+            Device.ok(await entry(t, allocate, 600, target: bike));
+            await apply(three.tablet!, 'goal.envelope_below_zero');
+            await apply(three.laptop, 'goal.envelope_below_zero');
+            Device.ok(await l.archiveGoal(bike));
+            Device.ok(await entry(p, allocate, 1500, target: bike));
+            await both();
+            await run('withdraw_all');
+            Device.ok(await p.reactivateGoal(bike));
+            Device.ok(await entry(p, allocate, 1000, target: bike));
+            await both();
+            Device.ok(await entry(l, withdraw, 1000, source: bike));
+            Device.ok(await entry(p, withdraw, 800, source: bike));
+            await both();
+            await apply(three.phone, 'goal.envelope_below_zero');
+            await both();
+            Device.ok(await l.archiveGoal(bike));
+            Device.ok(await entry(p, allocate, 50, target: bike));
+            await both();
+            if (left == 0) await run('withdraw_all');
+            Device.ok(await p.reactivateGoal(bike));
+            await three.sync();
+            for (final device in three.all) {
+              await apply(device, 'goal.repairs_made_apart');
+            }
+            await three.sync();
+            for (final device in three.all) {
+              expect(await envelopeOf(device), left);
+              expect(Device.ok(device.store.goalAllocations.conflicts()), isEmpty);
+              expect(Device.ok(device.integrity().evaluate()), isEmpty);
+            }
+          } finally {
+            await three.dispose();
+          }
+        },
+      );
+    }
+
+    // Which of the two 900 paid the deficit off cannot be told, so the undo keeps the one still there,
+    // less what is left of the deficit (ADR-186, Consequence). That can be too much.
+    test('a deficit made good on two devices, and money added and taken out again on a third: the undo '
+        'keeps what the other person added', () async {
+      final three = await TwoDevices.create(withTablet: true);
+      try {
+        final [l, p, t] = [for (final d in three.all) Ledger(d.store, clock: tick)];
+        Device.ok(
+          await l.createAccount(
+            wire.CreateAccountRequest(
+              name: 'Wallet',
+              type: wire.AccountType.ACCOUNT_TYPE_CASH,
+              isActive: true,
+              eligibleForGoals: true,
+              balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100000))],
+            ),
+          ),
+        );
+        final bike = await goal(l);
+        Device.ok(await entry(l, allocate, 1000, target: bike));
+        await three.sync();
+        Device.ok(await entry(l, withdraw, 1000, source: bike));
+        Device.ok(await entry(p, withdraw, 1000, source: bike));
+        await three.sync();
+        Device.ok(await entry(t, allocate, 900, target: bike));
+        await apply(three.tablet!, 'goal.envelope_below_zero');
+        await apply(three.laptop, 'goal.envelope_below_zero');
+        for (final device in [three.laptop, three.phone]) {
+          await device.syncNow();
+        }
+        Device.ok(await entry(p, allocate, 900, target: bike));
+        Device.ok(await l.archiveGoal(bike));
+        for (final device in [three.laptop, three.phone]) {
+          await device.syncNow();
+        }
+        final emptied = Device.ok(three.phone.integrity().evaluate()).single;
+        Device.ok(await emptied.actions.singleWhere((a) => a.code == 'withdraw_all').run());
+        Device.ok(await p.reactivateGoal(bike));
+        await three.sync();
+        for (final device in three.all) {
+          await apply(device, 'goal.repairs_made_apart');
+        }
+        await three.sync();
+        for (final device in three.all) {
+          expect(await envelopeOf(device), 800);
+          expect(Device.ok(device.integrity().evaluate()), isEmpty);
+        }
+      } finally {
+        await three.dispose();
+      }
+    });
+
+    test('an undo another device had not read is not taken for emptying the goal: what people added '
+        'before it stays', () async {
+      final three = await TwoDevices.create(withTablet: true);
+      try {
+        final ledgers = [for (final d in three.all) Ledger(d.store, clock: tick)];
+        final [l, p, t] = ledgers;
+        Device.ok(
+          await l.createAccount(
+            wire.CreateAccountRequest(
+              name: 'Wallet',
+              type: wire.AccountType.ACCOUNT_TYPE_CASH,
+              isActive: true,
+              eligibleForGoals: true,
+              balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64(100000))],
+            ),
+          ),
+        );
+        final bike = await goal(l);
+        Device.ok(await entry(l, allocate, 1000, target: bike));
+        await three.sync();
+        Device.ok(await entry(l, withdraw, 1000, source: bike));
+        Device.ok(await entry(p, withdraw, 1000, source: bike));
+        await three.sync();
+        Device.ok(await entry(t, allocate, 300, target: bike));
+        await apply(three.tablet!, 'goal.envelope_below_zero');
+        for (final (device, ledger) in [(three.laptop, l), (three.phone, p)]) {
+          Device.ok(await entry(ledger, allocate, 900, target: bike));
+          await apply(device, 'goal.envelope_below_zero');
+        }
+        for (final device in [three.laptop, three.phone, three.laptop]) {
+          await device.syncNow();
+        }
+        await apply(three.laptop, 'goal.repairs_made_apart');
+        expect(await envelopeOf(three.laptop), 800);
+        await three.sync();
+        for (final device in three.all) {
+          await apply(device, 'goal.repairs_made_apart');
+        }
+        await three.sync();
+        // 900, 900 and 300 went in against the -1000.
+        for (final device in three.all) {
+          expect(await envelopeOf(device), 1100);
+          expect(Device.ok(device.integrity().evaluate()), isEmpty);
+        }
+      } finally {
+        await three.dispose();
+      }
+    });
+
+    test('after two deficits settled one after the other, only what came after the second is counted',
+        () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      for (final (onLaptop, onPhone) in [(800, 700), (700, 600)]) {
+        Device.ok(await entry(laptop, allocate, 1000, target: bike));
+        await devices.sync();
+        Device.ok(await entry(laptop, withdraw, onLaptop, source: bike));
+        Device.ok(await entry(phone, withdraw, onPhone, source: bike));
+        await devices.sync();
+        await apply(devices.laptop, 'goal.envelope_below_zero');
+        await devices.sync();
+        expect(await envelopeOf(devices.phone), 0);
+      }
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      for (final ledger in both()) {
+        Device.ok(await entry(ledger, withdraw, 1000, source: bike));
+      }
+      await devices.sync();
+      for (final (device, ledger) in [(devices.laptop, laptop), (devices.phone, phone)]) {
+        Device.ok(await entry(ledger, allocate, 900, target: bike));
+        await apply(device, 'goal.envelope_below_zero');
+      }
+      await devices.sync();
+      for (final device in devices.both) {
+        await apply(device, 'goal.repairs_made_apart');
+      }
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(await envelopeOf(device), 800);
+        expect(Device.ok(device.integrity().evaluate()), isEmpty);
+      }
+    });
+
+    test('an archived goal emptied on two devices, each with money added there: all of it stays out',
+        () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 100, target: bike));
+      await devices.sync();
+      for (final (device, own) in [(devices.laptop, 300), (devices.phone, 500)]) {
+        await raw(device, AllocationKind.ALLOCATION_KIND_ALLOCATE, bike, own);
+      }
+      for (final device in devices.both) {
+        // Archived while a stale answer said the goal was empty.
+        final stored = Device.ok(device.store.goals.get(bike));
+        Device.ok(
+          await device.store.putGoal(
+            stored.deepCopy()..status = GoalState.GOAL_STATE_ARCHIVED,
+          ),
+        );
+        final issue = Device.ok(device.integrity().evaluate()).single;
+        Device.ok(await issue.actions.singleWhere((a) => a.code == 'withdraw_all').run());
+      }
+      await devices.sync();
+      // 100, 300 and 500 went in; 400 and 600 came out, the 100 twice.
+      for (final device in devices.both) {
+        expect(await envelopeOf(device), -100);
+        await apply(device, 'goal.repairs_made_apart');
+      }
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(await envelopeOf(device), 0);
+        expect(Device.ok(device.store.goalAllocations.conflicts()), isEmpty);
+        expect(Device.ok(device.integrity().evaluate()), isEmpty);
+      }
+    });
+
+    test('money added after repairs made apart were settled stays when later ones are made apart: what '
+        'was settled is not counted again', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      Device.ok(await entry(laptop, withdraw, 800, source: bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      await devices.sync();
+      await apply(devices.laptop, 'goal.envelope_below_zero');
+      await devices.sync();
+      // Settled at zero. 1000 more goes in and 800 and 700 out apart; 600 is added on each device
+      // after that: less 500, 700 of it is the people's.
+      Device.ok(await entry(laptop, allocate, 1000, target: bike));
+      await devices.sync();
+      Device.ok(await entry(laptop, withdraw, 800, source: bike));
+      Device.ok(await entry(phone, withdraw, 700, source: bike));
+      await devices.sync();
+      for (final device in devices.both) {
+        await raw(device, AllocationKind.ALLOCATION_KIND_ALLOCATE, bike, 400);
+        await apply(device, 'goal.envelope_below_zero');
+        await raw(device, AllocationKind.ALLOCATION_KIND_ALLOCATE, bike, 200);
+      }
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(await envelopeOf(device), 900);
+        await apply(device, 'goal.repairs_made_apart');
+      }
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(await envelopeOf(device), 700);
+        expect(Device.ok(device.integrity().evaluate()), isEmpty);
+      }
+    });
 
     test('money put into a goal archived meanwhile: reactivate it, or withdraw it', () async {
       await setUpLedger();

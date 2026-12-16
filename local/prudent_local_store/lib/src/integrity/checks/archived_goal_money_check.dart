@@ -13,7 +13,8 @@ import 'goal_repairs.dart';
 /// (ADR-050). Offline, one device archives an empty goal while another allocates into it — or
 /// archives it while another still holds money there — and the merge leaves money in a goal nobody
 /// can take it out of. The person reactivates the goal, or withdraws the money: a new `WITHDRAW`
-/// entry, since the history is never edited.
+/// entry, since the history is never edited. Money that undoing the overshoot of repairs made apart
+/// takes out is `RepairsMadeApartCheck`'s alone (ADR-186).
 final class ArchivedGoalMoneyCheck implements IntegrityCheck {
   /// The wall clock the repair is labelled with; it decides nothing.
   final int Function() now;
@@ -31,6 +32,9 @@ final class ArchivedGoalMoneyCheck implements IntegrityCheck {
     for (final goal in snapshot.goals.values) {
       final amount = envelopes[goal.id] ?? 0;
       if (goal.status != GoalState.GOAL_STATE_ARCHIVED || amount <= 0) continue;
+      final read = GoalRepairs.entriesOf(snapshot.goalAllocations.values, goal.id);
+      final repaired = RepairedEntries.of(read, goal.id);
+      if (repaired.leftOnceUndone(amount) <= 0) continue;
       yield IntegrityIssue(
         code: 'goal.archived_holds_money',
         collection: 'goals',
@@ -38,14 +42,17 @@ final class ArchivedGoalMoneyCheck implements IntegrityCheck {
         facts: {'goalId': goal.id, 'currency': goal.currency, 'amountMinor': '$amount'},
         actions: [
           GoalRepairs.reactivate(store, goal, now),
-          GoalRepairs.compensate(
-            store,
-            code: 'withdraw_all',
-            goal: goal,
-            kind: AllocationKind.ALLOCATION_KIND_WITHDRAW,
-            amount: amount,
-            read: GoalRepairs.entriesOf(snapshot.goalAllocations.values, goal.id),
-          ),
+          if (repaired.incomplete)
+            GoalRepairs.notYet(store, GoalRepairs.withdrawAll, goal.id)
+          else
+            GoalRepairs.compensate(
+              store,
+              code: GoalRepairs.withdrawAll,
+              goal: goal,
+              kind: AllocationKind.ALLOCATION_KIND_WITHDRAW,
+              amount: amount,
+              read: read,
+            ),
         ],
       );
     }
