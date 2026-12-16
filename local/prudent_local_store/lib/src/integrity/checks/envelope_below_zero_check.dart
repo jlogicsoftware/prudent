@@ -37,7 +37,7 @@ final class EnvelopeBelowZeroCheck implements IntegrityCheck {
         facts: {'goalId': goal.id, 'currency': goal.currency, 'deficitMinor': '${-amount}'},
         actions: [
           if (repaired.incomplete)
-            GoalRepairs.notYet('allocate_deficit')
+            GoalRepairs.notYet(store, 'allocate_deficit', goal.id)
           else
             GoalRepairs.compensate(
               store,

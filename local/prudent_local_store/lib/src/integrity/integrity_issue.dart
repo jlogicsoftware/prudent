@@ -62,8 +62,7 @@ abstract final class IntegrityRefusals {
   static const String groupGone = 'integrity.group_gone';
 
   /// A repair was offered for a state that no longer holds: another device settled the issue, or
-  /// changed the record, since it was shown, so the repair would have undone that. Also a repair of a
-  /// goal while an entry that an earlier repair lists has not arrived yet (ADR-186).
+  /// changed the record, since it was shown, so the repair would have undone that.
   static const String issueGone = 'integrity.issue_gone';
 
   /// The error that carries [issueGone]. A repair returns it from its precondition, and
@@ -87,6 +86,16 @@ abstract final class IntegrityRefusals {
   /// A repair of a balance found a change to it that two devices disagree about, still waiting for
   /// the person.
   static const String unsettled = 'integrity.unsettled';
+
+  /// A repair of a goal found that an entry an earlier repair lists has not arrived from another device
+  /// yet, so its amount would be wrong (ADR-186). Nothing was changed.
+  static const String entriesMissing = 'integrity.entries_missing';
+
+  /// The error that carries [entriesMissing].
+  static const ZenError entriesMissingError = ZenConflictError(
+    "Some of this goal's entries have not arrived yet, so nothing was changed; sync and try again.",
+    internalData: {'code': entriesMissing},
+  );
 
   /// A repair of an occurrence found its payment, or its skip, in a conflict two devices have not
   /// settled yet. Nothing was changed. Not [unsettled], whose words speak of a balance.

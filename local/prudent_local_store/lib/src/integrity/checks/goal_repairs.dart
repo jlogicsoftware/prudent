@@ -106,12 +106,22 @@ abstract final class GoalRepairs {
     );
   }
 
-  /// The repair [code] while an entry that a repair of the goal lists has not arrived (ADR-186): it is
-  /// offered, so the break stays in the list, and it writes nothing. Its amount would be wrong by what
-  /// is missing, and the entry it wrote would say that it had settled the rest. It stays refused when
-  /// the entry arrives after it was shown: the person looks again and is offered the right amount.
-  static IntegrityAction notYet(String code) =>
-      IntegrityAction.now(code, () async => ZenResult.err(IntegrityRefusals.issueGoneError));
+  /// The repair [code] of [goalId] while an entry that a repair of the goal lists has not arrived
+  /// (ADR-186): it is offered, so the break stays in the list, and it writes nothing. Its amount would be
+  /// wrong by what is missing, and the entry it wrote would say that it had settled the rest. If the
+  /// entry has arrived since it was shown, it is stale like any other: the person looks again and is
+  /// offered the right amount.
+  static IntegrityAction notYet(PrudentLocalStore store, String code, String goalId) =>
+      IntegrityAction.now(
+        code,
+        () async => ZenResult.err(switch (store.goalAllocations.list()) {
+          ZenFailure(:final error) => error,
+          ZenSuccess(:final data) =>
+            RepairedEntries.of(data, goalId).incomplete
+                ? IntegrityRefusals.entriesMissingError
+                : IntegrityRefusals.issueGoneError,
+        }),
+      );
 
   /// Makes [goal] active again — only if it is still exactly the archived goal the issue was read
   /// from, so an edit another device made in between is never written back over.

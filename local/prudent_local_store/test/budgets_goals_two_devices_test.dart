@@ -1319,10 +1319,13 @@ void main() {
       expect(issue.code, 'goal.repairs_made_apart');
       expect(issue.facts, isNot(contains('overshootMinor')));
       final refused = await issue.actions.single.run();
-      expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.issueGone);
+      expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.entriesMissing);
       expect(Device.ok(devices.laptop.store.goalAllocations.list()), hasLength(held));
 
       await devices.sync();
+      // Shown before the entry came: the amount is known only to a new look at the issues.
+      final stale = await issue.actions.single.run();
+      expect(stale.errorOrNull?.internalData?['code'], IntegrityRefusals.issueGone);
       for (final device in devices.both) {
         final listed = Device.ok(device.integrity().evaluate()).single;
         expect((listed.code, listed.facts['overshootMinor']), ('goal.repairs_made_apart', '500'));
@@ -1373,7 +1376,7 @@ void main() {
         IntegrityAction offered() => listed().actions.singleWhere((a) => a.code == actionCode);
         expect(listed().code, issueCode);
         final refused = await offered().run();
-        expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.issueGone);
+        expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.entriesMissing);
 
         await deliver(devices.phone, devices.laptop, late);
         if (!archived) Device.ok(await offered().run());

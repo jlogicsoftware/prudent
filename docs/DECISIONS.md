@@ -37,7 +37,8 @@ The faults ended with a person's own money gone from a goal and no issue listed,
   still counts. Of several, the largest such amount is subtracted, of each alone and of all together, never their sum, since two made apart can have taken the same money. `withdraw_all` is told from an undo by its derived id, which includes
   the repair's code, so nothing new is stored.
 - **No repair is written while an entry that a repair of the goal lists is missing.** This holds for `allocate_deficit` and `withdraw_all` too. The issue stays in the list with its action, and the action is refused with
-  `integrity.issue_gone`. No new wording was added for it, so the person reads "This was resolved or changed on another device, so nothing was changed"; the first half is not true here, and looking again shows the same until the entry arrives.
+  `integrity.entries_missing`. The app says it in words the owner approved in en, uk and pl (`repairEntriesMissing`): some of the goal's entries have not arrived from the other device, sync and try again. If the entry has arrived since the
+  issue was shown, the refusal is `integrity.issue_gone`, and looking again offers the right amount.
   Repairs made apart are listed then without an amount, because none is right.
 - **The envelope's own break is listed beside an overshoot only if one is left once the overshoot is undone.** Then `goal.envelope_below_zero` or `goal.archived_holds_money` is a second, real break. Otherwise only
   `goal.repairs_made_apart` is listed. Offering both let two people choose different entries for one difference and alternate between +500 and -500, and it offered to fill with a person's own money what two repairs had taken out: with 400 added by
@@ -45,7 +46,7 @@ The faults ended with a person's own money gone from a goal and no issue listed,
   The goal's page still offers to reactivate an archived goal whose issue is not listed.
 - **An undo's amount is no longer the plain sum of the entries it lists**, while its id is derived as before, so two builds could write one id with two amounts. Prudent Local is not released, so nothing is migrated.
 - **Unchanged:** entries are append-only; the ids' derivation; two devices that hold the same entries and apply the same repair write one record; an undo leaves alone what no repair read (ADR-185); a person's own entry beside a repair is not
-  listed (ADR-184); no wording.
+  listed (ADR-184).
 
 **Rejected alternative: hide the envelope's own issue whenever repairs made apart are listed.** It also settles, but it hides a second, real break, and it took two rounds more often in a model of random histories.
 
@@ -65,15 +66,15 @@ The faults ended with a person's own money gone from a goal and no issue listed,
   reactivate by hand.
 - **A gap by itself is not listed.** While an entry is missing and one repair lists all the others the device holds, the envelope is off by that entry and nothing says so, unless it is below zero or the goal is archived with money. An overshoot
   listed before such a repair arrived leaves the list meanwhile. No repair is offered then, and it is right again when the entry arrives. Saying it needs an issue with its own
-  words, so #394's criterion that the person can still see that something is wrong is met only in part.
+  words, so #394's criterion that the person can still see that something is wrong is met for a break that is listed, and not for a gap alone.
 - **An undo can leave more than the people put in, when money was added to a deficit a repair had filled and then taken out with `withdraw_all`.** Which money paid the deficit off cannot be told then, so the undo keeps what is still there. At
   -1000, made good on one device, 900 is added on a second and taken out again, and a third adds 900 and makes the last 100 good: the goal ends at 800, where the people's entries less the 900 taken out come to -100. It is never
   more than the people's entries come to when the 900 taken out is not counted. No issue is listed for it; the goal's amount shows it. The mistake chosen in this case is money left set aside, which a person can withdraw, and not the other person's 900 gone.
-- **An older fault is not fixed here:** `withdraw_all` does not check that the goal is still archived. Pressed on an issue shown before another device reactivated the goal, it empties an active goal.
+- **An older fault is not fixed here:** `withdraw_all` does not check that the goal is still archived (jlogicsoftware/prudent#400). Pressed on an issue shown before another device reactivated the goal, it empties an active goal.
 - **Verified:** twenty new tests in `budgets_goals_two_devices_test.dart` (#394, #395 with three devices, the money people added, archived goals emptied once and twice); each fault here was seen red before its fix, and four deliberate breakages of the
   rule each turn a test red. 8 000 random histories of two or three devices on real encrypted stores, with entries delivered in part: no end state below what people had put in, against 2 746 when the same comparison held the sum to zero, and in
   the 4 000 without archiving the goal ended at exactly the people's own sum. They settle in at most two rounds, but for one history where the goal's status was itself in conflict and reactivating it was refused until that was settled.
-  `task test:local-store` (949), the `prudent_local_client` suite (215), the analyzer and `task verify:boundaries` pass. Not seen on a device, and not tried over CloudKit.
+  `task test:local-store` (949), the `prudent_local_client` suite (216, one of them the refusal over a gap on its screen), the analyzer and `task verify:boundaries` pass. Not seen on a device, and not tried over CloudKit.
 
 ---
 

@@ -58,7 +58,7 @@ final class RepairsMadeApartCheck implements IntegrityCheck {
         },
         actions: [
           if (incomplete)
-            GoalRepairs.notYet('undo_overshoot')
+            GoalRepairs.notYet(store, 'undo_overshoot', goal.id)
           else
             GoalRepairs.compensate(
               store,
