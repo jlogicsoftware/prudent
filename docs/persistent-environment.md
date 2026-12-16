@@ -204,7 +204,7 @@ first. A value with a newline or a `${` in it is refused by key name.
 |---|---|---|
 | `DB_PASSWORD` (migrate) | Reset in Supabase, **then** `set migrate`, then a deploy | Never exercised |
 | `APP_DB_PASSWORD` (service) | `set service` plus `task deploy:cloudrun`; the deploy applies it to the role (ADR-066) | Proven on a throwaway Postgres, **not** against a live service |
-| `ZEN_JOBS_TRIGGER_TOKEN` (service) | `set service`, deploy, **then** update the scheduler header: `gcloud scheduler jobs update http prudent-jobs-tick --update-headers="X-Zen-Job-Token=$(GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh get service ZEN_JOBS_TRIGGER_TOKEN)"` | Flag exists in gcloud 587; never run |
+| `ZEN_JOBS_TRIGGER_TOKEN` (service) | `set service`, deploy, **then** update the scheduler header: `gcloud scheduler jobs update http prudent-jobs-tick --update-headers="X-Zen-Job-Token=$(GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh get service ZEN_JOBS_TRIGGER_TOKEN)"` | Flag exists in gcloud 587; never run. The owner's step, not an agent's: the command reads the token |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` (service) | `set service`, then a deploy; the relay's own console issues the new login first | Never exercised |
 | `SUPABASE_KEY` | Not a secret since ADR-085: a plain variable, public by design. Changing it is a new value exported for the next deploy | Unknown |
 | `SUPABASE_SECRET_KEY` (service) | A new secret key in the dashboard (Project Settings → API keys → Secret keys), `set service`, a deploy, **then** delete the old key there | Never exercised |
@@ -213,7 +213,8 @@ first. A value with a newline or a `${` in it is refused by key name.
 **The Secret Manager copy of the database password is the only copy**, unless the owner keeps one.
 For a POC Supabase can reset it, so losing it costs a reset, not the data.
 
-**Known hygiene gaps, reported not fixed:** the scheduler header carries the trigger token on the
+**Known hygiene gaps, reported not fixed:** `gcloud scheduler jobs describe` shows the header, token included (an agent is refused
+it unless `--format` names another field, `.claude/hooks/secret_guard.py`). The scheduler header carries the trigger token on the
 `gcloud` command line (ADR-065), and so does `supabase projects create --db-password`; both are
 visible in the process list while they run. On a personal machine that is small. (The running service used to be handed the DDL role's `DB_USERNAME` and `DB_PASSWORD`; since ADR-172 its file does not hold them, `verify:deploy` fails if it
 does, and since 2026-12-07 the deployed service runs without them.)

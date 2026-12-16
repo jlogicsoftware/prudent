@@ -92,3 +92,9 @@ __pycache__/
 *.csv
 !server/src/test/resources/import/erste/
 !server/src/test/resources/import/erste/statement-*.csv
+
+# A local secrets file is never committed, and a recursive search that honours this file does not read it
+.env
+.env.*
+.envrc
+!.env.example

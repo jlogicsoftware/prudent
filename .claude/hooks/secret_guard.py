@@ -20,6 +20,7 @@ By hand, to learn WHERE a secret leaked without showing it:
 
 from __future__ import annotations
 
+import fnmatch
 import glob
 import json
 import os
@@ -31,13 +32,14 @@ import sys
 # Files other than `.env` whose contents are a secret: signing keys (the Android release keystore, also when named
 # by its variable), the saved logins of the tools the deploy tasks drive, and shell histories.
 OTHER_SECRET_FILES = (r"key\.properties|[\w*-]*\.(?:jks|keystore|p12|p8)|\.netrc|application_default_credentials\.json|"
-                      r"credentials\.db|access_tokens\.db|\.zsh_history|\.bash_history|\$\{?PRUDENT_ANDROID_KEYSTORE\}?")
+                      r"credentials\.db|access_tokens\.db|\.zsh_history|\.bash_history|\.git-credentials|\.pgpass|\$\{?PRUDENT_ANDROID_KEYSTORE\}?")
 # Named only together with their directory: `hosts.yml` and `config.json` alone mean nothing.
 SECRET_LOCATIONS = (r"\.supabase/access-token|\.config/gh/hosts\.yml|\.docker/config\.json|\.m2/settings\.xml|"
+                    r"\.gradle/gradle\.properties|\.codex/auth\.json|\.claude/\.credentials\.json|"
                     r"\.config/gcloud(?:/[^'\"`\s]*)?")
 
 # A whole word that is a path to a secrets file: `.env`, `x/.env.local`; not `.env.example`, `persistent.env`.
-ENV_PATH = re.compile(r"(?:.*/)?\.env(?!\.example)(?:[.*?\[{][^/]*)?")
+ENV_PATH = re.compile(r"(?:.*/)?\.env(?!\.example)(?:rc|[.*?\[{][^/]*)?")
 SECRET_PATH = re.compile(rf"{ENV_PATH.pattern}|(?:.*/)?(?:{OTHER_SECRET_FILES})|.*(?:{SECRET_LOCATIONS})")
 # The same inside program text: a quoted string that ends in the file's name.
 ENV_IN_CODE = re.compile(r"""['"/]\.env(?!\.example)(?:\.[\w-]+|\*)?['"`]""")
@@ -53,7 +55,8 @@ PIPED_SECRET = re.compile(r"\b(?:echo|printf)\b[^;&|\n]*\|(?=\s*(?:[A-Z_]+=\S+\s
                           r"(?:docker login|task zen:secrets:set|gcloud secrets (?:create|versions add)|"
                           r"(?:(?:ba)?sh\s+)?\S*secret_bundle\.sh\s+set)\b)")
 # A login token caught in a variable is not printed; `GH_TOKEN="$(gh auth token ...)"` is how a PR is opened.
-CAPTURED_TOKEN = re.compile(r"""\b(\w+)=("?)\$\((?:gh auth token|gcloud auth print-(?:access|identity)-token)[^()|;&]*\)\2""")
+TOKEN_COMMAND = r"(?:gh auth token|gcloud auth print-(?:access|identity)-token)[^()|;&]*"
+CAPTURED_TOKEN = re.compile(rf"""\b(\w+)=("?)\$\({TOKEN_COMMAND}(?:\|\|\s*{TOKEN_COMMAND})*\)\2""")
 MIN_VALUE = 12  # shorter values ("postgres") are not secrets and would redact ordinary words
 
 SHAPES = [
@@ -71,7 +74,9 @@ HARMLESS = {"test", "[", "[[", "ls", "stat", "rm", "touch", "chmod", "du", "wc",
 INTERPRETERS = re.compile(r"^(python[\d.]*|node|ruby|perl|php|awk|deno|bun|tsx|ts-node|jshell)$")
 SHELLS = {"sh", "bash", "zsh", "dash", "eval"}
 PREFIXES = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "time", "command", "exec", "sudo",
-            "nohup", "env", "xargs"}
+            "nohup", "env", "xargs", "timeout", "gtimeout", "nice", "caffeinate", "stdbuf"}
+# these take options and numbers of their own before the command they run
+WRAPPERS = {"env", "timeout", "gtimeout", "nice", "caffeinate", "stdbuf", "sudo", "xargs"}
 SEPARATORS = set(";&|()\n")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 
@@ -120,8 +125,14 @@ def segments(text: str) -> list[list[str]]:
 
 def strip_prefixes(words: list[str]) -> list[str]:
     """The command proper: without `if`, `env`, `NAME=value` and the like in front of it."""
-    i = 0
-    while i < len(words) - 1 and (words[i] in PREFIXES or re.match(r"^\w+=", words[i])):
+    i, wrapped = 0, False
+    while i < len(words) - 1:
+        word = words[i]
+        name = os.path.basename(word)
+        if name in PREFIXES or re.match(r"^\w+=", word):
+            wrapped = wrapped or name in WRAPPERS
+        elif not (wrapped and re.match(r"^(?:-.*|\d+(?:\.\d+)?[smhd]?)$", word)):
+            break
         i += 1
     return words[i:]
 
@@ -170,22 +181,45 @@ def env_files(cwd: str) -> list[str]:
     return sorted(p for p in found if os.path.isfile(p) and ENV_PATH.fullmatch(p))
 
 
+def option_values(args: list[str], *names: str) -> list[str]:
+    """The values given to any of these options, as `--x=v`, `--x v` or `-xv`."""
+    values = []
+    for i, a in enumerate(args):
+        for n in names:
+            if a == n:
+                values += args[i + 1:i + 2]
+            elif a.startswith(n + "=") or (len(n) == 2 and a.startswith(n) and len(a) > 2):
+                values.append(a[len(n):].lstrip("="))
+    return values
+
+
 def recursive_search_hits_env(words: list[str], cwd: str) -> bool:
-    name = os.path.basename(words[0])
-    flags = [w for w in words[1:] if w.startswith("-")]
+    name, args = os.path.basename(words[0]), words[1:]
+    if name == "git" and args[:1] == ["grep"] and ("--no-index" in args or "--no-exclude-standard" in args):
+        name, args = "grep", ["-r", *args[1:]]
+    flags = [w for w in args if w.startswith("-")]
     short = "".join(f[1:] for f in flags if not f.startswith("--"))
+    if re.search(r"[qlc]", short) or any(f.startswith(("--files", "--quiet", "--count")) for f in flags):
+        return False
     if name in ("grep", "egrep", "fgrep", "ugrep"):
         if not re.search(r"[rR]", short) and "--recursive" not in flags:
             return False
+        include = option_values(args, "--include")
+        if include and not any(fnmatch.fnmatch(".env", g) for g in include):
+            return False
+        if any(fnmatch.fnmatch(".env", g) for g in option_values(args, "--exclude")):
+            return False
     elif name == "rg":
-        if "uu" not in short and "--no-ignore" not in flags:
+        globs = option_values(args, "-g", "--glob")
+        unignored = "uu" in short or any(f.startswith("--no-ignore") for f in flags) or \
+            ("u" in short and "--hidden" in flags) or any("env" in g and not g.startswith("!") for g in globs)
+        if not unignored or any(g.startswith("!") and fnmatch.fnmatch(".env", g[1:]) for g in globs) \
+                or any(f.startswith("--type") for f in flags):
             return False
     else:
         return False
-    if re.search(r"[qlc]", short) or any(f.startswith(("--include", "--files", "--quiet", "--count",
-                                                       "--exclude=.env", "--glob", "--type")) for f in flags):
-        return False
-    paths = [w for w in words[1:] if not w.startswith("-")][1:] or ["."]
+    values = option_values(args, "-g", "--glob", "--include", "--exclude")
+    paths = [w for w in args if not w.startswith("-") and w not in values][1:] or ["."]
     for p in paths:
         base = os.path.realpath(os.path.join(cwd, os.path.expanduser(p)))
         if any(f.startswith(base.rstrip("/") + "/") for f in env_files(cwd)):
@@ -193,12 +227,28 @@ def recursive_search_hits_env(words: list[str], cwd: str) -> bool:
     return False
 
 
+def file_words(words: list[str]) -> list[str]:
+    """The words that can name a file: not `NAME=value` in front of the command, not a search's pattern."""
+    i = 0
+    while i < len(words) and re.match(r"^\w+=", words[i]):
+        i += 1
+    words = words[i:]
+    if words and os.path.basename(words[0]) in ("grep", "egrep", "fgrep", "rg") \
+            and not any(re.match(r"^-[A-Za-z]*[ef]|^--(?:regexp|file)", w) for w in words):
+        for j in range(1, len(words)):
+            if not words[j].startswith("-"):
+                return words[:j] + words[j + 1:]
+    return words
+
+
 def env_use_allowed(words: list[str]) -> bool:
     """May this simple command, which names a secrets file, run? Only if its output cannot hold a value."""
     if any(w in ("<", "<>") and is_env(words[i + 1]) for i, w in enumerate(words[:-1])):
         return False
     # a secrets file that is only written to is not read
-    read = [w for i, w in enumerate(words) if not (i and words[i - 1] in (">", ">>", ">|", "&>"))]
+    out = (">", ">>", ">|", "&>", ">&")
+    read = [w for i, w in enumerate(words) if w not in out and not (i and words[i - 1] in out)
+            and not (w.isdigit() and words[i + 1:i + 2] and words[i + 1] in out)]
     if not any(is_env(w) for w in read):
         return True
     read = strip_prefixes(read)
@@ -240,9 +290,22 @@ def other_source(words: list[str]) -> str | None:
     """Places other than the secrets file that print secrets."""
     text = " ".join(words)
     name = os.path.basename(words[0])
+    # sent to /dev/null, nothing is shown: how a task checks that a login works
+    silent = any(w in (">", "&>") and words[i + 1:i + 2] == ["/dev/null"] and words[i - 1] != "2"
+                 for i, w in enumerate(words))
     if name == "gcloud" and "secrets versions access" in text:
         return "it prints a Secret Manager value"
-    if name == "gcloud" and re.search(r"auth (?:application-default )?print-(?:access|identity)-token|config-helper", text):
+    if name == "gcloud" and re.search(r"\bscheduler jobs (?:describe|list)\b", text):
+        formats = re.findall(r"--format[= ](\S+(?: \S+)*)", text)
+        narrow = formats and re.match(r"^(?:value|table)\(", formats[-1]) and \
+            not re.search(r"header|httpTarget[,)]", formats[-1])
+        if not narrow and ("describe" in words or formats):
+            return "a scheduler job's description holds its token header (use --format='value(state)')"
+    if name == "git" and words[1:3] == ["credential", "fill"]:
+        return "it prints a saved password"
+    if name == "curl" and re.search(r"secretmanager\.googleapis\.com\S*:access", text):
+        return "it prints a Secret Manager value"
+    if not silent and name == "gcloud" and re.search(r"auth (?:application-default )?print-(?:access|identity)-token|config-helper", text):
         return "it prints a login token (capture it: TOKEN=$(...))"
     if (name == "task" and re.search(r"(?:^|\s)zen:secrets:get\b", text)) or \
             ((INTERPRETERS.match(name) or name == "zen-secrets.py") and re.search(r"zen-secrets\.py\b.*\sget\b", text)):
@@ -251,7 +314,7 @@ def other_source(words: list[str]) -> str | None:
         return "it prints a production secret"
     if name in SHELLS and script_args(words, "secret_bundle.sh") and any(re.match(r"^-\w*x", w) for w in words[1:]):
         return "tracing secret_bundle.sh prints the values it reads"
-    if name == "gh" and (words[1:3] == ["auth", "token"] or
+    if name == "gh" and (words[1:3] == ["auth", "token"] and not silent or
                          (words[1:3] == ["auth", "status"] and re.search(r"\s(?:-t|--show-token)\b", text))):
         return "it prints the GitHub token (capture it: GH_TOKEN=$(gh auth token ...))"
     if name == "supabase" and re.search(r"\bprojects api-keys\b|\bsecrets list\b", text):
@@ -261,7 +324,7 @@ def other_source(words: list[str]) -> str | None:
         return why
     if name == "security" and re.search(r"dump-keychain\b.*\s-\w*d", text):
         return "it prints Keychain passwords"
-    if name == "security" and re.search(r"find-(?:generic|internet)-password\b.*\s-[wg]\b", text):
+    if name == "security" and re.search(r"find-(?:generic|internet)-password\b.*\s-\w*[wg]", text):
         return "it prints a Keychain password"
     if name == "curl":
         loud = any(re.match(r"^-[a-zA-Z]*v[a-zA-Z]*$|^--(?:verbose|trace)", w) for w in words[1:])
@@ -281,13 +344,34 @@ def other_source(words: list[str]) -> str | None:
     return None
 
 
+def dumps_environment(words: list[str]) -> bool:
+    """`env` with options and assignments but no command to run."""
+    if not words or os.path.basename(words[0]) != "env":
+        return False
+    rest = iter(words[1:])
+    for word in rest:
+        if word in ("-u", "--unset", "-C", "--chdir"):
+            next(rest, None)
+        elif word in (">", ">>", ">&", "&>"):
+            next(rest, None)
+        elif not (word.startswith("-") or re.match(r"^\w+=", word) or word.isdigit()):
+            return False
+    return True
+
+
 def environment_problem(words: list[str]) -> str | None:
     """A dump of the shell's environment: the operator's deploy tokens are exported there."""
     name, args = os.path.basename(words[0]), words[1:]
     named = [a for a in args if not a.startswith(("-", ">", "<")) and not a.isdigit()]
-    if (words in (["env"], ["env", "-0"])) or (name == "printenv" and not named) \
+    if dumps_environment(words) or (name == "printenv" and not named) \
             or (name in ("export", "declare", "typeset") and not named) or words == ["set"]:
         return "it prints the whole environment (ask for one variable: printenv ZEN_ENV)"
+    if name in ("export", "declare", "typeset") and any(re.match(r"^-\w*p", a) for a in args) \
+            and any(is_secret_name(a) for a in named):
+        return "it prints a secret variable"
+    # BSD flags without a dash: `ps eww` shows each process's environment
+    if name == "ps" and args and (re.match(r"^[a-zA-Z]*e[a-zA-Z]*$", args[0]) or "-E" in args):
+        return "it prints processes' environments"
     if name == "printenv" and any(is_secret_name(a) for a in named):
         return "it prints a secret variable"
     if name in ("echo", "printf") and any(is_secret_name(m.group(0).lstrip("${"))
@@ -343,12 +427,20 @@ def command_problem(command: str, cwd: str, depth: int = 0) -> str | None:
             cwd = os.path.join(cwd, os.path.expanduser(core[1]))
         if INTERPRETERS.match(name) and any(ENV_IN_CODE.search(w) for w in core[1:]):
             return "a script in it reads the secrets file"
+        # `env` is a prefix, so a dump of it is looked for before the prefixes are taken off
+        start = next((i for i, w in enumerate(words) if os.path.basename(w) == "env"), None)
+        if start is not None and dumps_environment(words[start:]):
+            return "it prints the whole environment (ask for one variable: printenv ZEN_ENV)"
+        traced = (name == "set" and any(re.match(r"^-\w*x|^xtrace$", w) for w in core[1:])) or \
+            (name in SHELLS and any(re.match(r"^-\w*x", w) for w in core[1:]))
+        if traced and any(is_secret_name(m.group(0).lstrip("${")) for m in SECRET_VAR.finditer(command)):
+            return "tracing prints the value of a secret variable"
         why = other_source(core)
         if why:
             return why
         if recursive_search_hits_env(core, cwd):
             return "a recursive search here also prints lines of the secrets file (add --exclude='.env*')"
-        if any(is_env(w) for w in words) and not env_use_allowed(words):
+        if any(is_env(w) for w in file_words(words)) and not env_use_allowed(words):
             return "it can print values of the secrets file"
     return None
 

@@ -126,7 +126,12 @@
       "Read(~/.docker/config.json)",
       "Read(~/.m2/settings.xml)",
       "Read(~/.zsh_history)",
-      "Read(~/.bash_history)"
+      "Read(~/.bash_history)",
+      "Read(~/.git-credentials)",
+      "Read(~/.pgpass)",
+      "Read(~/.gradle/gradle.properties)",
+      "Read(~/.codex/auth.json)",
+      "Read(~/.claude/.credentials.json)"
     ]
   },
   "hooks": {
