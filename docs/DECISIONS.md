@@ -136,6 +136,33 @@ its note and refusal would say something untrue and need new wording in three la
 
 ---
 
+## ADR-182 — The hosted mail check refuses to run without the service's relay to compare with
+
+**Date:** 2026-12-15. **Status:** accepted. **Refines:** ADR-181. jlogicsoftware/prudent#186.
+
+### Decision
+
+- **`SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` are required by `scripts/hosted_mail_templates.py`**, like the token and the project reference. One that is missing or blank is exit 2, with every missing
+  variable named, no value printed and no request sent. There is no default for the port, although `deploy:cloudrun` has one (587): an assumed value is not what the service was deployed with.
+- **`apply` (`task deploy:mail-templates`) requires them too**, before it reads or writes. It already refuses a project on another relay (ADR-181) and ends in the same `ok` as the check, so a run that could not ask
+  the question would leave the same false statement behind, after a write.
+- **The task reads no file; the runbook runs it through `scripts/with_env_file.sh deploy/persistent.env`** (ADR-131). The loader also supplies `WEB_API_URL`, so the Site URL is compared with the service origin.
+  *Rejected:* loading the file inside the task. The task serves any environment, and a throwaway project would be compared with the persistent environment's relay without anybody asking for it.
+
+### What this supersedes, and why
+
+- **"for each of `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` that is exported … a run without those variables loaded skips the comparison, so the runbook loads them"** (ADR-181, Decision) → **reversed.** *Why:* the check
+  printed `ok` and exited 0 with the comparison not made, while `CLAUDE.md` said without condition that it fails on another relay. A sentence in a runbook does not make a gate true.
+- **"prints no host or address, so its output can be pasted into an issue"** (the script's docstring) → **narrowed** to the sender's messages. *Why:* a Site URL problem prints the Site URL and `WEB_API_URL`, and an API failure
+  prints the project reference.
+
+### Consequence
+
+- **Verified:** `task test:deploy-origin` and `task verify:mail-templates`. Two of the three new tests in `scripts/test_hosted_mail_templates.py` fail against the script as it was; the third holds that the committed file
+  supplies the three variables. **Not run:** either task against the hosted project.
+
+---
+
 ## ADR-181 — #186 is read criterion by criterion: the hosted check now proves the sender and the one relay, the link criterion is amended, and two live proofs remain
 
 **Date:** 2026-12-09. **Status:** accepted (the check; and, decided by the owner on 2026-12-09, the amended link criterion). **Refines:** ADR-073, ADR-176, ADR-180. jlogicsoftware/prudent#186.

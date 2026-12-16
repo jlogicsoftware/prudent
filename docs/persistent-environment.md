@@ -242,19 +242,20 @@ user in at once (ADR-078, `docs/native-iphone-build.md`).
    into Supabase only; nothing in this repository holds them.
 3. Apply the templates (below).
 
-**Re-running what step 2 set (ADR-181).** With `SUPABASE_ACCESS_TOKEN` and `SUPABASE_PROJECT_REF` in the shell, and `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` in the environment, `task verify:mail-templates:hosted` also fails, naming the field and printing no value, when the project holds no custom SMTP host, login name or
+**Re-running what step 2 set (ADR-181).** With `SUPABASE_ACCESS_TOKEN` and `SUPABASE_PROJECT_REF` exported in the shell:
+
+```sh
+sh scripts/with_env_file.sh deploy/persistent.env task verify:mail-templates:hosted
+```
+
+Besides the templates, it fails, naming the field and not its value, when the project holds no custom SMTP host, login name or
 sender address, when the sender name is not `Prudent`, or when its host, port or address is not the one the service is deployed with (two relays instead of one). It never reads the password,
 and it cannot say whether the relay accepts the login or delivers: only a message can.
 
-`task verify:mail-templates:hosted` does not read `deploy/persistent.env` (it does not go through `scripts/with_env_file.sh`), and the file is `KEY=value` without `export`, so
-naming the variables is not enough. Load them into the shell that runs the task, with no value typed or printed:
-
-```sh
-set -a; . deploy/persistent.env; set +a
-```
-
-**Without those three variables the comparison with the service's relay is skipped, silently**; the checks for a built-in sender, a missing login and the sender name still run. A run that
-did not load them has not shown that the project and the service use one relay.
+The service's relay is `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM`. The task itself reads no file, because it serves any environment; the loader hands it the three from `deploy/persistent.env`, and
+`WEB_API_URL`, which the project's Site URL must then equal. **Without any one of the three the task fails and names the variable** (ADR-182), before it asks the project anything. A variable already
+set in the shell wins over the file, so unset one left over from another environment. `deploy:mail-templates` needs the same variables and refuses the same way, with nothing written.
+Read the output before pasting it anywhere: the sender's lines print no value, but a Site URL problem prints the origins and an API failure prints the project reference.
 
 **The relay in use rewrites every link** to its own tracking redirect (`*.sendibt3.com`) before the person reaches Prudent's page, and adds a
 `List-Unsubscribe` header. The owner accepted that (ADR-176). The same relay is configured for the dormancy warning below.
@@ -265,12 +266,15 @@ calls carry no language), with the subject naming all three; they carry only `{{
 `{{ .RedirectTo | urlquery }}` and `{{ .Email }}`, so no host (the link is the project's Site URL plus `/auth/confirm`, ADR-170) and no ledger data is in them. A hosted project does not read
 `supabase/config.toml`, so they reach it only through the Management API (or by pasting them into
 Authentication → Email Templates). With `SUPABASE_ACCESS_TOKEN` (a personal access token, minted for the
-session and revoked afterwards) and `SUPABASE_PROJECT_REF` of the environment in the shell:
+session and revoked afterwards) and `SUPABASE_PROJECT_REF` of the environment exported in the shell:
 
 ```sh
-task verify:mail-templates          # offline: placeholders, the exact link, hosts, languages, subjects; also in CI
-task verify:mail-templates:hosted   # GET config/auth; fails, naming each field, when the project differs
-task deploy:mail-templates          # refuses unless the Site URL serves /auth/confirm; then PATCH the four fields and compare
+# offline: placeholders, the exact link, hosts, languages, subjects; also in CI
+task verify:mail-templates
+# GET config/auth; fails, naming each field, when the project differs
+sh scripts/with_env_file.sh deploy/persistent.env task verify:mail-templates:hosted
+# refuses unless the Site URL serves /auth/confirm; then PATCH the four fields and compare
+sh scripts/with_env_file.sh deploy/persistent.env task deploy:mail-templates
 ```
 
 **The order, and why the apply step enforces it (ADR-170, #188).** The templates link to `{{ .SiteURL }}/auth/confirm`. Until the
@@ -282,7 +286,7 @@ dead link (`bugeater-quarkus#496` hit this). So, in this order:
    `uri_allow_list`) as above. A wrong Site URL breaks every new link.
 2. Deploy the service (`task deploy:persistent`, owner-run) and run `task verify:deploy`; it now fails when `GET /auth/confirm` is not jZen's
    landing page or the service's `AUTH_REDIRECT_URIS` lacks the native address.
-3. Only then `task deploy:mail-templates`. It reads the project, probes `/auth/confirm` at the project's own Site URL and **sends no write** while the
+3. Only then `task deploy:mail-templates`, through the loader as in the block above. It reads the project, probes `/auth/confirm` at the project's own Site URL and **sends no write** while the
    probe, the Site URL (a bare https origin, equal to `WEB_API_URL` when that is exported) or the Redirect URLs are wrong. The refusal says "Nothing was written".
 
 What this cannot do: it sees the service at the moment of the write, not a rollback afterwards (run `task verify:deploy` after any deploy), and it cannot know a
@@ -299,7 +303,7 @@ enabled (ADR-084 held them back until the sender was settled; it has been since 
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
 **What was and was not tried:** `task deploy:mail-templates` ran on 2026-12-07 and both templates and subjects were read back as the repository's. A
 registration from a browser, and a registration and a recovery from an iPhone, delivered to the Inbox, opened Prudent's page and signed the person in
-(ADR-176). **Setting the new password after a recovery is refused (jZenDev/jZen#357).** No Outlook or Apple Mail client was tried. Locally,
+(ADR-176). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
 a `task run:supabase` inbox shows the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.
 After the three steps above, send a real registration and a real recovery to an address you control, and check that **no address in the mail, the
 browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue opens the app and the person is signed in; record the date, the client
@@ -313,7 +317,7 @@ message, the warning a dormant account must be sent before it can be erased (`do
 "How long it is kept"), so until it is in place nothing in this environment ever expires. Any SMTP
 relay with a submission port and STARTTLS will do; this repository names none, and the choice is the
 owner's. Since 2026-12-07 the sending subdomain is authenticated (SPF and DKIM at the relay; `dkim=pass` and `dmarc=pass` at Gmail, ADR-176), and the service's `SMTP_HOST` and `SMTP_FROM`
-are the relay and sender Supabase uses (`task verify:mail-templates:hosted` with those variables exported compares them). What is left is to send one
+are the relay and sender Supabase uses (`task verify:mail-templates:hosted` compares them). What is left is to send one
 real warning from the service and read it (**the owner's live steps**, below). **That has not been done**: the code and its
 failure paths are tested against a mock and a relay that always fails, and the service has never authenticated
 against the relay (Supabase's sign-in mail goes through it with a login entered in Supabase, which says nothing of the service's). `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
@@ -334,9 +338,8 @@ account the warning goes to.
 
 *B. One dormancy warning, sent by the deployed service through the relay.* The retention cycle warns **every** account that is due (`zen.identity.retention.batch-size`, 500), not one,
 so the first query is the safety check. Run the SQL as the database's DDL login (Supabase's SQL editor, or `psql` with a connection you hold; do not paste the password anywhere).
-1. Load the three `SMTP_*` values and run the check, in one shell: `set -a; . deploy/persistent.env; set +a`, then `task verify:mail-templates:hosted` (with `SUPABASE_ACCESS_TOKEN` and
-   `SUPABASE_PROJECT_REF` already set). Expect `ok`. If the `SMTP_*` variables are not in the environment the comparison with the service's relay is skipped without a word, so check
-   `echo "${SMTP_HOST:+set}"` prints `set` first. If it fails, stop and read what it names.
+1. Load the environment's values into this shell, which steps 5 and 6 need too: `set -a; . deploy/persistent.env; set +a`. Then run `task verify:mail-templates:hosted` (with `SUPABASE_ACCESS_TOKEN`
+   and `SUPABASE_PROJECT_REF` already exported). Expect `ok`. If it fails, stop and read what it names; a variable that was not loaded is named too.
 2. Nobody else is due. Expect `0`:
    ```sql
    select count(*) from users
