@@ -1676,9 +1676,10 @@ class GoalAllocation extends $pb.GeneratedMessage {
   void clearCreatedBy() => $_clearField(9);
 
   /// On a repair entry only (ADR-120): the ids of the goal's entries the repair was computed from,
-  /// sorted. Local-only, immutable with the rest. Two repairs neither of which lists the other were
-  /// made apart — on two devices that read different entries — and together they overshoot zero;
-  /// `RepairsMadeApartCheck` names that and offers one entry that undoes the overshoot.
+  /// sorted. Local-only, immutable with the rest. A repair brings what it lists to zero, so a goal's
+  /// repairs and everything they list add up to zero unless some were made apart, on devices that read
+  /// different entries (ADR-186); `RepairsMadeApartCheck` names that and offers one entry that undoes
+  /// the overshoot.
   @$pb.TagNumber(10)
   $pb.PbList<$core.String> get compensates => $_getList(9);
 

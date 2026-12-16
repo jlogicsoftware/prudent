@@ -62,7 +62,8 @@ abstract final class IntegrityRefusals {
   static const String groupGone = 'integrity.group_gone';
 
   /// A repair was offered for a state that no longer holds: another device settled the issue, or
-  /// changed the record, since it was shown, so the repair would have undone that.
+  /// changed the record, since it was shown, so the repair would have undone that. Also a repair of a
+  /// goal while an entry that an earlier repair lists has not arrived yet (ADR-186).
   static const String issueGone = 'integrity.issue_gone';
 
   /// The error that carries [issueGone]. A repair returns it from its precondition, and

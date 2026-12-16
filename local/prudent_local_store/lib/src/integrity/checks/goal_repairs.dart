@@ -1,4 +1,5 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:prudent_local_core/prudent_local_core.dart';
 import 'package:zen_core/zen_core.dart';
 
 import '../../../generated/prudent_local/v1/store.pb.dart';
@@ -37,20 +38,6 @@ abstract final class GoalRepairs {
         e,
   ];
 
-  /// The repairs of [goalId] among [entries], and the entries they list: what an overshoot is computed
-  /// from (ADR-185).
-  static List<GoalAllocation> repairEntriesOf(Iterable<GoalAllocation> entries, String goalId) {
-    final ofGoal = entriesOf(entries, goalId);
-    final ids = {
-      for (final e in ofGoal)
-        if (e.compensates.isNotEmpty) ...[e.id, ...e.compensates],
-    };
-    return [
-      for (final e in ofGoal)
-        if (ids.contains(e.id)) e,
-    ];
-  }
-
   /// What [entry] adds to [goalId]'s envelope: its amount when it targets the goal, minus it when it
   /// takes from it, nothing otherwise.
   static int signedFor(GoalAllocation entry, String goalId) {
@@ -63,7 +50,7 @@ abstract final class GoalRepairs {
   /// An entry of [kind] and [amount] for [goal] that compensates exactly [read] — the entries the issue
   /// was computed from — written once, and only while what the issue was read from is unchanged:
   /// the goal's entries are still exactly [read]; or, for an undo, which leaves a person's own entries
-  /// alone, the goal's [repairEntriesOf] are still exactly [repairsShown].
+  /// alone ([repairsOnly]), its [RepairedEntries] are.
   static IntegrityAction compensate(
     PrudentLocalStore store, {
     required String code,
@@ -71,10 +58,9 @@ abstract final class GoalRepairs {
     required AllocationKind kind,
     required int amount,
     required List<GoalAllocation> read,
-    List<GoalAllocation>? repairsShown,
+    bool repairsOnly = false,
   }) {
     final ids = {for (final e in read) e.id};
-    final shown = repairsShown == null ? ids : {for (final e in repairsShown) e.id};
     final latest = read.map((e) => e.createdAtMs).reduce((a, b) => a > b ? a : b);
     final entry = GoalAllocation(
       id: DerivedIds.goalRepair(goal.id, code, ids),
@@ -101,10 +87,8 @@ abstract final class GoalRepairs {
             ZenFailure(:final error) => error,
             ZenSuccess(:final data) =>
               _sameIds(
-                    repairsShown == null
-                        ? entriesOf(data, goal.id)
-                        : repairEntriesOf(data, goal.id),
-                    shown,
+                    repairsOnly ? RepairedEntries.of(data, goal.id).held : entriesOf(data, goal.id),
+                    ids,
                   )
                   ? null
                   : const ZenConflictError(
@@ -115,6 +99,13 @@ abstract final class GoalRepairs {
       ),
     );
   }
+
+  /// The repair [code] while an entry that a repair of the goal lists has not arrived (ADR-186): it is
+  /// offered, so the break stays in the list, and it writes nothing. Its amount would be wrong by what
+  /// is missing, and the entry it wrote would say that it had settled the rest. It stays refused when
+  /// the entry arrives after it was shown: the person looks again and is offered the right amount.
+  static IntegrityAction notYet(String code) =>
+      IntegrityAction.now(code, () async => ZenResult.err(IntegrityRefusals.issueGoneError));
 
   /// Makes [goal] active again — only if it is still exactly the archived goal the issue was read
   /// from, so an edit another device made in between is never written back over.
@@ -138,4 +129,56 @@ abstract final class GoalRepairs {
 
   static bool _sameIds(List<GoalAllocation> entries, Set<String> ids) =>
       entries.length == ids.length && entries.every((e) => ids.contains(e.id));
+}
+
+/// A goal's repairs and every entry they list (ADR-186): what `RepairsMadeApartCheck` holds to zero.
+final class RepairedEntries {
+  /// Those this device holds.
+  final List<GoalAllocation> held;
+
+  /// Whether a repair lists an entry this device does not hold: a sync has delivered only part of the
+  /// history, so no sum of it is right, and no repair may be computed from it.
+  final bool incomplete;
+
+  /// The ids of the repairs no other repair lists, sorted. Repairs made one after another are a chain
+  /// with one last link; two or more were made apart.
+  final List<String> latest;
+
+  /// What [held] adds up to. Every repair brings what it lists to zero, so it is zero unless repairs
+  /// were made apart; it means nothing while [incomplete].
+  final int sum;
+
+  const RepairedEntries._(this.held, this.incomplete, this.latest, this.sum);
+
+  factory RepairedEntries.of(Iterable<GoalAllocation> entries, String goalId) {
+    final ofGoal = GoalRepairs.entriesOf(entries, goalId);
+    final listed = {for (final e in ofGoal) ...e.compensates};
+    final repairs = {
+      for (final e in ofGoal)
+        if (e.compensates.isNotEmpty) e.id,
+    };
+    final ids = repairs.union(listed);
+    final held = [
+      for (final e in ofGoal)
+        if (ids.contains(e.id)) e,
+    ];
+    return RepairedEntries._(
+      held,
+      held.length < ids.length,
+      repairs.difference(listed).toList()..sort(),
+      held.fold(0, (sum, e) => addExact(sum, GoalRepairs.signedFor(e, goalId))),
+    );
+  }
+
+  /// Whether `RepairsMadeApartCheck` lists these: they do not add up to zero, or, while the sum is not
+  /// known, two of them were made apart.
+  bool get madeApart => incomplete ? latest.length > 1 : sum != 0;
+
+  /// What an envelope of [amount] will hold once the overshoot listed beside it is undone: the entries no
+  /// repair has read. An envelope check lists its own break only if this is one too. Otherwise the undo
+  /// comes first, and a repair of the whole envelope beside it would be a second entry for one
+  /// difference, or would fill it with what a person has put in since; a break of the other kind that
+  /// the undo leaves is listed then. While [incomplete] nothing can be undone, so it is [amount], and
+  /// both are listed.
+  int leftOnceUndone(int amount) => incomplete ? amount : subtractExact(amount, sum);
 }

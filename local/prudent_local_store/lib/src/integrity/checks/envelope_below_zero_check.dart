@@ -13,7 +13,8 @@ import 'goal_repairs.dart';
 /// envelope held, offline, both write — and the merged envelope is negative, which no device did.
 /// The history is never edited: the repair is a compensating `ALLOCATE` of the deficit, a new entry
 /// on top of the others, which the person chooses — one record however many devices choose it
-/// ([GoalRepairs], ADR-120).
+/// ([GoalRepairs], ADR-120). An envelope that undoing the overshoot of repairs made apart brings to zero
+/// or above is `RepairsMadeApartCheck`'s alone (ADR-186).
 final class EnvelopeBelowZeroCheck implements IntegrityCheck {
   const EnvelopeBelowZeroCheck();
 
@@ -26,20 +27,26 @@ final class EnvelopeBelowZeroCheck implements IntegrityCheck {
     for (final goal in snapshot.goals.values) {
       final amount = envelopes[goal.id] ?? 0;
       if (amount >= 0) continue;
+      final read = GoalRepairs.entriesOf(snapshot.goalAllocations.values, goal.id);
+      final repaired = RepairedEntries.of(read, goal.id);
+      if (repaired.leftOnceUndone(amount) >= 0) continue;
       yield IntegrityIssue(
         code: 'goal.envelope_below_zero',
         collection: 'goals',
         recordId: goal.id,
         facts: {'goalId': goal.id, 'currency': goal.currency, 'deficitMinor': '${-amount}'},
         actions: [
-          GoalRepairs.compensate(
-            store,
-            code: 'allocate_deficit',
-            goal: goal,
-            kind: AllocationKind.ALLOCATION_KIND_ALLOCATE,
-            amount: -amount,
-            read: GoalRepairs.entriesOf(snapshot.goalAllocations.values, goal.id),
-          ),
+          if (repaired.incomplete)
+            GoalRepairs.notYet('allocate_deficit')
+          else
+            GoalRepairs.compensate(
+              store,
+              code: 'allocate_deficit',
+              goal: goal,
+              kind: AllocationKind.ALLOCATION_KIND_ALLOCATE,
+              amount: -amount,
+              read: read,
+            ),
         ],
       );
     }
