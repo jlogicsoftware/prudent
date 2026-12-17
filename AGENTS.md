@@ -176,6 +176,28 @@ consumer that bends them stops being a consumer:
 - **All work happens inside this repository.** Nothing reaches outside the repo root to modify a
   file; anything Prudent depends on arrives as a declared dependency. `../jZen` is read-only.
 
+## Never print a secret, masked or not
+
+Whatever a command prints is stored in the transcript and sent to the model. That covers a `.env` file, a signing
+key (the Android keystore and its passwords), a tool's saved login, a shell history, a container's or the shell's
+environment, a scheduler job's headers, and a Secret Manager value: `scripts/secret_bundle.sh get` included. Masking
+by hand with `sed` or `grep -v` is not allowed either. `.claude/hooks/secret_guard.py` refuses such a command and
+redacts known values and shapes from the output of a command that succeeds (not of a failed one).
+`permissions.deny` also covers signing keys and saved logins; `.env` files are left to the guard, because a deny
+rule there also refuses listing their key names and copying them. Codex does not read that list, and whether it applies the redaction is not verified.
+
+What to do instead: key names only (`cut -d= -f1 .env`), is one set (`echo "${NAME:+set}"`), is a bundle complete
+(`sh scripts/secret_bundle.sh check`), find a leak without showing it (`python3 .claude/hooks/secret_guard.py scan
+PATH...`). A step that needs a value, such as the scheduler header in `docs/persistent-environment.md`, is the
+owner's. `deploy/persistent.env` is not a secret file: it holds public values only; `with_env_file.sh` refuses names
+that look like secrets and `sb_secret_` values, and `scripts/test_with_env_file.py` checks the file.
+
+The guard stops accidents, not an attacker. Saw a secret anyway? Tell the user at once which one and which command
+showed it, and treat it as a production one until proven otherwise. Running the application locally needs no
+production credential and must not be given one: it uses the local Supabase stack, and the mailer is mocked outside
+`%prod`. The operator tasks that do need one (a deploy, `verify:mail-templates:hosted`) take it from the shell and
+never print it.
+
 ## Explaining things
 
 A comment earns its place by saying *why* a constraint exists, in language a reader with no
@@ -240,7 +262,9 @@ were possible today; say it is conversion work instead.
 | `hooks/` | the guards above, their config, and their tests |
 
 Run the hook tests with `python3 .Codex/hooks/test_git_guard.py` and
-`python3 .Codex/hooks/test_skill_guard.py`.
+`python3 .Codex/hooks/test_skill_guard.py`. The secret guard has no Codex copy:
+`.codex/hooks.json` runs `.claude/hooks/secret_guard.py`, and its test is
+`python3 .claude/hooks/test_secret_guard.py`.
 
 Permissions are prefix rules in the tracked `.Codex/settings.json` (read-only git, inspection
 tools, this repo's own build and test entry points). `settings.local.json` is for genuine
