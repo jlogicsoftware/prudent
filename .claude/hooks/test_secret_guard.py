@@ -35,6 +35,11 @@ def post(root, response):
 
 
 REFUSED = [
+    'f=.env; cat "$f"', 'f=supabase/.env.local; head "$f"', 'ks=$PRUDENT_ANDROID_KEYSTORE; base64 "$ks"',
+    "timeout -s KILL 30 sh scripts/secret_bundle.sh get service X", "env -u FOO sh scripts/secret_bundle.sh get service X",
+    "gcloud scheduler jobs describe j --format='value(http_target)'", "grep -rn SECRET . --exclude=.env",
+    "rg -g '*' SECRET", "rg -g '.*' SECRET", "rg -u. SECRET", "rg -uu --type-add 'e:.env*' -t e SECRET",
+    "bash -x scripts/ensure_runtime_login.sh", "FOO=1 env", "sudo env", "timeout 5 env",
     "timeout 30 sh scripts/secret_bundle.sh get service DB_PASSWORD", "nice sh scripts/secret_bundle.sh get service X",
     "caffeinate -i timeout 5m sh scripts/secret_bundle.sh get service X", "/usr/bin/env", "env -u PATH", "env | sort",
     "sh scripts/with_env_file.sh deploy/persistent.env /usr/bin/env", "declare -p SUPABASE_ACCESS_TOKEN",
@@ -101,6 +106,9 @@ REFUSED = [
 ]
 
 ALLOWED = [
+    "rg env", "rg -n env", "rg -w env", "git log --grep env", "ls env", "rm -rf env", "which env",
+    "python3 -m venv env", "git add server/env", "grep -rn SECRET . --exclude='.env*'", "rg -g '*.dart' SECRET",
+    "sh scripts/ensure_runtime_login.sh",
     "cp .env wt/.env 2>/dev/null", 'GH_TOKEN="$(gh auth token --user a || gh auth token)" gh pr create --fill',
     "PRUDENT_ANDROID_KEYSTORE=$HOME/keys/release.jks task build:local:runners:release",
     "grep -n '.env' README.md", "grep -n '.jks' scripts/verify_local_release.py",
@@ -153,6 +161,9 @@ def main():
             os.mkdir(os.path.join(root, d))
         with open(os.path.join(root, ".env"), "w") as fh:
             fh.write(f'# c\nDB_PASSWORD=postgres\nOAUTH_SECRET="{FAKE}"\nSUPABASE_URL=http://localhost:54321\n')
+
+        with open(os.path.join(root, ".env.local"), "w") as fh:
+            fh.write("OTHER_URL=x\n")
 
         for cmd in REFUSED:
             p = pre(root, "Bash", {"command": cmd})

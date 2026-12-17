@@ -123,18 +123,31 @@ def segments(text: str) -> list[list[str]]:
     return [s for s in result if s]
 
 
-def strip_prefixes(words: list[str]) -> list[str]:
-    """The command proper: without `if`, `env`, `NAME=value` and the like in front of it."""
-    i, wrapped = 0, False
+# options whose value is the next word
+VALUED = {"timeout": {"-s", "-k", "--signal", "--kill-after"}, "gtimeout": {"-s", "-k", "--signal", "--kill-after"},
+          "env": {"-u", "--unset", "-C", "--chdir"}, "sudo": {"-u", "-g"}}
+
+
+def command_start(words: list[str]) -> int:
+    """Where the command proper begins: after `if`, `timeout 5`, `NAME=value` and the like."""
+    i, wrappers = 0, set()
     while i < len(words) - 1:
         word = words[i]
         name = os.path.basename(word)
         if name in PREFIXES or re.match(r"^\w+=", word):
-            wrapped = wrapped or name in WRAPPERS
-        elif not (wrapped and re.match(r"^(?:-.*|\d+(?:\.\d+)?[smhd]?)$", word)):
+            wrappers |= {name} & WRAPPERS
+        elif wrappers and any(word in VALUED.get(w, ()) for w in wrappers):
+            i += 1
+        elif not (wrappers and re.match(r"^(?:-.*|\d+(?:\.\d+)?[smhd]?)$", word)):
             break
         i += 1
-    return words[i:]
+    # a valued option may have run past the end: there is always a last word to stand for the command
+    return min(i, max(len(words) - 1, 0))
+
+
+def strip_prefixes(words: list[str]) -> list[str]:
+    """The command proper: without `if`, `env`, `NAME=value` and the like in front of it."""
+    return words[command_start(words):]
 
 
 def substitutions(word: str) -> list[str]:
@@ -201,28 +214,36 @@ def recursive_search_hits_env(words: list[str], cwd: str) -> bool:
     short = "".join(f[1:] for f in flags if not f.startswith("--"))
     if re.search(r"[qlc]", short) or any(f.startswith(("--files", "--quiet", "--count")) for f in flags):
         return False
+    files = env_files(cwd)
     if name in ("grep", "egrep", "fgrep", "ugrep"):
         if not re.search(r"[rR]", short) and "--recursive" not in flags:
             return False
-        include = option_values(args, "--include")
-        if include and not any(fnmatch.fnmatch(".env", g) for g in include):
-            return False
-        if any(fnmatch.fnmatch(".env", g) for g in option_values(args, "--exclude")):
-            return False
+        include, exclude = option_values(args, "--include"), option_values(args, "--exclude")
+        files = [f for f in files
+                 if (not include or any(fnmatch.fnmatch(os.path.basename(f), g) for g in include))
+                 and not any(fnmatch.fnmatch(os.path.basename(f), g) for g in exclude)]
     elif name == "rg":
         globs = option_values(args, "-g", "--glob")
-        unignored = "uu" in short or any(f.startswith("--no-ignore") for f in flags) or \
-            ("u" in short and "--hidden" in flags) or any("env" in g and not g.startswith("!") for g in globs)
-        if not unignored or any(g.startswith("!") and fnmatch.fnmatch(".env", g[1:]) for g in globs) \
-                or any(f.startswith("--type") for f in flags):
+        # any -g that matches a file overrides the ignore rules
+        globbed = [f for f in files for g in globs
+                   if not g.startswith("!") and fnmatch.fnmatch(os.path.basename(f), g)]
+        hidden = "--hidden" in flags or "." in short
+        types = option_values(args, "--type-add")
+        unignored = "uu" in short or any(f.startswith("--no-ignore") for f in flags) or ("u" in short and hidden) \
+            or any("env" in t for t in types)
+        if not unignored:
+            files = globbed
+        elif any(f.startswith("--type") for f in flags) and not any("env" in t for t in types):
             return False
+        files = [f for f in files
+                 if not any(g.startswith("!") and fnmatch.fnmatch(os.path.basename(f), g[1:]) for g in globs)]
     else:
         return False
-    values = option_values(args, "-g", "--glob", "--include", "--exclude")
+    values = option_values(args, "-g", "--glob", "--include", "--exclude", "--type-add", "-t", "--type")
     paths = [w for w in args if not w.startswith("-") and w not in values][1:] or ["."]
     for p in paths:
         base = os.path.realpath(os.path.join(cwd, os.path.expanduser(p)))
-        if any(f.startswith(base.rstrip("/") + "/") for f in env_files(cwd)):
+        if any(f.startswith(base.rstrip("/") + "/") for f in files):
             return True
     return False
 
@@ -232,7 +253,7 @@ def file_words(words: list[str]) -> list[str]:
     i = 0
     while i < len(words) and re.match(r"^\w+=", words[i]):
         i += 1
-    words = words[i:]
+    words = words[i:] or words
     if words and os.path.basename(words[0]) in ("grep", "egrep", "fgrep", "rg") \
             and not any(re.match(r"^-[A-Za-z]*[ef]|^--(?:regexp|file)", w) for w in words):
         for j in range(1, len(words)):
@@ -298,7 +319,7 @@ def other_source(words: list[str]) -> str | None:
     if name == "gcloud" and re.search(r"\bscheduler jobs (?:describe|list)\b", text):
         formats = re.findall(r"--format[= ](\S+(?: \S+)*)", text)
         narrow = formats and re.match(r"^(?:value|table)\(", formats[-1]) and \
-            not re.search(r"header|httpTarget[,)]", formats[-1])
+            not re.search(r"(?i)header|http_?target[,)]", formats[-1])
         if not narrow and ("describe" in words or formats):
             return "a scheduler job's description holds its token header (use --format='value(state)')"
     if name == "git" and words[1:3] == ["credential", "fill"]:
@@ -312,8 +333,10 @@ def other_source(words: list[str]) -> str | None:
         return "it prints a production secret"
     if script_args(words, "secret_bundle.sh")[:1] == ["get"]:
         return "it prints a production secret"
-    if name in SHELLS and script_args(words, "secret_bundle.sh") and any(re.match(r"^-\w*x", w) for w in words[1:]):
-        return "tracing secret_bundle.sh prints the values it reads"
+    if name in SHELLS and any(re.match(r"^-\w*x", w) for w in words[1:]) \
+            and any(script_args(words, script) or words[-1].endswith("/" + script)
+                    for script in ("secret_bundle.sh", "ensure_runtime_login.sh")):
+        return "tracing that script prints the values it reads"
     if name == "gh" and (words[1:3] == ["auth", "token"] and not silent or
                          (words[1:3] == ["auth", "status"] and re.search(r"\s(?:-t|--show-token)\b", text))):
         return "it prints the GitHub token (capture it: GH_TOKEN=$(gh auth token ...))"
@@ -428,8 +451,7 @@ def command_problem(command: str, cwd: str, depth: int = 0) -> str | None:
         if INTERPRETERS.match(name) and any(ENV_IN_CODE.search(w) for w in core[1:]):
             return "a script in it reads the secrets file"
         # `env` is a prefix, so a dump of it is looked for before the prefixes are taken off
-        start = next((i for i, w in enumerate(words) if os.path.basename(w) == "env"), None)
-        if start is not None and dumps_environment(words[start:]):
+        if any(dumps_environment(words[i:]) for i in range(command_start(words) + 1)):
             return "it prints the whole environment (ask for one variable: printenv ZEN_ENV)"
         traced = (name == "set" and any(re.match(r"^-\w*x|^xtrace$", w) for w in core[1:])) or \
             (name in SHELLS and any(re.match(r"^-\w*x", w) for w in core[1:]))
