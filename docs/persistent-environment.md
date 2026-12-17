@@ -162,6 +162,7 @@ gcloud run jobs describe "$SERVICE_NAME-migrate" --project="$GCP_PROJECT" --regi
 #     the next scheduler tick returns 2xx:  gcloud scheduler jobs run prudent-jobs-tick --location="$GCP_REGION" --project="$GCP_PROJECT"
 
 # (d2) While the originals still exist: every value of both files against the secret it came from. Prints names only.
+#     The owner's step, not an agent's: it reads every value (.claude/hooks/secret_guard.py).
 for p in $(for b in service migrate; do for k in $(sh scripts/secret_bundle.sh keys $b); do echo "$b:$k"; done; done); do
   b=${p%%:*}; k=${p#*:}
   old=$(gcloud secrets versions access latest --secret="$k" --project="$GCP_PROJECT") && new=$(sh scripts/secret_bundle.sh get "$b" "$k") || { echo "FAIL  $b $k"; continue; }
@@ -393,6 +394,7 @@ acceptable for this environment's test data. For a service with real users, `--n
 removal would keep the old revision serving; it was not tried. In a shell with the environment's `GCP_PROJECT`, `GCP_REGION` and `SERVICE_NAME`:
 
 ```sh
+# The first two lines read Secret Manager: the owner's step, not an agent's (.claude/hooks/secret_guard.py).
 SUPABASE_URL=$(gcloud secrets versions access latest --secret=SUPABASE_URL --project="$GCP_PROJECT")
 AUTH_REDIRECT_URIS=$(gcloud secrets versions access latest --secret=AUTH_REDIRECT_URIS --project="$GCP_PROJECT")
 export SUPABASE_URL AUTH_REDIRECT_URIS
