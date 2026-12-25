@@ -359,7 +359,7 @@ rows 6.1–6.28, 6.46–6.50, 6.54 in the server's order; the summary, carry-ove
 `Settled.unsettled` keyed by the figure's category, currency or goal; a reset or `ALLOCATE` refused while its figure is unsettled; every
 write rechecking its rule inside the store's turn through jZen's `expect` (#251), edits against the exact version read;
 `EnvelopeBelowZeroCheck` and `ArchivedGoalMoneyCheck`, whose repair entry's id derives from the entries it compensates, so
-two devices applying one repair write one record, and `RepairsMadeApartCheck` undoes two made from different reads (ADR-120), while a repair beside a person's own entry for the same deficit is deliberately not listed (ADR-184), and the undo lists only the repairs and what they read, so a person's own entry that no repair read is not counted in it (ADR-185); all of a goal's repairs, of every kind, are compared by one sum, an undo takes out only what they put in twice and leaves what people added, and no goal repair is written while an entry one of them lists has not arrived (ADR-186, which names what is left: a stale `withdraw_all` empties a goal reactivated elsewhere, and an undo can leave too much after a `withdraw_all`); free money counts an envelope a merge took below zero as zero (ADR-183); `GoalArithmetic` held to `golden/goal_progress.json`; ten parity scenarios (`budget_*`, `carry_over*`, `goal*`, `free_money`) agree with the live server.
+two devices applying one repair write one record, and `RepairsMadeApartCheck` undoes two made from different reads (ADR-120), while a repair beside a person's own entry for the same deficit is deliberately not listed (ADR-184), and the undo lists only the repairs and what they read, so a person's own entry that no repair read is not counted in it (ADR-185); all of a goal's repairs, of every kind, are compared by one sum, an undo takes out only what they put in twice and leaves what people added, and no goal repair is written while an entry one of them lists has not arrived (ADR-186, which names what is left: an undo can leave too much after a `withdraw_all`; `withdraw_all` itself rechecks in its write that the goal is still archived, ADR-190); free money counts an envelope a merge took below zero as zero (ADR-183); `GoalArithmetic` held to `golden/goal_progress.json`; ten parity scenarios (`budget_*`, `carry_over*`, `goal*`, `free_money`) agree with the live server.
 `JZEN_REF` is `9aa2fba` (jZen #364 lets the mail's `/auth/confirm` page carry Prudent's name, icon, colour and Polish, ADR-178; before it `7c5895e`, jZen #359 lets a recovery link set a new password and #363 keeps its migration safe under a Flyway target, ADR-177; before it `26522c5`, jZen #355 keeps a sheet's content above the keyboard, ADR-174; before it `dbdd1ad`, jZen #338, #351 and #353: a code on every sync start failure, a confirmation on an issue action and 44 pt Cupertino segments, ADR-174; `audit.yml` has the same pin; before it `738c9ee`, jZen #335, which retries Maven's wrapper download once before every Maven task, ADR-161, jlogicsoftware/prudent#355, and Prudent's own `server/mvnw` is retried the same way through `mvnw:warm:server`, ADR-165, jlogicsoftware/prudent#366; before it `bc6256f`, jZen #322, the iOS tab bar's contrast, ADR-156; the pin moved from `4fa887a` to `139fcd6` in ADR-125, on to `270590a` in ADR-127, to `24cd68c` in ADR-129, to `fe7d5d1` in ADR-142, to `d13951e` for admin advisory fixes alone and to `f1ecc9a` in ADR-154 for jZen's `zen:secrets:*` tasks (jZen #318) and on to `bc6256f`: `admin/package.json` applies jZen's `query-string` patch from the sibling checkout). Since jZen ADR-089 (proposed upstream) a conflict's sides hold every disputed version, so one device can have several: never index sides by device or count them as devices.
 Unit 7 (ADR-118) is analytics: `Analytics` in `local/prudent_local_store/lib/src/analytics/` answers spend by category and by period with
 `AnalyticsResource`'s semantics (expenses only; a transfer, a correction, income and a refund are not spend; one currency, never
@@ -677,6 +677,29 @@ consumer that bends them stops being a consumer:
 - **All work happens inside this repository.** Nothing reaches outside the repo root to modify a
   file; anything Prudent depends on arrives as a declared dependency. `../jZen` is read-only.
 
+## Never print a secret, masked or not
+
+Whatever a command prints is stored in the transcript and sent to the model. That covers a `.env` file, a signing
+key (the Android keystore and its passwords), a tool's saved login, a shell history, a container's or the shell's
+environment, a scheduler job's headers, and a Secret Manager value: `scripts/secret_bundle.sh get` included. Masking
+by hand with `sed` or `grep -v` is not allowed either. `.claude/hooks/secret_guard.py` refuses such a command and
+redacts known values and shapes from the output of a command that succeeds (not of a failed one).
+`permissions.deny` also covers signing keys and saved logins; `.env` files are left to the guard, because a deny
+rule there also refuses listing their key names and copying them.
+
+What to do instead: key names only (`cut -d= -f1 .env`), is one set (`echo "${NAME:+set}"`), is a bundle complete
+(`sh scripts/secret_bundle.sh check`), find a leak without showing it (`python3 .claude/hooks/secret_guard.py scan
+PATH...`). A step that needs a value, such as the scheduler header in `docs/persistent-environment.md`, is the
+owner's. `deploy/persistent.env` is not a secret file: it holds public values only; `with_env_file.sh` refuses names
+that look like secrets and `sb_secret_` values, and `scripts/test_with_env_file.py` checks the file.
+
+The guard stops accidents, not an attacker. Saw a secret anyway? Tell the user at once which one and which command
+showed it, and treat it as a production one until proven otherwise. Running the application locally needs no
+production credential and must not be given one: it uses the local Supabase stack, and the mailer is mocked outside
+`%prod`. The operator tasks that do need one (a deploy, `verify:mail-templates:hosted`) take it from the shell and
+never print it. No production login is kept between tasks: the owner signs in for the task and revokes after it
+(`docs/persistent-environment.md`, "Operator logins last as long as the task"), so do not expect one or make one.
+
 ## Explaining things
 
 A comment earns its place by saying *why* a constraint exists, in language a reader with no
@@ -832,7 +855,7 @@ reminds, and not at all when the merge was made on the GitHub site, in the app o
 user says that a PR was merged, start from step 2.
 
 Run the hook tests with `python3 .claude/hooks/test_<name>_guard.py`, for `git`, `skill`, `agent`,
-`verify`, `worktree` and `english`.
+`verify`, `worktree`, `english` and `secret`.
 
 Permissions are prefix rules in the tracked `.claude/settings.json` (read-only git, inspection
 tools, this repo's own build and test entry points). `settings.local.json` is for genuine

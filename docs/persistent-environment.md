@@ -50,7 +50,7 @@ One person holds everything, which is the POC's choice rather than a recommendat
 | The Supabase organisation | The database, GoTrue (sign-in), the project's keys | The owner; the sign-in mail goes through the mail relay since 2026-12-07 (section 3), not Supabase's default sender |
 | The Supabase personal access token | Management-API calls (pooler `db_host`, project deletion) | Whoever provisions: minted per session, revoked afterwards, never stored in Secret Manager or Git |
 | The domain's DNS (Cloudflare) | The `HOST` record and the ownership-verification record | The owner |
-| The deployer's machine | `gcloud` login, Docker, the working copy | Whoever deploys; nothing is kept only there |
+| The deployer's machine | `gcloud` login (only while an operator task runs, below), Docker, the working copy | Whoever deploys; nothing is kept only there |
 
 **If a second Owner is ever added:** the project has no Google organisation, so granting
 `roles/owner` to another consumer account with `gcloud projects add-iam-policy-binding` may be
@@ -71,6 +71,43 @@ which is wrong, re-run `task deploy:cloudrun` under that account.
 The **runtime** service account holds `roles/secretmanager.secretAccessor` and nothing else (runbook
 step 1f). It is granted on the project, so it can read every secret in it; that is acceptable only
 because the project holds nothing but this application's secrets. Keep it that way.
+
+### Operator logins last as long as the task (#389)
+
+No login that reaches this environment stays on the deployer's machine between tasks. Coding agents run
+shell commands there under the same user, so a stored login is one they could use. Local development
+needs none: it runs against the local Supabase stack. Every command in this document that reaches Google
+Cloud or the Supabase project is run inside such a window, by the owner.
+
+**Google Cloud.** Sign in before the task, revoke when it is finished, a failed one included:
+
+```sh
+gcloud auth login
+# the task, then its checks: task deploy:persistent, task verify:secrets, a secret_bundle.sh set, ...
+gcloud auth revoke <ACCOUNT>
+```
+
+`gcloud auth list` shows the accounts. Name the one: `--all` also signs out accounts that other projects
+use, and revoking an account signs it out for every project on this machine. If application default
+credentials were ever created here, `gcloud auth application-default revoke` removes them too.
+
+**Supabase.** Do not keep a `supabase login`; run `supabase logout` if one was made. A task that needs the
+Management API takes a personal access token minted for that session, typed so that it stays out of the
+shell history:
+
+```sh
+read -rs SUPABASE_ACCESS_TOKEN && export SUPABASE_ACCESS_TOKEN
+# the task, then:
+unset SUPABASE_ACCESS_TOKEN
+```
+
+Then revoke the token in the dashboard (Account, Access Tokens).
+
+**GitHub** keeps its `gh` login: CI reads no secret but `GITHUB_TOKEN`, the repository holds no Actions
+secrets (checked 2026-12-25), and no workflow deploys. Adding a production secret to CI would change that.
+
+This is a habit, not a boundary. While the window is open, anything running as this user can use the login,
+and the secret guard stops printing a secret, not deploying with one.
 
 ## 3. Secrets and sign-in
 
@@ -162,6 +199,7 @@ gcloud run jobs describe "$SERVICE_NAME-migrate" --project="$GCP_PROJECT" --regi
 #     the next scheduler tick returns 2xx:  gcloud scheduler jobs run prudent-jobs-tick --location="$GCP_REGION" --project="$GCP_PROJECT"
 
 # (d2) While the originals still exist: every value of both files against the secret it came from. Prints names only.
+#     The owner's step, not an agent's: it reads every value (.claude/hooks/secret_guard.py).
 for p in $(for b in service migrate; do for k in $(sh scripts/secret_bundle.sh keys $b); do echo "$b:$k"; done; done); do
   b=${p%%:*}; k=${p#*:}
   old=$(gcloud secrets versions access latest --secret="$k" --project="$GCP_PROJECT") && new=$(sh scripts/secret_bundle.sh get "$b" "$k") || { echo "FAIL  $b $k"; continue; }
@@ -207,7 +245,7 @@ first. A value with a newline or a `${` in it is refused by key name.
 |---|---|---|
 | `DB_PASSWORD` (migrate) | Reset in Supabase, **then** `set migrate`, then a deploy | Never exercised |
 | `APP_DB_PASSWORD` (service) | `set service` plus `task deploy:cloudrun`; the deploy applies it to the role (ADR-066) | Proven on a throwaway Postgres, **not** against a live service |
-| `ZEN_JOBS_TRIGGER_TOKEN` (service) | `set service`, deploy, **then** update the scheduler header: `gcloud scheduler jobs update http prudent-jobs-tick --update-headers="X-Zen-Job-Token=$(GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh get service ZEN_JOBS_TRIGGER_TOKEN)"` | Flag exists in gcloud 587; never run |
+| `ZEN_JOBS_TRIGGER_TOKEN` (service) | `set service`, deploy, **then** update the scheduler header: `gcloud scheduler jobs update http prudent-jobs-tick --update-headers="X-Zen-Job-Token=$(GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh get service ZEN_JOBS_TRIGGER_TOKEN)"` | Flag exists in gcloud 587; never run. The owner's step, not an agent's: the command reads the token |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` (service) | `set service`, then a deploy; the relay's own console issues the new login first | Never exercised |
 | `SUPABASE_KEY` | Not a secret since ADR-085: a plain variable, public by design. Changing it is a new value exported for the next deploy | Unknown |
 | `SUPABASE_SECRET_KEY` (service) | A new secret key in the dashboard (Project Settings → API keys → Secret keys), `set service`, a deploy, **then** delete the old key there | Never exercised |
@@ -216,7 +254,8 @@ first. A value with a newline or a `${` in it is refused by key name.
 **The Secret Manager copy of the database password is the only copy**, unless the owner keeps one.
 For a POC Supabase can reset it, so losing it costs a reset, not the data.
 
-**Known hygiene gaps, reported not fixed:** the scheduler header carries the trigger token on the
+**Known hygiene gaps, reported not fixed:** `gcloud scheduler jobs describe` shows the header, token included (an agent is refused
+it unless `--format` names another field, `.claude/hooks/secret_guard.py`). The scheduler header carries the trigger token on the
 `gcloud` command line (ADR-065), and so does `supabase projects create --db-password`; both are
 visible in the process list while they run. On a personal machine that is small. (The running service used to be handed the DDL role's `DB_USERNAME` and `DB_PASSWORD`; since ADR-172 its file does not hold them, `verify:deploy` fails if it
 does, and since 2026-12-07 the deployed service runs without them.)
@@ -398,6 +437,7 @@ acceptable for this environment's test data. For a service with real users, `--n
 removal would keep the old revision serving; it was not tried. In a shell with the environment's `GCP_PROJECT`, `GCP_REGION` and `SERVICE_NAME`:
 
 ```sh
+# The first two lines read Secret Manager: the owner's step, not an agent's (.claude/hooks/secret_guard.py).
 SUPABASE_URL=$(gcloud secrets versions access latest --secret=SUPABASE_URL --project="$GCP_PROJECT")
 AUTH_REDIRECT_URIS=$(gcloud secrets versions access latest --secret=AUTH_REDIRECT_URIS --project="$GCP_PROJECT")
 export SUPABASE_URL AUTH_REDIRECT_URIS
