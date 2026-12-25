@@ -20,7 +20,7 @@ own — ADR-001 is the first instance.
 ### Decision
 
 - `%prod` sets `quarkus.http.proxy.proxy-address-forwarding=true`, `quarkus.http.proxy.allow-x-forwarded=true` and `zen.ratelimit.forwarded-hops=1`, as jZen's reference application does. Cloud Run ends TLS in front of the server; without the first two the server believed it was asked over `http` and jZen's same-origin rule refused every browser's `POST /api/v1/auth/confirm`.
-- **One probe more in `scripts/check_auth_confirm.py`**, which `verify:deploy` and `deploy:mail-templates` run: after the landing page, it posts a made-up hash with the origin's own `Origin` and requires 401 `invalid_or_expired`. A page that opens had passed while its button failed.
+- **One probe more in `scripts/check_auth_confirm.py`**, which `verify:deploy`, `verify:mail-templates:hosted` and `deploy:mail-templates` run: after the landing page, it posts a made-up hash with the origin's own `Origin` and requires 401 `invalid_or_expired`. A page that opens had passed while its button failed.
 
 ### What this supersedes, and why
 
@@ -29,8 +29,9 @@ own — ADR-001 is the first instance.
 ### Consequence
 
 - A browser's confirmation is accepted from the service's own origin and still refused from any other, including one CORS allows. The service sends `Strict-Transport-Security`, and the rate limiter counts the caller's address instead of the proxy's.
+- **The limiter now keeps something about the caller.** `zen_rate_limit_counters` holds a one-way hash of the address behind each counted sign-up, sign-in and password request for about two days (before, it was the proxy's). `docs/privacy-policy.md` says so.
 - **An edge in front of Cloud Run changes `forwarded-hops`** (`zen.ratelimit.ClientAddress`).
-- **Verified:** `EmailConfirmBehindProxyTest`, which reads the `%prod` lines themselves, failed all four cases before the change and passes after it; the server suite passed (1371 tests), and so did the script tests named above. **Not verified:** the deployed service, which needs a deploy and then a registration finished in a browser.
+- **Verified:** `EmailConfirmBehindProxyTest`, which reads the `%prod` lines themselves, passes; three of its four cases failed before the change, and the fourth holds that another origin stays refused; the server suite passed (1371 tests), and so did the script tests named above. **Not verified:** the deployed service, which needs a deploy and then a registration finished in a browser.
 
 ---
 
@@ -45,7 +46,7 @@ own — ADR-001 is the first instance.
 
 ### What was seen
 
-- **The deploy (2026-12-09, `cee5226`).** `task deploy:persistent` from a fresh pair of clones (ADR-175's sequence, which had not been run end to end), because the main checkout held the owner's uncommitted files. `verify:deploy` passed; the service and the migration job each mount their own bundle and only that, so the second volume of ADR-179 is gone with `--clear-volume-mounts`. The registry cleanup went from 33 versions to 30. The summary of `deploy:cloudrun` in `Taskfile.yml` still says the sequence has not been run.
+- **The deploy (2026-12-09, `cee5226`).** `task deploy:persistent` from a fresh pair of clones (ADR-175's sequence, which had not been run end to end), because the main checkout held the owner's uncommitted files. `verify:deploy` passed; the service and the migration job each mount their own bundle and only that, so the second volume of ADR-179 is gone with `--clear-volume-mounts`. The registry cleanup went from 33 versions to 30. The summary of `deploy:cloudrun` in `Taskfile.yml`, which said the sequence had not been run, now records this run.
 - **Before the tick:** nobody was due and no account carried a warning mark; after ageing the one account, exactly one was due.
 - **The warning (2026-12-25, 16:28:15 UTC):** the service logged `Dormancy FIRST warning delivered`, `deletion_warning_sent_at` was stamped, and the job ended `SUCCESS`.
 - **The mail, at Gmail:** `dkim=pass` for the sending subdomain, `spf=pass` for the relay's bounce domain, `dmarc=pass` (`p=none`). English, the 30-day text, no ledger data. The subject names Prudent.

@@ -288,7 +288,7 @@ dead link (`bugeater-quarkus#496` hit this). So, in this order:
    `prudent://auth-callback` in its Redirect URLs (jZen ADR-019), with the same `PATCH` on `config/auth` (`site_url`,
    `uri_allow_list`) as above. A wrong Site URL breaks every new link.
 2. Deploy the service (`task deploy:persistent`, owner-run) and run `task verify:deploy`; it now fails when `GET /auth/confirm` is not jZen's
-   landing page or the service's `AUTH_REDIRECT_URIS` lacks the native address.
+   landing page, when a browser's confirmation is refused (ADR-188) or when the service's `AUTH_REDIRECT_URIS` lacks the native address.
 3. Only then `task deploy:mail-templates`, through the loader as in the block above. It reads the project, probes `/auth/confirm` at the project's own Site URL and **sends no write** while the
    probe, the Site URL (a bare https origin, equal to `WEB_API_URL` when that is exported) or the Redirect URLs are wrong. The refusal says "Nothing was written".
 
@@ -305,8 +305,8 @@ because nothing in Prudent can send them, and the password-changed and e-mail-ch
 enabled (ADR-084 held them back until the sender was settled; it has been since 2026-12-07, and nobody has decided to enable them), all in ADR-084. Locally, `task run:supabase` shows the recovery
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
 **What was and was not tried:** `task deploy:mail-templates` ran on 2026-12-07 and both templates and subjects were read back as the repository's. A
-registration from a browser, and a registration and a recovery from an iPhone, delivered to the Inbox, opened Prudent's page and signed the person in
-(ADR-176). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
+registration and a recovery from an iPhone were delivered to the Inbox, opened Prudent's page and signed the person in
+(ADR-176). A registration confirmed from a browser was refused with 403 (ADR-188, fixed in the repository and not deployed). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
 a `task run:supabase` inbox shows the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.
 After the three steps above, send a real registration and a real recovery to an address you control, and check that **no address in the mail, the
 browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue opens the app and the person is signed in; record the date, the client
@@ -325,6 +325,9 @@ so the service's own login works. The final warning has not been sent on this en
 holds none of the nine as a variable (nor the DDL pair in that file); it does not send a message. Supabase Auth's own mail uses the same relay (above); it rewrites links,
 and the warning's link is rewritten too; it ends at the service's origin. The warning's `From` carries no display name, and the relay adds a
 one-click `List-Unsubscribe` to it; what the relay does with later mail to an address that used it has not been checked (ADR-187).
+
+**Until ADR-188 is deployed, `verify:deploy`, `verify:mail-templates:hosted` and `deploy:mail-templates` fail on this environment**: each
+posts a confirmation and is refused with 403.
 
 **The owner's live steps for #186 (ADR-181).** Part B was run on 2026-12-25; part A (Outlook) was waived by the owner and has not been run
 (ADR-187 records where the run left these steps). They are kept to repeat the check. Placeholders are in `<angle brackets>` or are the shell variables of
@@ -646,7 +649,7 @@ the deploy cleanup's dry run, real run and rerun: three old revisions deleted, f
 the move from nine secrets to the two bundles, Cloud Run mounting each file where Quarkus reads it, the job migrating as the DDL role and the
 service serving without it, a forced scheduler tick answered 200, the in-app erasure deleting a sign-in record on the deployed service, and the
 cleanup deleting registry versions. **And (ADR-176, 2026-12-07):** sign-in mail through the relay with Prudent's templates, DKIM and DMARC passing at
-Gmail, and a registration finished from a browser and from an iPhone. Password recovery was run and **failed** at saving the new password.
+Gmail, and a registration finished from an iPhone (a browser's confirmation was refused, ADR-188). Password recovery was run and **failed** at saving the new password.
 **And (ADR-180, 2026-12-08):** password recovery finished from the iPhone, the new password signing in.
 
 **Documented by the provider, not tried here:** domain mappings and their region list; the

@@ -31,7 +31,8 @@ import org.junit.jupiter.api.Test;
  * link failed in every browser. A native client sends no {@code Origin} and never showed it.
  *
  * <p>The profile takes the proxy settings from the {@code %prod} lines of {@code
- * application.properties} itself, so removing them there fails this class.
+ * application.properties} itself, so removing them there fails this class. {@code allow-x-forwarded}
+ * alone is not held: Quarkus reads these headers without it once forwarding is on.
  */
 @QuarkusTest
 @TestProfile(EmailConfirmBehindProxyTest.DeployedProxySettings.class)

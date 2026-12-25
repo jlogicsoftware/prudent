@@ -232,7 +232,8 @@ deletes it). `task test:e2e` proves the deletion against a real local Supabase; 
 through `zen-email` (en/uk/pl, no ledger data, the recipient logged by id only) and confirms the receipt only when the relay
 accepted the message, so an unwarned account never advances; `PrivacyDormancyErasureTest` drives warnings then anonymisation and
 checks nothing of Prudent's remains. It needs a mail relay in every deployment (`SMTP_HOST`, `SMTP_FROM`, `SMTP_PORT` public;
-`SMTP_USERNAME`, `SMTP_PASSWORD` secrets) and **has not been run against a real relay**. No deployed read of the export has been
+`SMTP_USERNAME`, `SMTP_PASSWORD` secrets); one first warning has been sent through a real relay from the deployed service
+(ADR-187), the final warning and the anonymisation have not been run there. No deployed read of the export has been
 done (#159). For a person who cannot sign in, `POST /api/v1/admin/privacy/users/{userId}/erase` (`OperatorErasureResource`, ADR-074,
 jlogicsoftware/prudent#172) runs the same eraser, anonymiser and sign-in deletion for an `admin`-role session (401/403 otherwise, 404 for an id with nothing
 behind it, 400 for the caller's own); it has not been run against a deployed service.
