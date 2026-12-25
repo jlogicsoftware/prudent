@@ -27,7 +27,7 @@ from the `../jZen` checkout rather than copied here, so they cannot drift.
 jZen rule and a Prudent rule conflict on something **Prudent** owns, Prudent's wins and the
 divergence is recorded as a Prudent ADR.
 
-## Current state: Phases 0-5 have landed; a real deploy has not (deliberately)
+## Current state: Phases 0-5 have landed; only a proof of concept is deployed
 
 As of 2026-08-23 the repository has a **language-neutral root over four tiers**: `client/` (the
 server-connected Flutter app, whose screens now live in the shared package `packages/prudent_ui`, ADR-108), `server/` (a Quarkus backend), `admin/` (the react-admin panel),
@@ -437,7 +437,7 @@ a dev and a release build refuses to open its data until it is erased and synced
 
 **The chosen language is remembered (ADR-129, jlogicsoftware/prudent#289).** `LocaleNotifier` in `packages/prudent_ui` starts in the stored choice, else the device's language if it is `en`, `uk` or `pl`, else English, through jZen's `ZenLocalePreference` over `shared_preferences` (`prudent.language`; a device preference, not in Local's store and not on the server). Both `main`s load it before `runApp` (`loadPersistedLocale`). The server's `users.language` is seeded at registration and, since ADR-130 (jlogicsoftware/prudent#291), follows a choice made in Settings while signed in: `SettingsSession.setLanguage` calls jZen's `PUT /api/v1/auth/language` (`IdentityRepository.setLanguage`, jZen#275) after the device has the language; a failure is logged and said in a sentence, never undoes the device's choice and is not retried. Prudent Local keeps its language per device and syncs none of it. Seen on no device.
 
-**The deploy path: run against disposable environments, and once against a persistent proof of concept.**
+**The deploy path: run against disposable environments, and several times against a persistent proof of concept.**
 `task deploy:cloudrun` and `task verify:deploy` exist (ADR-020, ADR-021, ADR-023). On 2026-10-22
 (ADR-065, #45) they were run against a real GCP project and a real Supabase project made for the
 purpose: `deploy:cloudrun` passed end to end, `verify:deploy` passed nine of nine, and **everything
@@ -451,7 +451,7 @@ build (ADR-078, #155, `docs/native-iphone-build.md`): registration, the mail, th
 installs it, and no notification or re-signing has been seen. Since 2026-12-07 (ADR-176) Supabase sends sign-in mail through the same Brevo relay with Prudent's `en`/`uk`/`pl`
 templates (ADR-084, ADR-170; `task verify:mail-templates` offline, `verify:mail-templates:hosted` / `deploy:mail-templates` against the project). DKIM and
 DMARC passed at Gmail; **Brevo rewrites every link** (accepted by the owner; `docs/privacy-policy.md` says so). Registration finishes from an
-iPhone. In a browser every email link failed with 403 for want of the `%prod` proxy settings; they are in since ADR-188, **not deployed and not seen in a browser yet**. **Password recovery finishes from the iPhone since 2026-12-08** (it was refused at saving the new password, jZenDev/jZen#357,
+iPhone. In a browser every email link failed with 403 for want of the `%prod` proxy settings; they are in since ADR-188, deployed 2026-12-25 (ADR-192): its probe passes, and the owner reported that a link from a mail then worked in a browser. **Password recovery finishes from the iPhone since 2026-12-08** (it was refused at saving the new password, jZenDev/jZen#357,
 ADR-177; ADR-180), which completes #188. On 2026-12-25 the deployed service's first dormancy warning was read at Gmail (ADR-187), which closes #186; Outlook was
 never tried (waived by the owner), the warning's `From` has no display name, and the final warning has not been sent there (the owner amended the link criterion on 2026-12-09, because the relay rewrites links: the rewriting is declared and the link must still land on Prudent's own origin;
 `task verify:mail-templates:hosted` now also fails when the project is on Supabase's built-in sender or on a relay other than the service's, and when `SMTP_HOST`, `SMTP_PORT` or `SMTP_FROM`, which say what the service's is, is not set, ADR-182;
@@ -770,7 +770,7 @@ exact command for the user to run with the `!` prefix. Interactive authenticatio
 retry problem.
 
 **The deploy path has run three times against disposable environments that were torn down
-(ADR-065 to ADR-067), and once against the persistent proof of concept, which was not (ADR-069).**
+(ADR-065 to ADR-067), and several times against the persistent proof of concept, which is kept (ADR-069, ADR-187).**
 `task deploy:cloudrun` and `task verify:deploy` (ADR-020, ADR-021, ADR-023) have real runs behind
 them. Do not write skills, plans or docs that invent a project/region/service name or URL, and never
 run the runbook's teardown (step 4) against the persistent environment; do use the tasks themselves.

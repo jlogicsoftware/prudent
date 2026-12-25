@@ -111,8 +111,9 @@ increment and pass the existing verification gates before the next begins.
 
 - Treat #23 / PR #26 as completed groundwork; retain its server regression coverage.
 - Reconcile deployment documentation with the tasks that actually exist.
-- Provision the first disposable production-like environment, run `verify:deploy`, then create
-  the intended persistent environment only after the runbook is proven.
+- Done (jlogicsoftware/prudent#45, #46): the runbook was proven on a disposable environment, then
+  the persistent environment was created (ADR-065, ADR-069, ADR-192). It is a proof of concept with
+  test data only and no backups.
 - Define automated database backups, restore verification and retention.
 - Add privacy policy, data export and account-erasure acceptance checks for the first release.
 - Add actionable server error reporting and a minimal health/availability check.

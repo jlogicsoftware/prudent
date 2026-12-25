@@ -31,13 +31,13 @@ rediscover it:
 | | Decision (ADR-068) | What it costs |
 |---|---|---|
 | Supabase plan | **Free**; no backups, risk accepted | Section 4 |
-| Region | One European region near the owner, the same continent for GCP and Supabase, chosen once | Not recorded here (ADR-021); changing it later changes the origin (section 5) |
+| Region | One European region near the owner, the same continent for GCP and Supabase, chosen once | In `deploy/persistent.env` (ADR-131); changing it later changes the origin (section 5) |
 | Owners | **One** Owner; no second Owner, no lien required | A lost or locked account is a lost environment |
 | Address | A subdomain of a domain the owner already holds (DNS at Cloudflare) is **tried**; the deterministic `*.run.app` host is the fallback | Section 5 |
-| Project id | The bare name is almost certainly taken; the id carries an owner-specific suffix | The id is permanent and not recorded here |
+| Project id | The bare name is almost certainly taken; the id carries an owner-specific suffix | The id is permanent; it is in `deploy/persistent.env` (ADR-131) |
 | Sign-in mail | Custom SMTP through the mail relay, since 2026-12-07 | Section 3; the relay rewrites the links (ADR-176); password recovery finishes from an iPhone (ADR-180) |
 | Recovery copies | None | Consistent with no backups |
-| Native iPhone build | Built and installed once (ADR-078, `docs/native-iphone-build.md`) | Re-signing and a redeploy that needs a new build, section 10 |
+| Native iPhone build | Built and installed by hand (ADR-078, `docs/native-iphone-build.md`) | Re-signing and a redeploy that needs a new build, section 10 |
 
 ## 2. Systems, and who holds each
 
@@ -49,8 +49,15 @@ One person holds everything, which is the POC's choice rather than a recommendat
 | The billing account | The bill; a closed or unpaid account suspends Cloud Run | The owner's organisation's account, chosen at creation |
 | The Supabase organisation | The database, GoTrue (sign-in), the project's keys | The owner; the sign-in mail goes through the mail relay since 2026-12-07 (section 3), not Supabase's default sender |
 | The Supabase personal access token | Management-API calls (pooler `db_host`, project deletion) | Whoever provisions: minted per session, revoked afterwards, never stored in Secret Manager or Git |
-| The domain's DNS (Cloudflare) | The `HOST` record and the ownership-verification record | The owner |
-| The deployer's machine | `gcloud` login (only while an operator task runs, below), Docker, the working copy | Whoever deploys; nothing is kept only there |
+| The mail relay account (Brevo, ADR-176) | The SMTP login or logins that Supabase and the service use, the delivery log, the block list. The sending subdomain and its daily quota are shared with another product of the owner's | The owner |
+| The DNS of the sending subdomain | The relay's SPF and DKIM records and the DMARC record (section 3). There is no record for the service itself: the domain plan of section 5 was not tried (ADR-069) | The owner |
+| GitHub | This repository and its CI. A deploy also needs jZen at the pinned revision (section 8) | The owner |
+| The owner's Apple ID, and the signing certificate in the Mac's login keychain | What signs the iPhone build (`docs/native-iphone-build.md`); neither is in Git | The owner |
+| The deployer's machine | `gcloud` login (only while an operator task runs, below), Docker, the working copy | Whoever deploys; nothing is kept only there, except the signing certificate's private key (the row above) |
+
+On 2026-12-25 the owner stated that the Google, Supabase, Brevo and GitHub accounts each have a second factor and stored
+recovery codes. That is their statement; nothing here checks it, and where the codes are kept is not recorded. The Apple ID
+and the account that holds the sending subdomain's DNS were not asked about; where that DNS is hosted is not recorded.
 
 **If a second Owner is ever added:** the project has no Google organisation, so granting
 `roles/owner` to another consumer account with `gcloud projects add-iam-policy-binding` may be
@@ -126,27 +133,23 @@ to pass configuration validation (ADR-073): it is given `scripts/secret_bundle.s
 active secret *version*, so nine secrets were nine billed versions and two files are two (it was 88% of the shared billing account's November 2026 cost; the second
 file costs about PLN 0.2 a month). How each key is set is runbook step 2, and `deploy:cloudrun` reads both files before it builds anything and fails naming any key it lacks or any key in the wrong file.
 **The persistent environment was moved to the two secrets on 2026-12-07** (ADR-173; the record of the sequence is below). Where anything below says
-"a new secret version", it means a new value of that key in the bundle that holds it. The eight public values are the five below plus the three mail values (`SMTP_HOST`, `SMTP_PORT`,
-`SMTP_FROM`, ADR-073). The five (`SUPABASE_URL`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`,
-`AUTH_REDIRECT_URIS`) are not in Secret Manager at all (#166, ADR-070). They are plain environment
-variables on the migration job and the service: `SUPABASE_URL` and `AUTH_REDIRECT_URIS` are exported
-in the shell that runs `deploy:cloudrun`, and the other three are derived from `WEB_API_URL`, so they
-cannot disagree with the origin the bundle calls. What follows is only what the runbook does not
-say.
+"a new secret version", it means a new value of that key in the bundle that holds it. The nine public values are `SUPABASE_KEY` (below), the five
+(`SUPABASE_URL`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the three mail values (`SMTP_HOST`,
+`SMTP_PORT`, `SMTP_FROM`, ADR-073). None is in Secret Manager (#166, ADR-070, ADR-085). They are plain environment variables on the
+migration job and the service. `SITE_URL`, `CORS_ORIGINS` and `AUTH_REDIRECT_URI` are derived from `WEB_API_URL`, so they cannot
+disagree with the origin the bundle calls; the rest come from `deploy/persistent.env` (for a throwaway environment, from the
+shell). What follows is only what the runbook does not say.
 
 **`SUPABASE_KEY` is the publishable key and `SUPABASE_SECRET_KEY` a secret key (ADR-075)**, Supabase's current API keys
 (Project Settings → API keys), never the legacy anon/service_role JWTs. A serving process refuses to start unless `SUPABASE_KEY` begins
-`sb_publishable_` and `SUPABASE_SECRET_KEY` begins `sb_secret_`. Until ADR-075 the runbook asked for the service-role JWT under
-`SUPABASE_KEY`, so this environment's `SUPABASE_KEY` is whatever was stored then. Before its next deploy:
+`sb_publishable_` and `SUPABASE_SECRET_KEY` begins `sb_secret_`. This environment has both: the publishable key is in
+`deploy/persistent.env` (ADR-131), and `SUPABASE_SECRET_KEY` is a key of `PRUDENT_SECRETS`, with which the deployed service deleted
+a sign-in record on 2026-12-07 (ADR-173).
 
-1. `SUPABASE_KEY` is no longer a secret (ADR-085): export the publishable key in the shell that runs `deploy:cloudrun` (never commit it).
-   A service that still binds it as a secret is rebound once: remove the reference from the job, then the service
-   (`gcloud run jobs update NAME-migrate ... --remove-secrets=SUPABASE_KEY`, the same for `services update`), then deploy. Delete the
-   secret afterwards.
-2. Create a secret key of its own for this service in the dashboard (Secret keys → New secret key), and set it as the key
-   `SUPABASE_SECRET_KEY` of the bundle (runbook step 2). Without it `deploy:cloudrun` stops before it builds anything and names the key.
-3. If the old `SUPABASE_KEY` was the service-role JWT, it has sat in a secret that was named as harmless. Once the deploy serves,
-   disable the legacy JWT keys in the dashboard, which retires both of them.
+**Open action: the legacy JWT keys.** ADR-085 records that this environment's old `SUPABASE_KEY` secret held a key of the wrong
+kind. Which kind is not recorded, but the runbook of that day asked for the service-role JWT. That secret is deleted (ADR-173),
+which does not retire the key; disabling the legacy JWT keys in the Supabase dashboard does (both of them). Nothing records that
+this was done, and on 2026-12-25 the owner had not checked.
 
 `SUPABASE_SECRET_KEY` is a key of the service's file only (the job deletes no sign-in record), and
 `verify:deploy` fails when the service or the migration job holds it, or any other of the nine, as a variable (the job's `SMTP_USERNAME` and
@@ -226,7 +229,7 @@ can be read only from a later bill (jZenDev/jZen#320).
 **What happened on 2026-12-07 (ADR-173).** At `5a9d123`. Two attempts stopped before the one that passed: stale generated localizations in
 `build:web` (since fixed in the task), and the job's mail login (b2). `verify:deploy` was then green; the scheduler tick answered 200; the
 `SUPABASE_SECRET_KEY` check was made with the in-app "Delete my data" of a throwaway user created in the dashboard, not the operator erasure;
-(d2) said `same` ten times; the nine were deleted and `verify:secrets` passed. No message was sent, so the relay login is unproven.
+(d2) said `same` ten times; the nine were deleted and `verify:secrets` passed. No message was sent, so the relay login was unproven then (proven since, ADR-187).
 
 **What happened on 2026-12-08 (ADR-179).** At `bfdd068`. The deploy succeeded and `verify:deploy` was red on one thing: the service and the
 migration job each held a second, unmounted volume of their own bundle, which gcloud keeps on a redeploy. The next deploy, with
@@ -247,7 +250,7 @@ first. A value with a newline or a `${` in it is refused by key name.
 | `APP_DB_PASSWORD` (service) | `set service` plus `task deploy:cloudrun`; the deploy applies it to the role (ADR-066) | Proven on a throwaway Postgres, **not** against a live service |
 | `ZEN_JOBS_TRIGGER_TOKEN` (service) | `set service`, deploy, **then** update the scheduler header: `gcloud scheduler jobs update http prudent-jobs-tick --update-headers="X-Zen-Job-Token=$(GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh get service ZEN_JOBS_TRIGGER_TOKEN)"` | Flag exists in gcloud 587; never run. The owner's step, not an agent's: the command reads the token |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` (service) | `set service`, then a deploy; the relay's own console issues the new login first | Never exercised |
-| `SUPABASE_KEY` | Not a secret since ADR-085: a plain variable, public by design. Changing it is a new value exported for the next deploy | Unknown |
+| `SUPABASE_KEY` | Not a secret since ADR-085: a plain variable, public by design. Changing it is a new value in `deploy/persistent.env` (for a throwaway environment, in the shell) and a deploy | Unknown |
 | `SUPABASE_SECRET_KEY` (service) | A new secret key in the dashboard (Project Settings → API keys → Secret keys), `set service`, a deploy, **then** delete the old key there | Never exercised |
 | `DB_URL` (both), `DB_USERNAME` (migrate), `APP_DB_USERNAME` (service) | Derived from `REF` and the pooler host; recreate rather than rotate. `DB_URL` is set in **both** bundles, and `check` fails if they differ | — |
 
@@ -345,7 +348,7 @@ enabled (ADR-084 held them back until the sender was settled; it has been since 
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
 **What was and was not tried:** `task deploy:mail-templates` ran on 2026-12-07 and both templates and subjects were read back as the repository's. A
 registration and a recovery from an iPhone were delivered to the Inbox, opened Prudent's page and signed the person in
-(ADR-176). A registration confirmed from a browser was refused with 403 (ADR-188, fixed in the repository and not deployed). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
+(ADR-176). A registration confirmed from a browser was refused with 403 (ADR-188; after its deploy on 2026-12-25 the owner reported that the link from a mail worked in a browser). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
 a `task run:supabase` inbox shows the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.
 After the three steps above, send a real registration and a real recovery to an address you control, and check that **no address in the mail, the
 browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue opens the app and the person is signed in; record the date, the client
@@ -365,8 +368,9 @@ holds none of the nine as a variable (nor the DDL pair in that file); it does no
 and the warning's link is rewritten too; it ends at the service's origin. The warning's `From` carries no display name, and the relay adds a
 one-click `List-Unsubscribe` to it; what the relay does with later mail to an address that used it has not been checked (ADR-187).
 
-**Until ADR-188 is deployed, `verify:deploy`, `verify:mail-templates:hosted` and `deploy:mail-templates` fail on this environment**: each
-posts a confirmation and is refused with 403.
+**ADR-188 has been deployed since 2026-12-25** (ADR-192): `verify:deploy` passed, its probe of a browser's confirmation included.
+That probe posts a made-up hash; the same day the owner reported that a real link from a mail worked in a browser (which browser and
+device were not named). Until that deploy, `verify:deploy` and the two mail-template tasks failed here with 403.
 
 **The owner's live steps for #186 (ADR-181).** Part B was run on 2026-12-25; part A (Outlook) was waived by the owner and has not been run
 (ADR-187 records where the run left these steps). They are kept to repeat the check. Placeholders are in `<angle brackets>` or are the shell variables of
@@ -575,6 +579,36 @@ worth a week on DNS.
 | The origin has to change | New `WEB_API_URL`, new `SITE_URL`/`AUTH_REDIRECT_URI`/`CORS_ORIGINS`, Supabase Site URL and Redirect URLs, **a rebuilt bundle** | `deploy:check-origin-config` and `deploy:accept-origin` catch a wrong host; a live migration of an origin was never done |
 | Supabase project paused or deleted | Resume (paused); not recoverable (deleted) | Section 4 |
 
+### What a recovery needs
+
+Nothing is set aside for a recovery: there is no database backup and no recovery copy (ADR-068). Before any row above can be
+carried out, the person doing it needs:
+
+- **The accounts of section 2** and their second factors. There is no second holder, and ADR-068 accepts that a lost or locked
+  account is a lost environment.
+- **This repository, and jZen at `JZEN_REF`** (section 8). `deploy/persistent.env` holds the project, region, names, origin,
+  Supabase URL and publishable key, native return address, and the relay's host, port and sender.
+- **The tools:** those the runbook names (`task deploy:cloudrun --summary`) and the build toolchain (`README.md`, "Toolchain";
+  `task deps`), logins made for the task (section 2), and for the phone a Mac with Xcode (`docs/native-iphone-build.md`).
+
+**No secret value has to have been kept.** Each can be issued again at its source and written as section 3 describes:
+`SUPABASE_SECRET_KEY` in the Supabase dashboard; `SMTP_USERNAME` and `SMTP_PASSWORD` in the relay's console (Supabase's SMTP
+settings hold a login too, and whether it is the same one is not recorded, so update them before an old login is deleted); `DB_PASSWORD` by a reset in Supabase; `APP_DB_PASSWORD` and `ZEN_JOBS_TRIGGER_TOKEN` as
+new random values, the second also in the scheduler's header; `DB_URL`, `DB_USERNAME` and `APP_DB_USERNAME` derived from the
+project reference and the pooler host (runbook step 2). None of these has been rotated on this service.
+
+**The two larger losses, neither ever rehearsed:**
+
+- **The GCP project, past the 30 days.** Section 8 in a new project, against the same Supabase project: create no Supabase
+  project, reset its database password, and issue every secret again as above, since both bundles went with the project. The new
+  project number gives a new origin, so `deploy/persistent.env`, the Supabase Site URL and Redirect URLs, and the iPhone build all
+  change (section 5).
+- **The Supabase project.** The data and the sign-in accounts are gone. A new project needs section 8 steps 3 and 6, the relay
+  and templates of section 3, new `DB_*`, `APP_DB_USERNAME` and `SUPABASE_SECRET_KEY` values, the new URL and publishable key in
+  `deploy/persistent.env`, and a deploy. The service's origin does not change.
+
+In both, commit the edited `deploy/persistent.env` before deploying: `deploy:cloudrun` refuses a dirty tree.
+
 **A person asks for their data to be erased.** Settings → Privacy and data → Delete my data removes their
 Prudent data and, since ADR-075, their Supabase user too, in one step: the server deletes the sign-in
 record with `SUPABASE_SECRET_KEY`, and if Supabase refuses, the person is told nothing was erased
@@ -660,16 +694,16 @@ It names both revisions and how to fix a mismatch. There is no override: to ship
 2. **Runbook 1a-1f**, with the project id carrying the owner's suffix, the display name saying it is
    persistent (letters, digits, spaces and a few symbols only: GCP refuses parentheses), and the label above. A new project answers `PERMISSION_DENIED` on the registry for a
    few minutes: wait, repeat.
-3. **Generate the database password into Secret Manager first**, then create the Supabase project in
-   `SUPABASE_REGION`, take the pooler `db_host` from the Management API, set the other eight keys
-   of `PRUDENT_SECRETS`, the service's secret (runbook step 2). The public values are not secrets: export `SUPABASE_URL` and
-   `AUTH_REDIRECT_URIS` for the deploy, and `WEB_API_URL` is the origin you will build against
+3. **Generate the database password into Secret Manager first**, as `DB_PASSWORD` of `PRUDENT_SECRETS_MIGRATE`, then create the
+   Supabase project in `SUPABASE_REGION`, take the pooler `db_host` from the Management API, set the remaining keys of both
+   secrets (runbook step 2; `DB_URL` goes in both) and run `scripts/secret_bundle.sh check`. The public values are not secrets: export `SUPABASE_URL`,
+   `SUPABASE_KEY` and `AUTH_REDIRECT_URIS` for the deploy (and the mail values, section 3), and `WEB_API_URL` is the origin you will build against
    (section 5), from which `SITE_URL`, `CORS_ORIGINS` and `AUTH_REDIRECT_URI` are derived.
 4. **Build and deploy** (section 5, steps 2-5, or the plain `run.app` route).
 5. **Scheduler** (runbook step 3), then `task verify:deploy`.
 6. **Supabase Site URL and Redirect URLs** (section 3), then **register one user from the phone's
-   browser** with the organisation member's address, follow the mail, sign in, create and read back a
-   record. Record what happened in an ADR. This is the part nothing has ever exercised.
+   browser** with an address you control, follow the mail, sign in, create and read back a
+   record. Record what happened in an ADR.
 7. **Clean up the machine only:** restore `~/.docker/config.json` if it changed; revoke the Supabase
    token; unset the exported variables. The environment stays.
 
@@ -691,12 +725,16 @@ service serving without it, a forced scheduler tick answered 200, the in-app era
 cleanup deleting registry versions. **And (ADR-176, 2026-12-07):** sign-in mail through the relay with Prudent's templates, DKIM and DMARC passing at
 Gmail, and a registration finished from an iPhone (a browser's confirmation was refused, ADR-188). Password recovery was run and **failed** at saving the new password.
 **And (ADR-180, 2026-12-08):** password recovery finished from the iPhone, the new password signing in.
+**And (ADR-187):** a deploy from a fresh pair of clones that `verify:deploy` passed (2026-12-09), and one first dormancy warning
+sent by the service through the relay (2026-12-25).
+**And (ADR-192, 2026-12-25):** the deploy of ADR-188, which `verify:deploy` passed, its browser probe included, and, by the owner's
+report, a link from a mail that worked in a browser.
 
 **Documented by the provider, not tried here:** domain mappings and their region list; the
 verification flow; Cloudflare's DNS-only meaning; liens; Supabase's backup policy and default mail
 sender; `--version-destroy-ttl`.
 
-**Never done:** a message sent from the service through the relay; the operator erasure on the deployed service; a notification fired on a device; the expiry and re-signing of a development build
+**Never done:** the final dormancy warning and the anonymisation by the deployed service; the operator erasure on the deployed service; a notification fired on a device; the expiry and re-signing of a development build
 (`docs/native-iphone-build.md`); reading back, on a second device, a record written on the first; whether the hourly Scheduler call keeps the Free
 Supabase project awake; a custom domain; a rotation on a live service; a restore of anything; a lien;
 an undelete; a deployer without Owner.
@@ -704,12 +742,12 @@ an undelete; a deployer without Owner.
 ## 10. Still open
 
 - **The native iPhone build is a procedure, not a task** (ADR-078, `docs/native-iphone-build.md`). It
-  has run once by hand; nothing builds, signs or installs one, nothing checks that the build contains
+  has been run by hand; nothing builds, signs or installs one, nothing checks that the build contains
   the deployed origin, and a build is tied to the origin it was compiled for, so moving the origin
   (section 5) means a new build as well as a new bundle. Its signing lapses on a schedule that was not
   observed.
 - **The sign-up and recovery mail** (ADR-176, ADR-181, ADR-187, #186): no Outlook mailbox tried (waived by the owner);
-  **the deployed service refuses a link confirmed in a browser with 403** until ADR-188's proxy settings are deployed (`verify:deploy` now fails on it);
+  a link confirmed in a browser was refused with 403 until ADR-188 was deployed on 2026-12-25, and the owner reported the same day that the link from a mail worked in a browser;
   its links pass through the relay's tracking redirect, which `docs/privacy-policy.md` says, and the owner amended the issue's criterion accordingly on 2026-12-09: the rewriting is declared and the link still lands on Prudent's origin (ADR-181).
 - **Backups (#47)** are not provided by this environment and are not closed by it.
 
