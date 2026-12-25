@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Prove that an origin serves the page the sign-up and recovery mail links to, or fail loudly.
+"""Prove that an origin serves the page the sign-up and recovery mail links to, and lets a browser
+finish on it, or fail loudly.
 
     python3 scripts/check_auth_confirm.py ORIGIN        e.g. https://HOST (no path)
 
@@ -18,7 +19,14 @@ WHAT COUNTS AS "SERVES". A GET that carries a made-up hash and Prudent's own nat
   * a body that is jZen's landing page (`<h1>Continue</h1>`) whose Continue link is exactly
     `prudent://auth-callback?token_hash=probe&type=signup`.
 
-The probe spends nothing: jZen's landing GET does not send the hash to GoTrue (an email scanner may
+A PAGE THAT OPENS IS NOT A LINK THAT WORKS (ADR-188). In a browser, the landing page leads to a
+`POST /api/v1/auth/confirm` that jZen refuses unless the browser's `Origin` is the address the server
+believes it was asked on. Behind a proxy that ends TLS, a server without its proxy settings believes
+`http`, and every link failed in every browser while the GET above stayed green. So the probe then
+posts the made-up hash as a browser on ORIGIN would, and requires the answer for a bad link, 401
+`invalid_or_expired`. A 403 is the refusal.
+
+The probe spends nothing: the POST's made-up hash matches no account, and jZen's landing GET does not send the hash to GoTrue (an email scanner may
 fetch it), and nothing is mailed. A 200 alone is not enough, because the web shell answers 200 for
 paths it does not know; the Continue link also proves the service's `AUTH_REDIRECT_URIS` holds the
 native return address (an absent one is a 400 "This return address is not available", and a link that
@@ -31,6 +39,7 @@ Optional environment:
 Exit 0 when it serves; exit 1 otherwise, with the reason on stdout. Redirects are not followed: a
 redirect to another host is itself the answer to "does THIS origin serve". Stdlib only, 3.9 floor.
 """
+import json
 import os
 import sys
 import time
@@ -40,6 +49,7 @@ import urllib.request
 
 NATIVE_RETURN = "prudent://auth-callback"
 PROBE_HASH = "probe"
+BAD_LINK = "invalid_or_expired"
 EXPECTED_CONTINUE = f'href="{NATIVE_RETURN}?token_hash={PROBE_HASH}&amp;type=signup"'
 
 
@@ -66,6 +76,34 @@ def fetch(origin: str, timeout: int = 20):
         raise OSError(str(e.reason)) from e
 
 
+def confirm_as_browser(origin: str, timeout: int = 20):
+    """`(status, body)` of the confirmation a browser on `origin` would post for the made-up hash."""
+    origin = origin.rstrip("/")
+    request = urllib.request.Request(
+        f"{origin}/api/v1/auth/confirm",
+        data=json.dumps({"tokenHash": PROBE_HASH, "type": "signup"}).encode(),
+        headers={"Origin": origin, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json",
+                 "Accept": "application/json", "X-Zen-Transport": "json"},
+        method="POST")
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout) as response:
+            return response.status, response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace")
+    except urllib.error.URLError as e:
+        raise OSError(str(e.reason)) from e
+
+
+def confirm_verdict(status: int, body: str):
+    """`None` when a browser's confirmation reached the link check, else the reason it did not."""
+    if status == 403:
+        return ("refused a confirmation from its own origin with 403: every email link fails in a browser. "
+                "Behind a proxy the server needs its `quarkus.http.proxy` settings (ADR-188)")
+    if status != 401 or BAD_LINK not in body:
+        return f"answered {status}, not 401 `{BAD_LINK}`, to a made-up link"
+    return None
+
+
 def verdict(status: int, headers, body: str):
     """`None` when the answer is jZen's landing for a hand-off to the app, else the reason it is not."""
     if status == 404:
@@ -85,18 +123,22 @@ def verdict(status: int, headers, body: str):
 
 
 def serves(origin: str, attempts: int, pause: float):
-    """`(True, "")` or `(False, reason)` after up to `attempts` tries."""
+    """`(True, "")` or `(False, reason)` after up to `attempts` tries. The reason starts with the path."""
     reason = ""
     for i in range(1, attempts + 1):
+        path = "/auth/confirm"
         try:
             reason = verdict(*fetch(origin))
+            if reason is None:
+                path = "/api/v1/auth/confirm"
+                reason = confirm_verdict(*confirm_as_browser(origin))
         except OSError as e:
             reason = f"did not answer: {e}"
         if reason is None:
             return True, ""
         if i < attempts:
             time.sleep(pause)
-    return False, reason
+    return False, f"{path} {reason}"
 
 
 def main() -> int:
@@ -108,9 +150,9 @@ def main() -> int:
     pause = float(os.environ.get("ORIGIN_RETRY_SECONDS", "5"))
     ok, reason = serves(origin, attempts, pause)
     if ok:
-        print(f"  ok    {origin.rstrip('/')}/auth/confirm serves the mail's landing page")
+        print(f"  ok    {origin.rstrip('/')}/auth/confirm serves the mail's landing page, and a browser may finish on it")
         return 0
-    print(f"  FAIL  {origin.rstrip('/')}/auth/confirm {reason}")
+    print(f"  FAIL  {origin.rstrip('/')}{reason}")
     return 1
 
 

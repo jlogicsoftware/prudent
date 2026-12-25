@@ -19,6 +19,8 @@ class Landing(BaseHTTPRequestHandler):
 
     status, body, reply_headers = 200, CONTINUE, {"Referrer-Policy": "no-referrer", "Content-Type": "text/html; charset=UTF-8"}
     hits = None  # a list, when a test wants to count the requests
+    posts = None  # a list of (path, Origin, body), when a test wants to see the confirmation
+    confirm_status, confirm_body = 401, '{"code":"invalid_or_expired","message":"This email link is invalid."}'
 
     def do_GET(self):  # noqa: N802 - http.server's naming
         if type(self).hits is not None:
@@ -31,6 +33,17 @@ class Landing(BaseHTTPRequestHandler):
         else:
             payload = b"<html>shell</html>"
             self.send_response(200)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_POST(self):  # noqa: N802
+        sent = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        if type(self).posts is not None:
+            type(self).posts.append((self.path, self.headers.get("Origin"), sent))
+        payload = self.confirm_body.encode()
+        self.send_response(self.confirm_status)
+        self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -63,6 +76,11 @@ class NoReferrerPolicy(Landing):
 class Redirects(Landing):
     """Sends the probe to another host."""
     status, body, reply_headers = 302, "", {"Location": "https://elsewhere.example/auth/confirm"}
+
+
+class RefusesBrowser(Landing):
+    """The page opens and its button does not: a server behind a proxy without its proxy settings."""
+    confirm_status, confirm_body = 403, '{"code":"csrf_failed"}'
 
 
 class Server:

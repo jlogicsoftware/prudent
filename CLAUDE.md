@@ -449,10 +449,10 @@ build (ADR-078, #155, `docs/native-iphone-build.md`): registration, the mail, th
 `prudent://auth-callback`, a balance, an account and an expense, once, by hand — no task builds or
 installs it, and no notification or re-signing has been seen. Since 2026-12-07 (ADR-176) Supabase sends sign-in mail through the same Brevo relay with Prudent's `en`/`uk`/`pl`
 templates (ADR-084, ADR-170; `task verify:mail-templates` offline, `verify:mail-templates:hosted` / `deploy:mail-templates` against the project). DKIM and
-DMARC passed at Gmail; **Brevo rewrites every link** (accepted by the owner; `docs/privacy-policy.md` says so). Registration finishes from a
-browser and an iPhone. **Password recovery finishes from the iPhone since 2026-12-08** (it was refused at saving the new password, jZenDev/jZen#357,
-ADR-177; ADR-180), which completes #188; #186 stays open
-(no Outlook tried, no warning sent by the service: those two live proofs are all that is left, ADR-181; the owner amended the link criterion on 2026-12-09, because the relay rewrites links: the rewriting is declared and the link must still land on Prudent's own origin;
+DMARC passed at Gmail; **Brevo rewrites every link** (accepted by the owner; `docs/privacy-policy.md` says so). Registration finishes from an
+iPhone. In a browser every email link failed with 403 for want of the `%prod` proxy settings; they are in since ADR-188, **not deployed and not seen in a browser yet**. **Password recovery finishes from the iPhone since 2026-12-08** (it was refused at saving the new password, jZenDev/jZen#357,
+ADR-177; ADR-180), which completes #188. On 2026-12-25 the deployed service's first dormancy warning was read at Gmail (ADR-187), which closes #186; Outlook was
+never tried (waived by the owner), the warning's `From` has no display name, and the final warning has not been sent there (the owner amended the link criterion on 2026-12-09, because the relay rewrites links: the rewriting is declared and the link must still land on Prudent's own origin;
 `task verify:mail-templates:hosted` now also fails when the project is on Supabase's built-in sender or on a relay other than the service's, and when `SMTP_HOST`, `SMTP_PORT` or `SMTP_FROM`, which say what the service's is, is not set, ADR-182;
 run it through `scripts/with_env_file.sh deploy/persistent.env`). It holds test data only; real finances
 wait for #47. Its first sign-in found that no Prudent message was registered for the native image
@@ -470,13 +470,13 @@ and the job gets no `APP_DB_*` at all, so the datasource falls back to the DDL r
 `SMTP_PASSWORD` as the placeholder `secret_bundle.sh placeholder`, because the image fails validation without them (ADR-073). `%prod.quarkus.flyway.username` and `.password` default to `no-ddl-role`, because with a Flyway `jdbc-url` set
 Quarkus refuses an empty or absent pair even in a process that never migrates (found by the native smoke). `verify:deploy` fails when the
 service or the migration job holds any of the nine as a variable (the job's placeholder excepted), when the service does not mount `PRUDENT_SECRETS` and only that, or the job `PRUDENT_SECRETS_MIGRATE` and only that, or when either bundle holds a key of the other. **The persistent environment is on the two secrets since 2026-12-07** (ADR-173: Cloud Run mounted both, `verify:deploy` was green with no DDL
-secret on the service, and the nine per-key secrets are deleted, so a revision from before that deploy can no longer start). The service has sent no
-message through the relay, so its `SMTP_*` is unproven; #343's invoice criterion is read under jZenDev/jZen#320;
+secret on the service, and the nine per-key secrets are deleted, so a revision from before that deploy can no longer start). The service's `SMTP_*`
+is proven by the warning of 2026-12-25 (ADR-187); #343's invoice criterion is read under jZenDev/jZen#320;
 `task verify:secrets` (ADR-171, ADR-172) is the move's last step and the first acceptance criterion as a command — exactly `PRUDENT_SECRETS` and `PRUDENT_SECRETS_MIGRATE`, one active version each, run after the nine are deleted and never before —
 and `test_verify_secrets.py` also fails when any task, script or workflow runs `gcloud secrets create`, `versions access` or `versions add`;
 the six public configuration values (`SUPABASE_URL`, `SUPABASE_KEY`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the
 three mail values (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) are plain environment variables on the service and the migration job
-(ADR-070, #166, ADR-073, ADR-085), and `verify:deploy` fails when one is not. The persistent environment has the relay and the mail values since 2026-11-01 and was last deployed on 2026-12-08 at `bfdd068` (ADR-179: `verify:deploy` was red there on a second, unmounted secret volume that gcloud keeps on a redeploy; both deploy calls now pass `--clear-volume-mounts`, not yet run live). Never invent a project, region,
+(ADR-070, #166, ADR-073, ADR-085), and `verify:deploy` fails when one is not. The persistent environment has the relay and the mail values since 2026-11-01 and was last deployed on 2026-12-09 at `cee5226` (ADR-187: green; the second, unmounted secret volume of ADR-179 is gone now that both deploy calls pass `--clear-volume-mounts`). Never invent a project, region,
 service name or URL, and never commit a credential: the persistent environment's values (and only they) are in
 `deploy/persistent.env`, which `task deploy:persistent` reads (ADR-131); any other environment's come from the
 shell (ADR-021) — the tasks themselves are real; use them rather than treating deployment as unstarted. Run them from the main checkout: `task` does not

@@ -13,8 +13,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from landing_stub import (Landing, NoReferrerPolicy, NoRoute, RefusesNativeReturn, Redirects,  # noqa: E402
-                          Server, Shell)
+from landing_stub import (Landing, NoReferrerPolicy, NoRoute, RefusesBrowser, RefusesNativeReturn,  # noqa: E402
+                          Redirects, Server, Shell)
 
 SCRIPT = Path(__file__).resolve().parent / "check_auth_confirm.py"
 
@@ -44,6 +44,26 @@ class Probe(unittest.TestCase):
             self.assertIn("next=prudent%3A%2F%2Fauth-callback", Landing.hits[0])
         finally:
             Landing.hits = None
+
+    def test_the_confirmation_is_posted_as_a_browser_on_that_origin_would(self):
+        Landing.posts = []
+        try:
+            with Server(Landing) as s:
+                r = run(s.origin)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            (path, origin, body), = Landing.posts
+            self.assertEqual((path, origin), ("/api/v1/auth/confirm", s.origin))
+            self.assertIn('"tokenHash": "probe"', body)
+        finally:
+            Landing.posts = None
+
+    def test_a_page_that_opens_while_its_button_is_refused_fails(self):
+        self.fails_with(RefusesBrowser, "/api/v1/auth/confirm refused a confirmation from its own origin with 403")
+
+    def test_a_confirmation_that_answers_anything_but_bad_link_fails(self):
+        class IdentityDown(Landing):
+            confirm_status, confirm_body = 503, '{"code":"service_unavailable"}'
+        self.fails_with(IdentityDown, "answered 503, not 401")
 
     def test_a_missing_route_is_a_dead_link_and_says_so(self):
         self.fails_with(NoRoute, "answered 404")

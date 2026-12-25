@@ -13,6 +13,72 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-188 — The `%prod` proxy settings, so that a browser can finish an email link
+
+**Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-170, ADR-020. **Fixes:** the fault ADR-187 found.
+
+### Decision
+
+- `%prod` sets `quarkus.http.proxy.proxy-address-forwarding=true`, `quarkus.http.proxy.allow-x-forwarded=true` and `zen.ratelimit.forwarded-hops=1`, as jZen's reference application does. Cloud Run ends TLS in front of the server; without the first two the server believed it was asked over `http` and jZen's same-origin rule refused every browser's `POST /api/v1/auth/confirm`.
+- **One probe more in `scripts/check_auth_confirm.py`**, which `verify:deploy` and `deploy:mail-templates` run: after the landing page, it posts a made-up hash with the origin's own `Origin` and requires 401 `invalid_or_expired`. A page that opens had passed while its button failed.
+
+### What this supersedes, and why
+
+- **ADR-176, "registration finishes from a browser"** (as `CLAUDE.md` carried it) → **wrong for the step that confirms.** The deployed service's log shows 403 for the browser attempts of 2026-12-07 and 2026-12-25; only the native app, which sends no `Origin`, got through.
+
+### Consequence
+
+- A browser's confirmation is accepted from the service's own origin and still refused from any other, including one CORS allows. The service sends `Strict-Transport-Security`, and the rate limiter counts the caller's address instead of the proxy's.
+- **An edge in front of Cloud Run changes `forwarded-hops`** (`zen.ratelimit.ClientAddress`).
+- **Verified:** `EmailConfirmBehindProxyTest`, which reads the `%prod` lines themselves, failed all four cases before the change and passes after it; the server suite passed (1371 tests), and so did the script tests named above. **Not verified:** the deployed service, which needs a deploy and then a registration finished in a browser.
+
+---
+
+## ADR-187 — The service's dormancy warning was seen through the relay; the owner waives Outlook, and #186 closes
+
+**Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-181, ADR-179. **Addresses:** jlogicsoftware/prudent#186 (closed once this is merged).
+
+### Decision
+
+- **The second live proof of ADR-181 passed.** The deployed service sent one dormancy FIRST warning through the relay to a throwaway account of the owner's, and the owner read it.
+- **The first is waived, not passed.** The owner has no Outlook mailbox and decided on 2026-12-09 not to hold #186 for one: a fault seen there later is fixed as a bug. No mail of Prudent's has been seen in Outlook.
+
+### What was seen
+
+- **The deploy (2026-12-09, `cee5226`).** `task deploy:persistent` from a fresh pair of clones (ADR-175's sequence, which had not been run end to end), because the main checkout held the owner's uncommitted files. `verify:deploy` passed; the service and the migration job each mount their own bundle and only that, so the second volume of ADR-179 is gone with `--clear-volume-mounts`. The registry cleanup went from 33 versions to 30. The summary of `deploy:cloudrun` in `Taskfile.yml` still says the sequence has not been run.
+- **Before the tick:** nobody was due and no account carried a warning mark; after ageing the one account, exactly one was due.
+- **The warning (2026-12-25, 16:28:15 UTC):** the service logged `Dormancy FIRST warning delivered`, `deletion_warning_sent_at` was stamped, and the job ended `SUCCESS`.
+- **The mail, at Gmail:** `dkim=pass` for the sending subdomain, `spf=pass` for the relay's bounce domain, `dmarc=pass` (`p=none`). English, the 30-day text, no ledger data. The subject names Prudent.
+- **The link** was rewritten to the relay's redirect. Followed once, it ended at the service's own origin with a 200.
+
+### Where this left the written steps
+
+- The address was confirmed by SQL in the dashboard, not through the confirmation mail: the mails arrived, and their links failed in the browser as "expired or already used" (below).
+- `verify:mail-templates:hosted` was not run first: the owner had revoked the management token.
+- The two throwaway accounts (the owner registered twice) were deleted by SQL, from Supabase Auth and from `users` with their seeded categories and settings, not with "Delete my data". The other five rows of `users` were left.
+
+### What was not seen
+
+The folder the mail landed in and any banner; Outlook; the warning in `uk` or `pl`; the final warning and the anonymisation on this environment.
+
+### Found on the way
+
+The first is fixed in ADR-188; the rest are not fixed.
+
+- **No email link can be confirmed in a browser on this environment (sign-up, and recovery by the same route).** `POST /api/v1/auth/confirm` answers 403 `csrf_failed`:
+  jZen requires the browser's `Origin` to match the request the server sees, and Prudent does not set the reference application's
+  `%prod` `quarkus.http.proxy.proxy-address-forwarding` and `allow-x-forwarded`, so behind Cloud Run the request reads as `http`. Probed with a token
+  that does not exist: `Origin: https://` gets 403, `Origin: http://` and no `Origin` get 401. The native app sends no `Origin` and is
+  unaffected. The log shows the same 403 for the one browser attempt of 2026-12-07, so ADR-176's "registration finishes from a browser" does
+  not hold for that route. From the same missing settings the service sends no `Strict-Transport-Security`, and `zen.ratelimit.forwarded-hops`
+  is unset, so the rate limiter does not see the client's address.
+- **The service's mail has no sender display name**: `From` is the bare address, while Supabase's sign-in mail is sent as `Prudent`.
+- **The relay adds `List-Unsubscribe` with one-click to this transactional mail.** Not checked: what the relay does with a later message to an address that unsubscribed. If it accepted it and dropped it, the service would stamp a warning as delivered that never arrived.
+- **The relay adds an open-tracking image**, which `docs/privacy-policy.md` covers ("may record that you opened").
+- The mail has no plain-text part, and its `Message-Id` ends in `@localhost`.
+
+---
+
 ## ADR-186 — One sum decides whether a goal's repairs overshoot, across every kind of repair, and none is written while an entry they list is missing
 
 **Date:** 2026-12-16. **Status:** accepted. **Corrects:** ADR-120 and ADR-185, for Prudent Local only. **Closes:** the two limits ADR-185 names (jlogicsoftware/prudent#394, jlogicsoftware/prudent#395).
