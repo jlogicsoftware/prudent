@@ -72,8 +72,8 @@ esac
 
 # The mail settings. SMTP_HOST is a bare host name: a scheme or a port in it is the usual mistake
 # and Quarkus would try to resolve the whole string. SMTP_FROM is one address: gcloud splits a
-# --set-env-vars value on commas, and a display-name form ("Name <a@b>") is not what the mailer's
-# `from` takes as a plain value here.
+# --set-env-vars value on commas, and a display-name form ("Name <a@b>") would nest inside the name
+# application.properties already writes around it (ADR-193), which no mailer accepts.
 case "${SMTP_HOST}" in
   *[!A-Za-z0-9.-]* | -* | .* | *.)
     echo "SMTP_HOST must be a bare host name (no scheme, port, path or whitespace): ${SMTP_HOST}" >&2
