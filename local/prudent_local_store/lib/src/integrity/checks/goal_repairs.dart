@@ -56,7 +56,9 @@ abstract final class GoalRepairs {
   /// An entry of [kind] and [amount] for [goal] that compensates exactly [read] — the entries the issue
   /// was computed from — written once, and only while what the issue was read from is unchanged:
   /// the goal's entries are still exactly [read]; or, for an undo, which leaves a person's own entries
-  /// alone ([repairsOnly]), its [RepairedEntries] are.
+  /// alone ([repairsOnly]), its [RepairedEntries] are. A [withdrawAll] also needs the goal still to be
+  /// archived: a reactivation changes no entry, and it settles the issue the repair was offered for
+  /// (ADR-149).
   static IntegrityAction compensate(
     PrudentLocalStore store, {
     required String code,
@@ -89,6 +91,9 @@ abstract final class GoalRepairs {
         entry,
         expect: (current) {
           if (current != null) return const ZenValidationError('This repair is already written.');
+          if (code == withdrawAll) {
+            if (_noLongerArchived(store, goal.id) case final error?) return error;
+          }
           return switch (store.goalAllocations.list()) {
             ZenFailure(:final error) => error,
             ZenSuccess(:final data) =>
@@ -112,16 +117,18 @@ abstract final class GoalRepairs {
   /// entry has arrived since it was shown, it is stale like any other: the person looks again and is
   /// offered the right amount.
   static IntegrityAction notYet(PrudentLocalStore store, String code, String goalId) =>
-      IntegrityAction.now(
-        code,
-        () async => ZenResult.err(switch (store.goalAllocations.list()) {
+      IntegrityAction.now(code, () async {
+        if (code == withdrawAll) {
+          if (_noLongerArchived(store, goalId) case final error?) return ZenResult.err(error);
+        }
+        return ZenResult.err(switch (store.goalAllocations.list()) {
           ZenFailure(:final error) => error,
           ZenSuccess(:final data) =>
             RepairedEntries.of(data, goalId).incomplete
                 ? IntegrityRefusals.entriesMissingError
                 : IntegrityRefusals.issueGoneError,
-        }),
-      );
+        });
+      });
 
   /// Makes [goal] active again — only if it is still exactly the archived goal the issue was read
   /// from, so an edit another device made in between is never written back over.
@@ -139,6 +146,31 @@ abstract final class GoalRepairs {
       expect: WriteExpects.asRead(goal, gone: _goalChanged, changed: _goalChanged),
     ),
   );
+
+  /// Why money can no longer be taken out of [goalId] as an archived goal's, or null while it is one.
+  /// A goal whose status two devices disagree about is shown as its latest version, so every side of
+  /// a conflict has to say archived too: one that does not is a reactivation nobody has decided about.
+  static ZenError? _noLongerArchived(PrudentLocalStore store, String goalId) {
+    final Goal shown;
+    switch (store.goals.get(goalId)) {
+      case ZenFailure(:final error):
+        return error;
+      case ZenSuccess(:final data):
+        shown = data;
+    }
+    return switch (store.goals.conflicts()) {
+      ZenFailure(:final error) => error,
+      ZenSuccess(:final data) =>
+        [
+              shown,
+              for (final conflict in data)
+                if (conflict.id == goalId)
+                  for (final side in conflict.sides) ?side.value,
+            ].every((goal) => goal.status == GoalState.GOAL_STATE_ARCHIVED)
+            ? null
+            : IntegrityRefusals.issueGoneError,
+    };
+  }
 
   static ZenError _goalChanged() =>
       const ZenConflictError('This goal changed since this was shown; look at it again.');
