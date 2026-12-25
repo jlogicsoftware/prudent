@@ -529,7 +529,7 @@ Known work left by the plan, each with its issue:
   they shared a shard, the batch was two files and the hook that threw at the third never fired. Each round now crashes at a point taken from the hook's own total and
   fails if the hook did not fire; the commit did go through the journaled batch, no write bypassed it.
 - Goal repairs after a merge (ADR-120): an undo computed over a gap a sync left could be too large (jlogicsoftware/prudent#394), and repairs of
-  different kinds were never compared (jlogicsoftware/prudent#395) — ADR-186 fixes both, but a gap that breaks no other rule is still not listed,
-  so #394 stays open. A stale "take its money out" that emptied a goal reactivated elsewhere (jlogicsoftware/prudent#400) is fixed by ADR-190.
+  different kinds were never compared (jlogicsoftware/prudent#395) — ADR-186 fixes both, and since ADR-189 a gap that breaks no other rule is
+  listed too (`goal.entries_missing`). A stale "take its money out" that emptied a goal reactivated elsewhere (jlogicsoftware/prudent#400) is fixed by ADR-190.
   Still possible: an undo can leave too much in a goal after a `withdraw_all` (ADR-186), and money taken out on one device while another
   reactivates the goal, both offline, still merges to an active, empty goal (ADR-190). Not seen on a device, and not tried over CloudKit.
