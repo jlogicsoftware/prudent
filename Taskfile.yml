@@ -697,7 +697,8 @@ tasks:
 
       Since ADR-170 (jlogicsoftware/prudent#188) it also fails when the project's Site URL is not a
       bare https origin, is not WEB_API_URL (when that is set: the service origin, in
-      deploy/persistent.env), or does not serve GET /auth/confirm as jZen's landing page; and when the
+      deploy/persistent.env), or does not serve GET /auth/confirm as jZen's landing page, or refuses a
+      confirmation posted from that origin (ADR-188); and when the
       Redirect URLs lack prudent://auth-callback.
 
       Since ADR-181 (jlogicsoftware/prudent#186) it also fails when the project is on Supabase's built-in
@@ -725,7 +726,7 @@ tasks:
       Run the offline gate first (verify:mail-templates). THE ORDER (ADR-170, jlogicsoftware/prudent#188):
       the templates link to the project's Site URL plus /auth/confirm, and until the application at that origin
       serves it every mail sent with them is a dead link. So this reads the project's Site URL
-      first, probes GET /auth/confirm there (scripts/check_auth_confirm.py) and sends NO write unless
+      first, probes /auth/confirm there (scripts/check_auth_confirm.py, the page and a browser's confirmation) and sends NO write unless
       the origin is a bare https origin (WEB_API_URL, when set, is the one it must be), serves the
       route, and the project's Redirect URLs hold prudent://auth-callback. Deploy first
       (docs/persistent-environment.md section 3), then run this. It cannot see a later rollback of the
@@ -1612,7 +1613,7 @@ tasks:
         git -C DIR/jZen checkout --detach <the JZEN_REF>
         cd DIR/prudent && task deps && task zen:framework:prepare && task deploy:persistent
 
-      (That sequence has not been run end to end.)
+      (That sequence was run end to end on 2026-12-09, ADR-187.)
 
       NOT COVERED: files jZen's .gitignore hides (its admin/node_modules among them); a change made
       and undone between two checks; jZen's scripts that run after the last check (the image pin,

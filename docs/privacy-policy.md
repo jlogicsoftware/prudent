@@ -26,6 +26,7 @@ On the server, for each person:
 | Your plans and their occurrences, reminder settings and whether you have read a reminder | Planned and recurring transactions |
 | Your budgets, carry-over resets and goals, and the history of money set aside for goals | Budgets and goals |
 | Your settings (main currency) | Display |
+| A one-way hash of the network (IP) address a sign-up, sign-in, password or session request came from, with a count of such requests. It is not anonymous: the address can be recovered from it by trying every one. It is kept for about two days, is not in "Copy my data", and "Delete my data" does not remove it; it expires on its own. While the server runs it also holds the address itself in memory, to limit bursts of requests, and the hosting provider's request logs record the address of each request, for about 30 days on the persistent proof of concept | To slow down password guessing and abuse |
 | While you review a bank statement import: the rows read from it (dates, amounts, descriptions, counterparties), the category and the free-text note you give a row, the default categories you choose for the session, a fingerprint of the statement's own account number (when the format has one), and a fingerprint of each row (a code computed from its content, not anonymous, used to recognise a row you have already imported), and a short record of the session. The uploaded file itself is never kept. The rows (with your categories and notes), the default categories and the fingerprints are deleted when you confirm or discard the import, or when it expires 24 hours after the upload (so your notes and categories on rows are held for at most that long) (an expired import is deleted when you next open it, or by a cleanup that runs about every hour, so deletion can follow expiry by up to about an hour). The short session record (its state, how many rows it held, how many records its commit wrote and how many rows it found already imported, the format, the chosen account, timestamps; no row content) is kept until your data is erased | Showing you what would be imported before anything is written |
 
 On your device: your sign-in session, the reminder notifications the app has scheduled (their text
@@ -80,7 +81,7 @@ remove".
 
 ## Your copy
 
-**Settings → Privacy and data → Copy my data** puts everything above on your clipboard as readable
+**Settings → Privacy and data → Copy my data** puts everything above, except what is said of your network address, on your clipboard as readable
 JSON — paste it into any text editor. It is complete, not what the screens happen to show: archived
 categories and goals, skipped occurrences and revoked carry-over resets are in it. Money is in
 minor units (`1234` is 12.34), exactly as the API spells it. Balances, budget summaries, goal progress

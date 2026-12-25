@@ -230,7 +230,10 @@ can be read only from a later bill (jZenDev/jZen#320).
 
 **What happened on 2026-12-08 (ADR-179).** At `bfdd068`. The deploy succeeded and `verify:deploy` was red on one thing: the service and the
 migration job each held a second, unmounted volume of their own bundle, which gcloud keeps on a redeploy. The next deploy, with
-`--clear-volume-mounts`, should leave one; that has not been run.
+`--clear-volume-mounts`, should leave one.
+
+**What happened on 2026-12-09 (ADR-187).** At `cee5226`, from a fresh pair of clones. `verify:deploy` was green, with one volume on the service
+and one on the job.
 
 Every rotation below is `printf '%s' "$VALUE" | GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh set service|migrate KEY` (jZen's script, on the bundle named; jZen's
 `zen:secrets:set` cannot write the job's, because the `zen:` include fixes `ZEN_SECRETS_NAME` to `PRUDENT_SECRETS`), then a deploy: the file is read when an instance starts, so a new value reaches the running
@@ -324,7 +327,7 @@ dead link (`bugeater-quarkus#496` hit this). So, in this order:
    `prudent://auth-callback` in its Redirect URLs (jZen ADR-019), with the same `PATCH` on `config/auth` (`site_url`,
    `uri_allow_list`) as above. A wrong Site URL breaks every new link.
 2. Deploy the service (`task deploy:persistent`, owner-run) and run `task verify:deploy`; it now fails when `GET /auth/confirm` is not jZen's
-   landing page or the service's `AUTH_REDIRECT_URIS` lacks the native address.
+   landing page, when a browser's confirmation is refused (ADR-188) or when the service's `AUTH_REDIRECT_URIS` lacks the native address.
 3. Only then `task deploy:mail-templates`, through the loader as in the block above. It reads the project, probes `/auth/confirm` at the project's own Site URL and **sends no write** while the
    probe, the Site URL (a bare https origin, equal to `WEB_API_URL` when that is exported) or the Redirect URLs are wrong. The refusal says "Nothing was written".
 
@@ -341,8 +344,8 @@ because nothing in Prudent can send them, and the password-changed and e-mail-ch
 enabled (ADR-084 held them back until the sender was settled; it has been since 2026-12-07, and nobody has decided to enable them), all in ADR-084. Locally, `task run:supabase` shows the recovery
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
 **What was and was not tried:** `task deploy:mail-templates` ran on 2026-12-07 and both templates and subjects were read back as the repository's. A
-registration from a browser, and a registration and a recovery from an iPhone, delivered to the Inbox, opened Prudent's page and signed the person in
-(ADR-176). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
+registration and a recovery from an iPhone were delivered to the Inbox, opened Prudent's page and signed the person in
+(ADR-176). A registration confirmed from a browser was refused with 403 (ADR-188, fixed in the repository and not deployed). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
 a `task run:supabase` inbox shows the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.
 After the three steps above, send a real registration and a real recovery to an address you control, and check that **no address in the mail, the
 browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue opens the app and the person is signed in; record the date, the client
@@ -356,14 +359,17 @@ message, the warning a dormant account must be sent before it can be erased (`do
 "How long it is kept"), so until it is in place nothing in this environment ever expires. Any SMTP
 relay with a submission port and STARTTLS will do; this repository names none, and the choice is the
 owner's. Since 2026-12-07 the sending subdomain is authenticated (SPF and DKIM at the relay; `dkim=pass` and `dmarc=pass` at Gmail, ADR-176), and the service's `SMTP_HOST` and `SMTP_FROM`
-are the relay and sender Supabase uses (`task verify:mail-templates:hosted` compares them). What is left is to send one
-real warning from the service and read it (**the owner's live steps**, below). **That has not been done**: the code and its
-failure paths are tested against a mock and a relay that always fails, and the service has never authenticated
-against the relay (Supabase's sign-in mail goes through it with a login entered in Supabase, which says nothing of the service's). `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
+are the relay and sender Supabase uses (`task verify:mail-templates:hosted` compares them). **On 2026-12-25 the deployed service sent one first warning through the relay and it was read at Gmail** (ADR-187): `dkim=pass`, `dmarc=pass`,
+so the service's own login works. The final warning has not been sent on this environment. `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
 holds none of the nine as a variable (nor the DDL pair in that file); it does not send a message. Supabase Auth's own mail uses the same relay (above); it rewrites links,
-and a warning's link is expected to be rewritten too, which has not been seen.
+and the warning's link is rewritten too; it ends at the service's origin. The warning's `From` carries no display name, and the relay adds a
+one-click `List-Unsubscribe` to it; what the relay does with later mail to an address that used it has not been checked (ADR-187).
 
-**The owner's live steps for #186 (ADR-181).** Nothing here was run by the session that wrote it. Placeholders are in `<angle brackets>` or are the shell variables of
+**Until ADR-188 is deployed, `verify:deploy`, `verify:mail-templates:hosted` and `deploy:mail-templates` fail on this environment**: each
+posts a confirmation and is refused with 403.
+
+**The owner's live steps for #186 (ADR-181).** Part B was run on 2026-12-25; part A (Outlook) was waived by the owner and has not been run
+(ADR-187 records where the run left these steps). They are kept to repeat the check. Placeholders are in `<angle brackets>` or are the shell variables of
 `deploy/persistent.env`; no value is written here (ADR-021). Use one **fresh Outlook.com mailbox** for both parts: it is the Outlook check, and it is the throwaway
 account the warning goes to.
 
@@ -683,7 +689,7 @@ the deploy cleanup's dry run, real run and rerun: three old revisions deleted, f
 the move from nine secrets to the two bundles, Cloud Run mounting each file where Quarkus reads it, the job migrating as the DDL role and the
 service serving without it, a forced scheduler tick answered 200, the in-app erasure deleting a sign-in record on the deployed service, and the
 cleanup deleting registry versions. **And (ADR-176, 2026-12-07):** sign-in mail through the relay with Prudent's templates, DKIM and DMARC passing at
-Gmail, and a registration finished from a browser and from an iPhone. Password recovery was run and **failed** at saving the new password.
+Gmail, and a registration finished from an iPhone (a browser's confirmation was refused, ADR-188). Password recovery was run and **failed** at saving the new password.
 **And (ADR-180, 2026-12-08):** password recovery finished from the iPhone, the new password signing in.
 
 **Documented by the provider, not tried here:** domain mappings and their region list; the
@@ -702,8 +708,9 @@ an undelete; a deployer without Owner.
   the deployed origin, and a build is tied to the origin it was compiled for, so moving the origin
   (section 5) means a new build as well as a new bundle. Its signing lapses on a schedule that was not
   observed.
-- **The sign-up and recovery mail** (ADR-176, ADR-181, #186): no Outlook mailbox tried, and no message ever sent by the service through the relay (the owner's live steps are in section 3);
-  its links pass through the relay's tracking redirect, which `docs/privacy-policy.md` says, and the owner amended the issue's criterion accordingly on 2026-12-09: the rewriting is declared and the link still lands on Prudent's origin (ADR-181). #186 closes after the two live proofs of section 3.
+- **The sign-up and recovery mail** (ADR-176, ADR-181, ADR-187, #186): no Outlook mailbox tried (waived by the owner);
+  **the deployed service refuses a link confirmed in a browser with 403** until ADR-188's proxy settings are deployed (`verify:deploy` now fails on it);
+  its links pass through the relay's tracking redirect, which `docs/privacy-policy.md` says, and the owner amended the issue's criterion accordingly on 2026-12-09: the rewriting is declared and the link still lands on Prudent's origin (ADR-181).
 - **Backups (#47)** are not provided by this environment and are not closed by it.
 
 The native JSON serializer requires reflection for generated protobuf messages and enums.

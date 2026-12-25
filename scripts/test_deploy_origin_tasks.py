@@ -170,6 +170,9 @@ class Prudent(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         length = int(self.headers.get("Content-Length") or 0)
         self.rfile.read(length)
+        if self.path == "/api/v1/auth/confirm":
+            self._answer(401, b'{"code":"invalid_or_expired"}')
+            return
         self._answer(204 if self.path == "/api/v1/auth/restore-password" else 404)
 
     def log_message(self, *args):

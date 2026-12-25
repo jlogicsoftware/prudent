@@ -18,11 +18,12 @@ product `bugeater-quarkus` records exactly that: "nothing checks it"). The Manag
 
 THE ORDER (ADR-170, jlogicsoftware/prudent#188). The templates link to `{{ .SiteURL }}/auth/confirm`.
 The project's Site URL is what that placeholder renders, so the origin to ask is the one the project
-holds: `apply` reads it, probes `GET /auth/confirm` there (`scripts/check_auth_confirm.py`) and refuses
-to write a template while the route is a 404, or the web shell, or refuses the native return address.
+holds: `apply` reads it, probes `/auth/confirm` there (`scripts/check_auth_confirm.py`) and refuses
+to write a template while the route is a 404, or the web shell, or refuses the native return address,
+or refuses a confirmation posted from that origin (ADR-188).
 This cannot prove the route is deployed for good (a later rollback undoes it), and it cannot prove the
 Site URL is the origin you meant: set `WEB_API_URL` to the service origin and a different Site URL is a
-failure too. It proves only what a GET shows at the moment of the write, which is the moment a dead link
+failure too. It proves only what the probe shows at the moment of the write, which is the moment a dead link
 would otherwise be created.
 
 THE SENDER (ADR-181, jlogicsoftware/prudent#186). Supabase's built-in sender delivers only to members of the
@@ -181,7 +182,7 @@ def route_problems(have: dict, problems: list) -> list:
         return ["/auth/confirm: not probed, the Site URL above is not usable as an origin"]
     ok, reason = serves(site, int(os.environ.get("ORIGIN_ATTEMPTS", "3")),
                         float(os.environ.get("ORIGIN_RETRY_SECONDS", "5")))
-    return [] if ok else [f"/auth/confirm at the Site URL {reason}"]
+    return [] if ok else [f"at the Site URL: {reason}"]
 
 
 def main() -> int:

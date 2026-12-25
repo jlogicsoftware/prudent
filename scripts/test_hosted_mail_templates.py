@@ -180,7 +180,7 @@ class Hosted(unittest.TestCase):
     def test_apply_refuses_while_the_site_url_serves_only_a_web_shell(self):
         with Server(Shell) as shell:
             out = self.refused(hosted_project(self.want, shell.origin))
-        self.assertIn("/auth/confirm at the Site URL", out)
+        self.assertIn("at the Site URL: /auth/confirm ", out)
 
     def test_apply_refuses_while_the_service_lacks_the_native_return_address(self):
         with Server(RefusesNativeReturn) as s:
