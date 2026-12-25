@@ -196,7 +196,8 @@ The guard stops accidents, not an attacker. Saw a secret anyway? Tell the user a
 showed it, and treat it as a production one until proven otherwise. Running the application locally needs no
 production credential and must not be given one: it uses the local Supabase stack, and the mailer is mocked outside
 `%prod`. The operator tasks that do need one (a deploy, `verify:mail-templates:hosted`) take it from the shell and
-never print it.
+never print it. No production login is kept between tasks: the owner signs in for the task and revokes after it
+(`docs/persistent-environment.md`, "Operator logins last as long as the task"), so do not expect one or make one.
 
 ## Explaining things
 

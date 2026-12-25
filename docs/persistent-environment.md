@@ -50,7 +50,7 @@ One person holds everything, which is the POC's choice rather than a recommendat
 | The Supabase organisation | The database, GoTrue (sign-in), the project's keys | The owner; the sign-in mail goes through the mail relay since 2026-12-07 (section 3), not Supabase's default sender |
 | The Supabase personal access token | Management-API calls (pooler `db_host`, project deletion) | Whoever provisions: minted per session, revoked afterwards, never stored in Secret Manager or Git |
 | The domain's DNS (Cloudflare) | The `HOST` record and the ownership-verification record | The owner |
-| The deployer's machine | `gcloud` login, Docker, the working copy | Whoever deploys; nothing is kept only there |
+| The deployer's machine | `gcloud` login (only while an operator task runs, below), Docker, the working copy | Whoever deploys; nothing is kept only there |
 
 **If a second Owner is ever added:** the project has no Google organisation, so granting
 `roles/owner` to another consumer account with `gcloud projects add-iam-policy-binding` may be
@@ -71,6 +71,43 @@ which is wrong, re-run `task deploy:cloudrun` under that account.
 The **runtime** service account holds `roles/secretmanager.secretAccessor` and nothing else (runbook
 step 1f). It is granted on the project, so it can read every secret in it; that is acceptable only
 because the project holds nothing but this application's secrets. Keep it that way.
+
+### Operator logins last as long as the task (#389)
+
+No login that reaches this environment stays on the deployer's machine between tasks. Coding agents run
+shell commands there under the same user, so a stored login is one they could use. Local development
+needs none: it runs against the local Supabase stack. Every command in this document that reaches Google
+Cloud or the Supabase project is run inside such a window, by the owner.
+
+**Google Cloud.** Sign in before the task, revoke when it is finished, a failed one included:
+
+```sh
+gcloud auth login
+# the task, then its checks: task deploy:persistent, task verify:secrets, a secret_bundle.sh set, ...
+gcloud auth revoke <ACCOUNT>
+```
+
+`gcloud auth list` shows the accounts. Name the one: `--all` also signs out accounts that other projects
+use, and revoking an account signs it out for every project on this machine. If application default
+credentials were ever created here, `gcloud auth application-default revoke` removes them too.
+
+**Supabase.** Do not keep a `supabase login`; run `supabase logout` if one was made. A task that needs the
+Management API takes a personal access token minted for that session, typed so that it stays out of the
+shell history:
+
+```sh
+read -rs SUPABASE_ACCESS_TOKEN && export SUPABASE_ACCESS_TOKEN
+# the task, then:
+unset SUPABASE_ACCESS_TOKEN
+```
+
+Then revoke the token in the dashboard (Account, Access Tokens).
+
+**GitHub** keeps its `gh` login: CI reads no secret but `GITHUB_TOKEN`, the repository holds no Actions
+secrets (checked 2026-12-25), and no workflow deploys. Adding a production secret to CI would change that.
+
+This is a habit, not a boundary. While the window is open, anything running as this user can use the login,
+and the secret guard stops printing a secret, not deploying with one.
 
 ## 3. Secrets and sign-in
 
