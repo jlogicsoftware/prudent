@@ -386,6 +386,71 @@ void main() {
     );
 
     testWidgets(
+      'a gap nothing else lists is shown with its button, which writes nothing and says why',
+      (tester) async {
+        final (c, _) = await _open(tester, _l.issueGoalEntriesMissing, (
+          devices,
+        ) async {
+          final store = devices.phone.prudent;
+          final bike = ok(
+            await devices.phone.ledger.createGoal(
+              wire.CreateGoalRequest(
+                name: 'Bike',
+                currency: 'PLN',
+                targetAmountMinor: Int64(5000),
+              ),
+            ),
+          ).id;
+          final taken = GoalAllocation(
+            id: store.newId(),
+            kind: AllocationKind.ALLOCATION_KIND_WITHDRAW,
+            sourceGoalId: bike,
+            currency: 'PLN',
+            amountMinor: Int64(500),
+            createdAtMs: Int64(1),
+            recordedOrder: Int64(1),
+          );
+          // Set aside first, so the envelope stays above zero and only the gap is wrong.
+          ok(
+            await store.addGoalAllocation(
+              GoalAllocation(
+                id: store.newId(),
+                kind: AllocationKind.ALLOCATION_KIND_ALLOCATE,
+                targetGoalId: bike,
+                currency: 'PLN',
+                amountMinor: Int64(1000),
+                createdAtMs: Int64(0),
+                recordedOrder: Int64(0),
+              ),
+            ),
+          );
+          ok(await store.addGoalAllocation(taken));
+          // It made good a deficit of which the other part is still on its way.
+          ok(
+            await store.addGoalAllocation(
+              GoalAllocation(
+                id: store.newId(),
+                kind: AllocationKind.ALLOCATION_KIND_ALLOCATE,
+                targetGoalId: bike,
+                currency: 'PLN',
+                amountMinor: Int64(100),
+                createdAtMs: Int64(2),
+                recordedOrder: Int64(2),
+                compensates: [taken.id, store.newId()]..sort(),
+              ),
+            ),
+          );
+        });
+        await c.ask(_l.actionCheckAgain);
+        expect(
+          find.text(_s.issueFailed(_l.repairEntriesMissing)),
+          findsOneWidget,
+        );
+        expect(c.writes, 0);
+      },
+    );
+
+    testWidgets(
       'choose_default_account: the picked account becomes the default',
       (tester) async {
         final (c, made) = await _open(tester, _l.issueDefaultAccountMissing, (

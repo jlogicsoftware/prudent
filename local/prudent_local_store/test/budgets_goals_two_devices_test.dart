@@ -1385,6 +1385,50 @@ void main() {
       });
     }
 
+    for (final archivedAtZero in [false, true]) {
+      test('a gap that breaks no other rule, ${archivedAtZero ? 'in an archived goal holding nothing, ' : ''}'
+          'is listed, repairs nothing, and leaves when the entry is here', () async {
+        await setUpLedger();
+        final bike = await goal(laptop);
+        Device.ok(await entry(laptop, allocate, 1000, target: bike));
+        await devices.sync();
+        Device.ok(await entry(laptop, withdraw, 800, source: bike));
+        Device.ok(await entry(phone, withdraw, 700, source: bike));
+        await devices.sync();
+        final late = await raw(devices.phone, AllocationKind.ALLOCATION_KIND_WITHDRAW, bike, 100);
+        await apply(devices.phone, 'goal.envelope_below_zero');
+        final repair = Device.ok(devices.phone.store.goalAllocations.list()).singleWhere(
+          (e) => e.compensates.isNotEmpty,
+        );
+        await deliver(devices.phone, devices.laptop, repair);
+        // Without the 100 the laptop reads 100: nothing but the gap is wrong.
+        expect(await envelopeOf(devices.laptop), 100);
+        if (archivedAtZero) {
+          await raw(devices.laptop, AllocationKind.ALLOCATION_KIND_WITHDRAW, bike, 100);
+          final stored = Device.ok(devices.laptop.store.goals.get(bike));
+          Device.ok(
+            await devices.laptop.store.putGoal(
+              stored.deepCopy()..status = GoalState.GOAL_STATE_ARCHIVED,
+            ),
+          );
+        }
+
+        final held = Device.ok(devices.laptop.store.goalAllocations.list()).length;
+        final issue = Device.ok(devices.laptop.integrity().evaluate()).single;
+        expect(issue.code, 'goal.entries_missing');
+        final refused = await issue.actions.single.run();
+        expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.entriesMissing);
+        expect(Device.ok(devices.laptop.store.goalAllocations.list()), hasLength(held));
+
+        await deliver(devices.phone, devices.laptop, late);
+        expect(await issue.actions.single.run(), isA<ZenSuccess<Object?>>());
+        expect(
+          Device.ok(devices.laptop.integrity().evaluate()).map((i) => i.code),
+          archivedAtZero ? ['goal.envelope_below_zero'] : isEmpty,
+        );
+      });
+    }
+
     // jlogicsoftware/prudent#395.
     for (final own in [400, 500]) {
       test('an overshoot undone on one device and absorbed by a deficit repair on the others: named '

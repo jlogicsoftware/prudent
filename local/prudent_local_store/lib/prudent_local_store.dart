@@ -33,6 +33,7 @@ export 'src/integrity/checks/correction_intent_check.dart';
 export 'src/integrity/checks/dangling_reference_check.dart';
 export 'src/integrity/checks/default_account_check.dart';
 export 'src/integrity/checks/duplicate_account_number_check.dart';
+export 'src/integrity/checks/entries_missing_check.dart';
 export 'src/integrity/checks/envelope_below_zero_check.dart';
 export 'src/integrity/checks/held_currency_check.dart';
 export 'src/integrity/checks/live_reset_slot_check.dart';
