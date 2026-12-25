@@ -206,6 +206,7 @@ String _label(String code, LocalLocalizations t) => switch (code) {
   'allocate_deficit' => t.actionAllocateDeficit,
   'clear_skip' => t.actionClearSkip,
   'undo_overshoot' => t.actionUndoOvershoot,
+  'check_again' => t.actionCheckAgain,
   'reactivate_goal' => t.actionReactivateGoal,
   'withdraw_all' => t.actionWithdrawAll,
   'move_to_account' => t.actionMoveToAnotherAccount,
@@ -304,6 +305,10 @@ String _label(String code, LocalLocalizations t) => switch (code) {
     t.issueRepairsMadeApart,
     t.issueRepairsMadeApartBody,
   ),
+  'goal.entries_missing' => (
+    t.issueGoalEntriesMissing,
+    t.issueGoalEntriesMissingBody,
+  ),
   _ => (t.issueUnknown(code), t.issueUnknownBody),
 };
 
@@ -330,4 +335,5 @@ const Set<String> wordedIssueCodes = {
   'goal.archived_holds_money',
   'occurrence.skipped_and_paid',
   'goal.repairs_made_apart',
+  'goal.entries_missing',
 };

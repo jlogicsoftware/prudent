@@ -9,6 +9,7 @@ import 'checks/correction_intent_check.dart';
 import 'checks/dangling_reference_check.dart';
 import 'checks/default_account_check.dart';
 import 'checks/duplicate_account_number_check.dart';
+import 'checks/entries_missing_check.dart';
 import 'checks/envelope_below_zero_check.dart';
 import 'checks/held_currency_check.dart';
 import 'checks/repairs_made_apart_check.dart';
@@ -67,6 +68,7 @@ final class IntegrityRunner {
     const EnvelopeBelowZeroCheck(),
     const ArchivedGoalMoneyCheck(),
     const RepairsMadeApartCheck(),
+    const EntriesMissingCheck(),
   ]);
 
   /// The plan checks (unit 6b, ADR-119).
