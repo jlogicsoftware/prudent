@@ -48,6 +48,31 @@ person with the issue still open emptied an active goal, and nothing was listed.
 
 ---
 
+## ADR-189 — A gap in a goal's history is listed on its own, when nothing else lists the goal
+
+**Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-186, for Prudent Local only. **Completes:** jlogicsoftware/prudent#394.
+
+### Decision
+
+- A new check, `EntriesMissingCheck` (`goal.entries_missing`), lists a goal one of whose repairs lists an entry this device does not hold, unless `RepairsMadeApartCheck`, the envelope below zero or the archived goal's money already
+  lists that goal. Those refuse their own repair with `integrity.entries_missing`, so a second item would say nothing more.
+- Its one action, `check_again`, writes nothing: it succeeds once the entries are here and is refused with `integrity.entries_missing` until then.
+- The words, approved by the owner in en, uk and pl, name the envelope and say that it may show the wrong amount while entries are missing. The description does not promise that the entries will arrive, and nothing says which goal it is; no goal issue names its goal.
+
+### What this supersedes, and why
+
+- **"A gap by itself is not listed."** (ADR-186, Consequence) → **reversed.** *Why:* #394 asks that the person can still see that something is wrong. The envelope is off by the missing entry and could look like any other.
+
+### Consequence
+
+- An entry that never arrives, for example from a lost device, leaves the item in the list for good. Nothing dismisses it.
+- A delivery that is only slow shows the item until the rest arrives.
+- A gap that no repair lists cannot be told from a history with fewer entries, and nothing lists it.
+- When the missing entry is a move, the other goal it touched is wrong too, and this device cannot know which one, so it is not named.
+- **Verified:** new tests in `budgets_goals_two_devices_test.dart`, on two real encrypted stores, and one for the button on the app's screen. Not seen on a device, and not tried over CloudKit.
+
+---
+
 ## ADR-188 — The `%prod` proxy settings, so that a browser can finish an email link
 
 **Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-170, ADR-020. **Fixes:** the fault ADR-187 found.
