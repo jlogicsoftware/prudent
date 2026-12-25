@@ -27,7 +27,7 @@ from the `../jZen` checkout rather than copied here, so they cannot drift.
 jZen rule and a Prudent rule conflict on something **Prudent** owns, Prudent's wins and the
 divergence is recorded as a Prudent ADR.
 
-## Current state: Phases 0-5 have landed; a real deploy has not (deliberately)
+## Current state: Phases 0-5 have landed; only a proof of concept is deployed
 
 As of 2026-08-23 the repository has a **language-neutral root over four tiers**: `client/` (the
 server-connected Flutter app, whose screens now live in the shared package `packages/prudent_ui`, ADR-108), `server/` (a Quarkus backend), `admin/` (the react-admin panel),
@@ -437,7 +437,7 @@ a dev and a release build refuses to open its data until it is erased and synced
 
 **The chosen language is remembered (ADR-129, jlogicsoftware/prudent#289).** `LocaleNotifier` in `packages/prudent_ui` starts in the stored choice, else the device's language if it is `en`, `uk` or `pl`, else English, through jZen's `ZenLocalePreference` over `shared_preferences` (`prudent.language`; a device preference, not in Local's store and not on the server). Both `main`s load it before `runApp` (`loadPersistedLocale`). The server's `users.language` is seeded at registration and, since ADR-130 (jlogicsoftware/prudent#291), follows a choice made in Settings while signed in: `SettingsSession.setLanguage` calls jZen's `PUT /api/v1/auth/language` (`IdentityRepository.setLanguage`, jZen#275) after the device has the language; a failure is logged and said in a sentence, never undoes the device's choice and is not retried. Prudent Local keeps its language per device and syncs none of it. Seen on no device.
 
-**The deploy path: run against disposable environments, and once against a persistent proof of concept.**
+**The deploy path: run against disposable environments, and several times against a persistent proof of concept.**
 `task deploy:cloudrun` and `task verify:deploy` exist (ADR-020, ADR-021, ADR-023). On 2026-10-22
 (ADR-065, #45) they were run against a real GCP project and a real Supabase project made for the
 purpose: `deploy:cloudrun` passed end to end, `verify:deploy` passed nine of nine, and **everything
@@ -770,7 +770,7 @@ exact command for the user to run with the `!` prefix. Interactive authenticatio
 retry problem.
 
 **The deploy path has run three times against disposable environments that were torn down
-(ADR-065 to ADR-067), and once against the persistent proof of concept, which was not (ADR-069).**
+(ADR-065 to ADR-067), and several times against the persistent proof of concept, which is kept (ADR-069, ADR-187).**
 `task deploy:cloudrun` and `task verify:deploy` (ADR-020, ADR-021, ADR-023) have real runs behind
 them. Do not write skills, plans or docs that invent a project/region/service name or URL, and never
 run the runbook's teardown (step 4) against the persistent environment; do use the tasks themselves.

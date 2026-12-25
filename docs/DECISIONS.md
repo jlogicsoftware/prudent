@@ -13,6 +13,40 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-192 — The persistent environment's record closes #46; what it does not prove
+
+**Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-068, ADR-069. **Addresses:** jlogicsoftware/prudent#46 (closed once this is merged).
+
+### Decision
+
+- **#46 is closed on the records below.** Its criterion is "repeat the proven path and document ownership, secrets and recovery prerequisites without storing credentials in Git".
+
+| Part | State | Where |
+|---|---|---|
+| Repeat the proven path | met | The runbook's deploy path on the persistent environment (ADR-069), again with the two bundles (ADR-173), and from a fresh pair of clones with `verify:deploy` passing (ADR-187) |
+| Document ownership | met | `docs/persistent-environment.md` section 2 |
+| Document secrets | met | The same document, section 3 |
+| Document recovery prerequisites | met as a document; **no recovery has been rehearsed** | The same document, section 6, "What a recovery needs" |
+| No credential in Git | met, within what a search can see | `deploy/persistent.env` holds public values and `with_env_file.sh` refuses secret-looking ones (ADR-131). On 2026-12-25 a search for the shapes of Supabase keys and tokens, JWTs, relay keys and private keys found none in the tracked files or in the history of any local or fetched ref, and no `.env`, keystore or key-properties file had ever been added. A plain password has no shape, so such a search cannot find one |
+
+- **The owner decided to close it once this is merged**, without waiting for a deploy of ADR-188.
+
+### What this supersedes, and why
+
+- **The document's row "The domain's DNS (Cloudflare): the `HOST` record and the ownership-verification record"** → **removed.** *Why:* no such record was made (ADR-069), and the mail relay, the sending subdomain, GitHub and the Apple ID were missing.
+- **The "before its next deploy" steps for the Supabase keys** → **replaced by the state they left.** *Why:* the environment has both keys; only the disabling of the legacy JWT keys is unrecorded.
+- **Section 8 step 3 put all nine keys in the service's secret** (the ADR-154 layout) → **corrected to the two secrets of ADR-172.** *Why:* the recovery steps go through section 8.
+
+### Consequence
+
+- **A proof of concept, still.** There is no backup and nothing restores one; #47 stays open and real finances are not entered (ADR-068).
+- **Broken on the deployed service:** a link confirmed in a browser is refused until ADR-188 is deployed, so `verify:deploy` fails there now.
+- **Open action:** disable the legacy Supabase JWT keys (`docs/persistent-environment.md` section 3; ADR-085 records that the old `SUPABASE_KEY` secret held a key of the wrong kind).
+- **Not verified:** that the legacy Supabase JWT keys are disabled; whether Supabase and the service share one relay login; the accounts' second factors and recovery codes beyond the owner's statement; every rotation on the live service; a rebuild after the loss of either project.
+- Documents and one comment only: no behaviour, schema or test changes.
+
+---
+
 ## ADR-190 — Money is taken out of a goal as an archived goal's only while it is still archived
 
 **Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-120 and ADR-149, for Prudent Local only. **Closes:** the limit ADR-186 names (jlogicsoftware/prudent#400).
