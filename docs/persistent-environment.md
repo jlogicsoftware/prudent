@@ -348,7 +348,7 @@ enabled (ADR-084 held them back until the sender was settled; it has been since 
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
 **What was and was not tried:** `task deploy:mail-templates` ran on 2026-12-07 and both templates and subjects were read back as the repository's. A
 registration and a recovery from an iPhone were delivered to the Inbox, opened Prudent's page and signed the person in
-(ADR-176). A registration confirmed from a browser was refused with 403 (ADR-188, fixed in the repository and not deployed). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
+(ADR-176). A registration confirmed from a browser was refused with 403 (ADR-188; after its deploy on 2026-12-25 the owner reported that the link from a mail worked in a browser). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
 a `task run:supabase` inbox shows the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.
 After the three steps above, send a real registration and a real recovery to an address you control, and check that **no address in the mail, the
 browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue opens the app and the person is signed in; record the date, the client
@@ -368,8 +368,9 @@ holds none of the nine as a variable (nor the DDL pair in that file); it does no
 and the warning's link is rewritten too; it ends at the service's origin. The warning's `From` carries no display name, and the relay adds a
 one-click `List-Unsubscribe` to it; what the relay does with later mail to an address that used it has not been checked (ADR-187).
 
-**Until ADR-188 is deployed, `verify:deploy`, `verify:mail-templates:hosted` and `deploy:mail-templates` fail on this environment**: each
-posts a confirmation and is refused with 403.
+**ADR-188 has been deployed since 2026-12-25** (ADR-192): `verify:deploy` passed, its probe of a browser's confirmation included.
+That probe posts a made-up hash; the same day the owner reported that a real link from a mail worked in a browser (which browser and
+device were not named). Until that deploy, `verify:deploy` and the two mail-template tasks failed here with 403.
 
 **The owner's live steps for #186 (ADR-181).** Part B was run on 2026-12-25; part A (Outlook) was waived by the owner and has not been run
 (ADR-187 records where the run left these steps). They are kept to repeat the check. Placeholders are in `<angle brackets>` or are the shell variables of
@@ -726,6 +727,8 @@ Gmail, and a registration finished from an iPhone (a browser's confirmation was 
 **And (ADR-180, 2026-12-08):** password recovery finished from the iPhone, the new password signing in.
 **And (ADR-187):** a deploy from a fresh pair of clones that `verify:deploy` passed (2026-12-09), and one first dormancy warning
 sent by the service through the relay (2026-12-25).
+**And (ADR-192, 2026-12-25):** the deploy of ADR-188, which `verify:deploy` passed, its browser probe included, and, by the owner's
+report, a link from a mail that worked in a browser.
 
 **Documented by the provider, not tried here:** domain mappings and their region list; the
 verification flow; Cloudflare's DNS-only meaning; liens; Supabase's backup policy and default mail
@@ -744,7 +747,7 @@ an undelete; a deployer without Owner.
   (section 5) means a new build as well as a new bundle. Its signing lapses on a schedule that was not
   observed.
 - **The sign-up and recovery mail** (ADR-176, ADR-181, ADR-187, #186): no Outlook mailbox tried (waived by the owner);
-  **the deployed service refuses a link confirmed in a browser with 403** until ADR-188's proxy settings are deployed (`verify:deploy` now fails on it);
+  a link confirmed in a browser was refused with 403 until ADR-188 was deployed on 2026-12-25, and the owner reported the same day that the link from a mail worked in a browser;
   its links pass through the relay's tracking redirect, which `docs/privacy-policy.md` says, and the owner amended the issue's criterion accordingly on 2026-12-09: the rewriting is declared and the link still lands on Prudent's origin (ADR-181).
 - **Backups (#47)** are not provided by this environment and are not closed by it.
 
