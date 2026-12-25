@@ -13,6 +13,41 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-190 — Money is taken out of a goal as an archived goal's only while it is still archived
+
+**Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-120 and ADR-149, for Prudent Local only. **Closes:** the limit ADR-186 names (jlogicsoftware/prudent#400).
+
+### Context
+
+A goal archived on one device while money is added to it on another lists `goal.archived_holds_money`. `withdraw_all` checked in its write only that the goal's entries were the ones the issue was read from. A reactivation changes no entry, so a
+person with the issue still open emptied an active goal, and nothing was listed.
+
+### Decision
+
+- `withdraw_all`, the repair of `goal.archived_holds_money`, rechecks inside its write that the goal is still archived, beside the check that its entries are the ones the issue was read from. A goal another device reactivated refuses it with
+  `integrity.issue_gone`, which the app already says in en, uk and pl.
+- The same holds while it is offered without an amount because an entry is missing (ADR-186): a reactivated goal answers `integrity.issue_gone`, not `integrity.entries_missing`, since waiting for the entry would not bring the repair back.
+- A goal whose status is in conflict is shown as its latest version, so every version in the conflict has to say archived as well: one that does not is a reactivation nobody has decided about.
+- Only the status is rechecked: a goal renamed or retargeted in between is still the archived goal the money is in, and the entry writes nothing of the goal back.
+- `allocate_deficit` and `undo_overshoot` are not tied to a status, because an envelope below zero and an overshoot are breaks in an active goal too.
+
+### What this supersedes, and why
+
+- **"An older fault is not fixed here: `withdraw_all` does not check that the goal is still archived (jlogicsoftware/prudent#400)."** (ADR-186, Consequence) → **closed.** *Why:* ADR-149 refuses a repair whose break was settled on another device.
+
+### Consequence
+
+- A repair refused this way writes nothing: the money stays in the reactivated goal and no issue is listed.
+- While a conflict on the goal holds a version that is not archived, `withdraw_all` refuses with the same sentence, which does not say that a conflict is waiting. The issue and its action stay listed and go on refusing until the person resolves the
+  conflict. Saying it better needs words of its own, which the owner did not ask for (2026-12-25).
+- `reactivate_goal` offered on an issue another device settled with `withdraw_all` still succeeds; no money moves.
+- This does not reach a repair already written before the reactivation arrived: a person who took the money out on one device while another reactivated the goal, both offline, still merges to an active, empty goal.
+- **Verified:** four new tests in `budgets_goals_two_devices_test.dart`, the three that expect a refusal each red before their fix; the one where a reactivation takes the store's turn before the repair's write is also red when the check is moved outside the write, and the one with a conflict on another goal is red when the check reads every goal's conflicts. A new step in the
+  missing-entry test is red without the recheck of the offer that has no amount. `dart test` in
+  `local/prudent_local_store` passes (953 tests) and `dart analyze --fatal-infos` is clean. Not tried on a device or in the app.
+
+---
+
 ## ADR-189 — A gap in a goal's history is listed on its own, when nothing else lists the goal
 
 **Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-186, for Prudent Local only. **Completes:** jlogicsoftware/prudent#394.

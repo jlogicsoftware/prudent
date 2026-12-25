@@ -859,6 +859,97 @@ void main() {
       }
     });
 
+    // jlogicsoftware/prudent#400.
+    test('money is not taken out of a goal another device has reactivated', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      await devices.sync();
+      Device.ok(await laptop.archiveGoal(bike));
+      Device.ok(await entry(phone, allocate, 500, target: bike));
+      await devices.sync();
+      // The phone's person has the issue open while the laptop's reactivates the goal.
+      final stale = Device.ok(devices.phone.integrity().evaluate()).single;
+      final settle = Device.ok(devices.laptop.integrity().evaluate()).single;
+      Device.ok(await settle.actions.singleWhere((a) => a.code == 'reactivate_goal').run());
+      await devices.sync();
+
+      final refused = await stale.actions.singleWhere((a) => a.code == 'withdraw_all').run();
+
+      expect(refused.errorOrNull, isA<ZenConflictError>());
+      expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.issueGone);
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(await envelopeOf(device), 500);
+        expect(Device.ok(device.integrity().evaluate()), isEmpty);
+      }
+    });
+
+    test('money is not taken out of a goal whose status is in conflict with a reactivation', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      Device.ok(await laptop.completeGoal(bike));
+      await devices.sync();
+      // The phone reactivates and adds money; the laptop, later and apart, archives the empty goal.
+      Device.ok(await phone.reactivateGoal(bike));
+      Device.ok(await entry(phone, allocate, 500, target: bike));
+      // jZen orders two versions by the millisecond they were written in: the archive has to be later.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      Device.ok(await laptop.archiveGoal(bike));
+      await devices.sync();
+      for (final device in devices.both) {
+        expect(Device.ok(device.store.goals.conflicts()), hasLength(1));
+        // The latest version says archived, so the break is listed.
+        final issue = Device.ok(device.integrity().evaluate()).single;
+        expect(issue.code, 'goal.archived_holds_money');
+
+        final refused = await issue.actions.singleWhere((a) => a.code == 'withdraw_all').run();
+
+        expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.issueGone);
+        expect(await envelopeOf(device), 500);
+      }
+    });
+
+    test('a status conflict on another goal does not keep money in an archived one', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      final car = await goal(laptop);
+      await devices.sync();
+      Device.ok(await laptop.archiveGoal(bike));
+      Device.ok(await entry(phone, allocate, 500, target: bike));
+      Device.ok(await laptop.completeGoal(car));
+      Device.ok(await phone.archiveGoal(car));
+      await devices.sync();
+      expect(Device.ok(devices.laptop.store.goals.conflicts()).single.id, car);
+      final issue = Device.ok(devices.laptop.integrity().evaluate()).single;
+
+      Device.ok(await issue.actions.singleWhere((a) => a.code == 'withdraw_all').run());
+
+      expect(Device.ok(devices.laptop.integrity().evaluate()), isEmpty);
+    });
+
+    test('a reactivation that lands while the money is being taken out refuses it', () async {
+      await setUpLedger();
+      final bike = await goal(laptop);
+      await devices.sync();
+      Device.ok(await laptop.archiveGoal(bike));
+      Device.ok(await entry(phone, allocate, 500, target: bike));
+      await devices.sync();
+      final store = devices.laptop.store;
+      final withdrawAll = Device.ok(devices.laptop.integrity().evaluate()).single.actions
+          .singleWhere((a) => a.code == 'withdraw_all');
+      final active = Device.ok(store.goals.get(bike)).deepCopy()
+        ..status = GoalState.GOAL_STATE_ACTIVE;
+
+      // Not awaited: the reactivation is still being written when the repair is asked for, and lands before
+      // the repair's own write.
+      final reactivated = store.putGoal(active);
+      final refused = await withdrawAll.run();
+      Device.ok(await reactivated);
+
+      expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.issueGone);
+      expect(await envelopeOf(devices.laptop), 500);
+    });
+
     test('a repair whose goal or entries changed after the issue was read is refused', () async {
       await setUpLedger();
       final bike = await goal(laptop);
@@ -1377,6 +1468,19 @@ void main() {
         expect(listed().code, issueCode);
         final refused = await offered().run();
         expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.entriesMissing);
+        if (archived) {
+          // Reactivated meanwhile: waiting for the entry would not bring the repair back (ADR-190).
+          final stale = offered();
+          final stored = Device.ok(devices.laptop.store.goals.get(bike));
+          Device.ok(
+            await devices.laptop.store.putGoal(
+              stored.deepCopy()..status = GoalState.GOAL_STATE_ACTIVE,
+            ),
+          );
+          final settled = await stale.run();
+          expect(settled.errorOrNull?.internalData?['code'], IntegrityRefusals.issueGone);
+          Device.ok(await devices.laptop.store.putGoal(stored));
+        }
 
         await deliver(devices.phone, devices.laptop, late);
         if (!archived) Device.ok(await offered().run());
