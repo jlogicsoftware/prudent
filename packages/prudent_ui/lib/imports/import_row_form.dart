@@ -8,6 +8,7 @@ import '../l10n/generated/prudent_localizations.dart';
 import 'import_failure.dart';
 import 'import_failure_text.dart';
 import 'import_review.dart';
+import '../pop_own_route.dart';
 
 /// Category and note for one row before it is confirmed. Only the categories that can file the
 /// row's direction are offered (an expense category cannot file income and the reverse), and an
@@ -61,7 +62,7 @@ class _ImportRowFormState extends State<ImportRowForm> {
         categoryId: _categoryId == originalCategory ? null : _categoryId,
         note: note == originalNote ? null : note,
       );
-      if (mounted) Navigator.pop(context);
+      if (mounted) popOwnRoute(context);
     } catch (error) {
       if (!mounted) return;
       setState(() {

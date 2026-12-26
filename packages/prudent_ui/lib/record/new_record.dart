@@ -14,6 +14,7 @@ import '../form_save_error.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../money.dart';
 import '../providers.dart';
+import '../pop_own_route.dart';
 
 class NewRecord extends ConsumerStatefulWidget {
   const NewRecord({super.key, required this.onSave, this.initialRecord});
@@ -140,15 +141,17 @@ class _NewRecordState extends ConsumerState<NewRecord> {
         note: _noteController.text.trim(),
       );
     } catch (error) {
-      // The sheet stays open with what was typed, and says the record was not saved.
+      // The sheet stays open with what was typed, and says the record was not saved. The sentence
+      // is built first because that logs the failure, also when the sheet is already gone.
+      final failure = recordSaveErrorText(t, error);
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _failure = recordSaveErrorText(PrudentLocalizations.of(context), error);
+        _failure = failure;
       });
       return;
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) popOwnRoute(context);
   }
 
   @override

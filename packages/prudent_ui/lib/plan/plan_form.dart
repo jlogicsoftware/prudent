@@ -20,6 +20,7 @@ import 'plan_end_kind.dart';
 import 'plan_figures.dart';
 import 'plan_save_error.dart';
 import 'plan_time_zones.dart';
+import '../pop_own_route.dart';
 
 /// Creates a planned transaction, or edits [plan] (M2, ADR-037; M5, ADR-054): what it is, how much,
 /// on which account and category, when it repeats and ends, in which time zone, and whether to
@@ -223,7 +224,7 @@ class _PlanFormState extends ConsumerState<PlanForm> {
           ),
         );
       }
-      if (mounted) Navigator.pop(context);
+      if (mounted) popOwnRoute(context);
     } on ZenError catch (error) {
       logFailure('Saving a planned transaction failed.', error);
       if (!mounted) return;

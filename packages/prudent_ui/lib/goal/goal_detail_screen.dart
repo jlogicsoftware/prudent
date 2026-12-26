@@ -15,6 +15,7 @@ import 'goal_card.dart';
 import 'goal_change_error.dart';
 import 'goal_form.dart';
 import 'goal_history_tile.dart';
+import '../pop_own_route.dart';
 
 enum _LifecycleAction { edit, complete, archive, reactivate }
 
@@ -191,6 +192,7 @@ class GoalDetailScreen extends ConsumerWidget {
       if (!context.mounted) return;
       // A refusal can mean the goals on screen are out of date.
       goals.reload();
+      if (!routeIsOpen(context)) return;
       showDialog<void>(
         context: context,
         builder:

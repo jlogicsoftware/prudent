@@ -14,6 +14,7 @@ import '../l10n/generated/prudent_localizations.dart';
 import '../money.dart';
 import '../providers.dart';
 import 'transfer_leg.dart';
+import '../pop_own_route.dart';
 
 /// A transfer between two of the user's own accounts, cross-currency included
 /// (jlogicsoftware/prudent#32, jlogicsoftware/prudent#50). Each side carries its own amount and
@@ -128,15 +129,17 @@ class _NewTransferState extends ConsumerState<NewTransfer> {
         toAccountId: _toAccountId!,
       );
     } catch (error) {
-      // The sheet stays open with what was typed, and says the transfer was not saved.
+      // The sheet stays open with what was typed, and says the transfer was not saved. The
+      // sentence is built first because that logs the failure, also when the sheet is already gone.
+      final failure = transferSaveErrorText(t, error);
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _failure = transferSaveErrorText(t, error);
+        _failure = failure;
       });
       return;
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) popOwnRoute(context);
   }
 
   @override

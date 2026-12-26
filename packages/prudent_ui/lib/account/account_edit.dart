@@ -7,6 +7,7 @@ import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
 import '../form_error_text.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import 'account_save_error.dart';
+import '../pop_own_route.dart';
 
 /// Edits an account's name, type and the three flags nothing could previously set
 /// (docs/prudent-migration-plan.md Phase 4). `balances` travels through UNCHANGED: a `PUT` is a
@@ -76,7 +77,7 @@ class _AccountEditState extends State<AccountEdit> {
       });
       return;
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) popOwnRoute(context);
   }
 
   @override

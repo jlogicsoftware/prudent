@@ -11,6 +11,7 @@ import '../providers.dart';
 import 'occurrence_change_error.dart';
 import 'occurrence_figure_row.dart';
 import 'reminder_figures.dart';
+import '../pop_own_route.dart';
 
 /// One planned occurrence, and what the user can do about it: confirm it as planned, skip it, or
 /// restore a skipped one (M2, ADR-039, ADR-040). This is where a reminder leads (M5, ADR-055).
@@ -51,6 +52,7 @@ class _OccurrenceDetailScreenState extends ConsumerState<OccurrenceDetailScreen>
       if (!mounted) return;
       // A refusal can mean the reminders behind this screen are out of date.
       ref.invalidate(remindersProvider);
+      if (!routeIsOpen(context)) return;
       await showDialog<void>(
         context: context,
         builder:

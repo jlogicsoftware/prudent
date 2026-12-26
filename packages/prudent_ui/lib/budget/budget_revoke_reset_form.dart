@@ -15,6 +15,7 @@ import '../money.dart';
 import '../providers.dart';
 import 'budget_actions.dart';
 import 'budget_revoke_error.dart';
+import '../pop_own_route.dart';
 
 /// Takes back the carry-over reset that bounds a category's figure (ADR-046): the carry-over it
 /// discarded counts in full again, and the entry stays in the history, marked revoked.
@@ -55,7 +56,7 @@ class _BudgetRevokeResetFormState extends ConsumerState<BudgetRevokeResetForm> {
     });
     try {
       await ref.read(budgetActionsProvider).revokeReset(id);
-      if (mounted) Navigator.pop(context);
+      if (mounted) popOwnRoute(context);
     } on ZenError catch (error) {
       logFailure('Taking a carry-over reset back failed.', error);
       if (!mounted) return;

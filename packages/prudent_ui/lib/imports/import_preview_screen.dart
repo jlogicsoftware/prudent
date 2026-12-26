@@ -31,8 +31,10 @@ import 'import_row_form.dart';
 /// The prompt exists because a session holds rows for 24 hours and only a few may be open, and an
 /// import nobody can find again is worse than one that was thrown away.
 ///
-/// Whatever leaves without asking (those exits, and switching to another tab, which no guard can
-/// stop) leaves the session open. Nothing is
+/// Whatever leaves without asking (those exits; switching to another tab, which no guard can
+/// stop; and the server-connected app closing every route when the session ends or a new password
+/// is required, `client/lib/app_root.dart`) leaves the session open, unless a commit was already
+/// sent. Nothing is
 /// discarded in `dispose` either: that would send a network call the user never agreed to, from a
 /// widget that may have just committed. The session is left open and is found again under
 /// "Unfinished imports" on the first step, as one left open by closing the app is (ADR-093, ADR-096).
@@ -68,7 +70,10 @@ class _ImportPreviewScreenState extends ConsumerState<ImportPreviewScreen> {
       final failure = ImportFailure.from(error);
       // A conflict or a missing session may mean it ended meanwhile; a lost answer to a commit may
       // mean it went through. Either way the screen reads the session again to show what is true.
-      if (failure.shouldReload || (commit && failure.kind != ImportFailureKind.rule)) _reload();
+      // The screen can be gone by now, and `ref` with it.
+      if (mounted && (failure.shouldReload || (commit && failure.kind != ImportFailureKind.rule))) {
+        _reload();
+      }
       if (mounted) {
         final t = PrudentLocalizations.of(context);
         // A refusal that names rows (a category gone at the commit, say) says which, as the upload
@@ -140,7 +145,7 @@ class _ImportPreviewScreenState extends ConsumerState<ImportPreviewScreen> {
               try {
                 await _notifier.decideRow(row.rowNumber, categoryId: categoryId, note: note);
               } on ZenError catch (error) {
-                if (ImportFailure.from(error).shouldReload) _reload();
+                if (mounted && ImportFailure.from(error).shouldReload) _reload();
                 rethrow;
               }
             },

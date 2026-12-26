@@ -167,6 +167,12 @@ The first #79 pass on a phone (2026-12-07, Pixel 3a XL, Prudent Local, English, 
 activate, the add-account currency field and the banners under the status bar; the keyboard covering a form's buttons is fixed upstream
 (jZenDev/jZen#354) and held by `client/test/forms_above_keyboard_test.dart`. TalkBack itself, `uk`/`pl` on a device and iOS were not tried, and jlogicsoftware/prudent#79 stays open.
 
+**The server-connected app closes every route when the session ends or a new password is required** (`client/lib/app_root.dart`), without
+asking: a waiting confirmation counts as not given, and an open import stays among the unfinished ones unless its commit was already sent.
+So a form that closes itself after a request uses `popOwnRoute`, and opens a refusal dialog only while `routeIsOpen`
+(`packages/prudent_ui/lib/pop_own_route.dart`, shared with Prudent Local). `client/test/erase_account_app_test.dart` and
+`password_recovery_app_test.dart` hold it in widget tests; the recovery case has been seen on no device.
+
 **Writes against one account are serialised (ADR-133, jlogicsoftware/prudent#299).** An account update or delete locks the account row
 (`AccountEntity.findOwnedForUpdate`); anything that writes a record or a plan against an account locks it with
 `AccountEntity.findOwnedForPosting` **before** checking the currency — a new write path of that kind must too, and the lock must be the

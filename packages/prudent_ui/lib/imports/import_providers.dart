@@ -83,6 +83,7 @@ class ImportReviewNotifier extends AsyncNotifier<ImportReview> {
           .read(prudentRepositoryProvider)
           .previewImportSession(sessionId, PreviewImportSessionRequest(accountId: accountId)),
     );
+    if (!ref.mounted) return;
     state = AsyncData(ImportReview(session: session, rows: session.rows));
   }
 
@@ -106,6 +107,7 @@ class ImportReviewNotifier extends AsyncNotifier<ImportReview> {
             ),
           ),
     );
+    if (!ref.mounted) return;
     state = AsyncData(_current.withRowDecision(answer));
   }
 
@@ -123,6 +125,7 @@ class ImportReviewNotifier extends AsyncNotifier<ImportReview> {
             ),
           ),
     );
+    if (!ref.mounted) return;
     state = AsyncData(_current.withSession(session));
   }
 
@@ -131,25 +134,39 @@ class ImportReviewNotifier extends AsyncNotifier<ImportReview> {
   /// everything calculated from the ledger is read again.
   Future<void> commit() async {
     final confirmed = _current.confirmedRows;
-    final session = unwrapImportResult(
-      await ref
-          .read(prudentRepositoryProvider)
-          .commitImportSession(
-            sessionId,
-            CommitImportSessionRequest(confirmedAcceptedRows: confirmed),
-          ),
-    );
-    state = AsyncData(ImportReview(session: session, rows: const []));
-    _invalidateLedgerFigures();
+    await _finishing(() async {
+      final session = unwrapImportResult(
+        await ref
+            .read(prudentRepositoryProvider)
+            .commitImportSession(
+              sessionId,
+              CommitImportSessionRequest(confirmedAcceptedRows: confirmed),
+            ),
+      );
+      state = AsyncData(ImportReview(session: session, rows: const []));
+      _invalidateLedgerFigures();
+    });
   }
 
   /// Throws the session away; nothing was written.
-  Future<void> discard() async {
+  Future<void> discard() => _finishing(() async {
     final session = unwrapImportResult(
       await ref.read(prudentRepositoryProvider).discardImportSession(sessionId),
     );
     state = AsyncData(ImportReview(session: session, rows: const []));
     ref.invalidate(openImportSessionsProvider);
+  });
+
+  /// Runs a request that ends the session, keeping this notifier alive until it has answered. The
+  /// screen can be closed meanwhile (another tab, or the app closing every route), and what the
+  /// request changed still has to be read again.
+  Future<void> _finishing(Future<void> Function() request) async {
+    final alive = ref.keepAlive();
+    try {
+      await request();
+    } finally {
+      alive.close();
+    }
   }
 
   void _invalidateLedgerFigures() {

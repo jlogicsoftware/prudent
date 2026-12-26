@@ -14,6 +14,7 @@ import '../money.dart';
 import '../providers.dart';
 import 'goal_allocation_error.dart';
 import 'goal_figures.dart';
+import '../pop_own_route.dart';
 
 /// Adds money to [goal]'s envelope, withdraws it, or moves it to another goal — one immutable
 /// history entry each (ADR-050). Nothing moves between accounts.
@@ -77,7 +78,7 @@ class _GoalAllocationFormState extends ConsumerState<GoalAllocationForm> {
     });
     try {
       await ref.read(goalsProvider.notifier).recordAllocation(request);
-      if (mounted) Navigator.pop(context);
+      if (mounted) popOwnRoute(context);
     } on ZenError catch (error) {
       logFailure('Writing an envelope entry failed.', error);
       if (!mounted) return;
