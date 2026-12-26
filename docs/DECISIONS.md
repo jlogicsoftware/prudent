@@ -13,6 +13,27 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-193 — The service's mail is sent as `Prudent`
+
+**Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-073. **Found by:** the live proof of jlogicsoftware/prudent#186 (ADR-187).
+
+### Decision
+
+- `quarkus.mailer.from` is `Prudent <address>` in every profile. In `%prod` it is `Prudent <${SMTP_FROM}>`.
+- `SMTP_FROM` stays a bare address. `scripts/public_config.sh` refuses anything else, and `scripts/hosted_mail_templates.py` compares it with Supabase's sender address.
+- The name is written in `application.properties`, not in a new variable: it is the product's name, the same in every deployment.
+- **A serving process whose sender has no address does not start** (`prudent.retention.MailSenderCheck`, beside the Supabase key check of ADR-075). Writing the name around `SMTP_FROM` means an empty one no longer leaves the sender unset: it makes `Prudent <>`, which vert.x accepts and would send as `MAIL FROM:<>`. An unset one is refused too, as it could boot and then never send a warning. The migration job sends no mail and is exempt.
+
+### What this supersedes, and why
+
+- **"`%prod.quarkus.mailer.from=${SMTP_FROM}`"** (ADR-073, `server/src/main/resources/application.properties`) → **changed.** *Why:* the dormancy warning arrived from the bare address while Supabase's sign-in mail arrives from `Prudent`. A warning that data will be deleted should not look like it comes from someone else than the sign-in mail does.
+
+### Consequence
+
+No change in jZen: `zen-email` sets no sender, so the application's `quarkus.mailer.from` is the whole of it. The envelope sender (`MAIL FROM`) is still the bare address. `PrivacyDormancyErasureTest` checks the `From` line vert.x encodes for both warnings, and `MailSenderConfigTest` checks the `%prod` value and that the startup check refuses an unset, empty, blank or malformed `SMTP_FROM` and exempts the migration job. **Not deployed:** the running service keeps the bare address until its next deploy, and no mail with the name has been seen in a mailbox.
+
+---
+
 ## ADR-192 — The persistent environment's record closes #46; what it does not prove
 
 **Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-068, ADR-069, ADR-188. **Addresses:** jlogicsoftware/prudent#46 (closed once this is merged).

@@ -10,6 +10,9 @@ import io.quarkus.mailer.Mail;
 import io.quarkus.mailer.MockMailbox;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
+import io.vertx.ext.mail.MailMessage;
+import io.vertx.ext.mail.mailencoder.EmailAddress;
+import io.vertx.ext.mail.mailencoder.MailEncoder;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
@@ -182,6 +185,27 @@ class PrivacyDormancyErasureTest {
       Mail mail = mailbox.getMailsSentTo(address).get(0);
       assertTrue(mail.getSubject().contains(c[1]), c[0] + ": " + mail.getSubject());
       assertTrue(mail.getHtml().contains(c[2]), c[0] + ": body is not " + c[2]);
+    }
+  }
+
+  @Test
+  void bothWarningsAreSentFromPrudentAndNotFromABareAddress() {
+    UUID dormant = UUID.randomUUID();
+    String address = "sender-" + dormant + "@example.test";
+    persistDormantUser(dormant, address, "en");
+    cycle();
+    ageStamp(dormant, "deletionWarningSentAt", finalWarningOffsetDays + 1);
+    cycle();
+
+    List<MailMessage> sent = mailbox.getMailMessagesSentTo(address);
+    assertEquals(2, sent.size());
+    for (MailMessage message : sent) {
+      // The header as vert.x writes it to the relay, not only the value Quarkus was configured with.
+      String encoded = new MailEncoder(message, "localhost").encode();
+      assertTrue(
+          encoded.lines().anyMatch("From: Prudent <noreply@prudent.invalid>"::equals), encoded);
+      // The envelope (MAIL FROM) takes the address alone, parsed out by the same class.
+      assertEquals("noreply@prudent.invalid", new EmailAddress(message.getFrom()).getEmail());
     }
   }
 

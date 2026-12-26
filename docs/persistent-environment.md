@@ -302,7 +302,7 @@ The service's relay is `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM`. The task itself
 set in the shell wins over the file, so unset one left over from another environment. `deploy:mail-templates` needs the same variables and refuses the same way, with nothing written.
 Read the output before pasting it anywhere: the sender's lines print no value, but a Site URL problem prints the origins and an API failure prints the project reference.
 
-**The relay in use rewrites every link** to its own tracking redirect (`*.sendibt3.com`) before the person reaches Prudent's page, and adds a
+**The relay in use rewrites every link** to its own tracking redirect (`*.sendibt3.com` or `*.sendibt2.com`, both seen on 2026-12-26) before the person reaches Prudent's page, and adds a
 `List-Unsubscribe` header. The owner accepted that (ADR-176). The same relay is configured for the dormancy warning below.
 
 **Prudent's own sign-up and recovery mail (ADR-084, #187).** `supabase/templates/confirmation.html` and
@@ -348,7 +348,9 @@ enabled (ADR-084 held them back until the sender was settled; it has been since 
 template in its inbox but not the confirmation one, because `enable_confirmations` is off there.
 **What was and was not tried:** `task deploy:mail-templates` ran on 2026-12-07 and both templates and subjects were read back as the repository's. A
 registration and a recovery from an iPhone were delivered to the Inbox, opened Prudent's page and signed the person in
-(ADR-176). A registration confirmed from a browser was refused with 403 (ADR-188; after its deploy on 2026-12-25 the owner reported that the link from a mail worked in a browser). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). No Outlook or Apple Mail client was tried. Locally,
+(ADR-176). A registration confirmed from a browser was refused with 403 (ADR-188; after its deploy on 2026-12-25 the owner reported that the link from a mail worked in a browser). Saving the new password after a recovery was refused then (jZenDev/jZen#357) and has worked on the iPhone since 2026-12-08 (ADR-177, ADR-180). On 2026-12-26 the sources of one sign-up and one recovery mail, as Gmail received them, were read
+for #228: the sender `Prudent`, the subject naming Prudent in three languages, the reason and a button in each of `en`, `uk` and `pl`, one link written out as text, the repository's wording, `dkim=pass`, `spf=pass` and `dmarc=pass`;
+the link's text is the service's own address while its target, like the buttons', is the relay's redirect, and the owner confirmed the three texts as correct. The mail client's view and the folder were not recorded. No Outlook or Apple Mail client was tried, nor dark mode. Locally,
 a `task run:supabase` inbox shows the recovery link as `http://localhost:8085/auth/confirm?…`, the local Site URL.
 After the three steps above, send a real registration and a real recovery to an address you control, and check that **no address in the mail, the
 browser or the prompt names `supabase.co`**, the page is Prudent's own, Continue opens the app and the person is signed in; record the date, the client
@@ -365,7 +367,7 @@ owner's. Since 2026-12-07 the sending subdomain is authenticated (SPF and DKIM a
 are the relay and sender Supabase uses (`task verify:mail-templates:hosted` compares them). **On 2026-12-25 the deployed service sent one first warning through the relay and it was read at Gmail** (ADR-187): `dkim=pass`, `dmarc=pass`,
 so the service's own login works. The final warning has not been sent on this environment. `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
 holds none of the nine as a variable (nor the DDL pair in that file); it does not send a message. Supabase Auth's own mail uses the same relay (above); it rewrites links,
-and the warning's link is rewritten too; it ends at the service's origin. The warning's `From` carries no display name, and the relay adds a
+and the warning's link is rewritten too; it ends at the service's origin. The warning's `From` carried no display name when it was read (ADR-193 adds `Prudent`; not deployed here yet), and the relay adds a
 one-click `List-Unsubscribe` to it; what the relay does with later mail to an address that used it has not been checked (ADR-187).
 
 **ADR-188 has been deployed since 2026-12-25** (ADR-192): `verify:deploy` passed, its probe of a browser's confirmation included.

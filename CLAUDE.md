@@ -237,7 +237,7 @@ deletes it). `task test:e2e` proves the deletion against a real local Supabase; 
 (ADR-073) runs: `DormancyWarningMailer` observes the framework's `AccountDeletionWarning`, sends the first and final warning
 through `zen-email` (en/uk/pl, no ledger data, the recipient logged by id only) and confirms the receipt only when the relay
 accepted the message, so an unwarned account never advances; `PrivacyDormancyErasureTest` drives warnings then anonymisation and
-checks nothing of Prudent's remains. It needs a mail relay in every deployment (`SMTP_HOST`, `SMTP_FROM`, `SMTP_PORT` public;
+checks nothing of Prudent's remains. The sender is `Prudent <SMTP_FROM>` since ADR-193 (not deployed yet); `SMTP_FROM` itself stays a bare address, and a serving process with an unset or empty one does not start (`MailSenderCheck`). It needs a mail relay in every deployment (`SMTP_HOST`, `SMTP_FROM`, `SMTP_PORT` public;
 `SMTP_USERNAME`, `SMTP_PASSWORD` secrets); one first warning has been sent through a real relay from the deployed service
 (ADR-187), the final warning and the anonymisation have not been run there. No deployed read of the export has been
 done (#159). For a person who cannot sign in, `POST /api/v1/admin/privacy/users/{userId}/erase` (`OperatorErasureResource`, ADR-074,
@@ -459,7 +459,7 @@ templates (ADR-084, ADR-170; `task verify:mail-templates` offline, `verify:mail-
 DMARC passed at Gmail; **Brevo rewrites every link** (accepted by the owner; `docs/privacy-policy.md` says so). Registration finishes from an
 iPhone. In a browser every email link failed with 403 for want of the `%prod` proxy settings; they are in since ADR-188, deployed 2026-12-25 (ADR-192): its probe passes, and the owner reported that a link from a mail then worked in a browser. **Password recovery finishes from the iPhone since 2026-12-08** (it was refused at saving the new password, jZenDev/jZen#357,
 ADR-177; ADR-180), which completes #188. On 2026-12-25 the deployed service's first dormancy warning was read at Gmail (ADR-187), which closes #186; Outlook was
-never tried (waived by the owner), the warning's `From` has no display name, and the final warning has not been sent there (the owner amended the link criterion on 2026-12-09, because the relay rewrites links: the rewriting is declared and the link must still land on Prudent's own origin;
+never tried (waived by the owner), the warning's `From` had no display name (ADR-193 adds it, not deployed yet), and the final warning has not been sent there (the owner amended the link criterion on 2026-12-09, because the relay rewrites links: the rewriting is declared and the link must still land on Prudent's own origin;
 `task verify:mail-templates:hosted` now also fails when the project is on Supabase's built-in sender or on a relay other than the service's, and when `SMTP_HOST`, `SMTP_PORT` or `SMTP_FROM`, which say what the service's is, is not set, ADR-182;
 run it through `scripts/with_env_file.sh deploy/persistent.env`). It holds test data only; real finances
 wait for #47. Its first sign-in found that no Prudent message was registered for the native image
