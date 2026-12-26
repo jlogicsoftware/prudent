@@ -12,6 +12,11 @@ import 'package:prudent_ui/splash_screen.dart';
 /// Routes on the identity session: anonymous -> the auth flow, a forced password reset -> the
 /// set-password screen, authenticated -> the home shell.
 ///
+/// Leaving the signed-in state also closes every route above this one. A dialog, a sheet and, on a
+/// phone, where a tab has no navigator of its own, a pushed page are routes of the root navigator:
+/// swapping the shell under them would leave them over the sign-in page, as the confirmation of
+/// "Delete my data" was left, still spinning.
+///
 /// Once per launch, signed in or not, it removes the copies a file dialog left behind: those of a
 /// launch that ended with a dialog open, and of an earlier build (ADR-138).
 class AppRoot extends ConsumerStatefulWidget {
@@ -30,8 +35,16 @@ class _AppRootState extends ConsumerState<AppRoot> {
     unawaited(const PickerCopies().remove());
   }
 
+  static bool _signedIn(AsyncValue<Object?>? session) =>
+      session != null && !session.isLoading && session.value != null;
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(identitySessionStoreProvider, (previous, next) {
+      if (_signedIn(previous) && !_signedIn(next)) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    });
     final session = ref.watch(identitySessionStoreProvider);
 
     return session.when(
