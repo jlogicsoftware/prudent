@@ -238,6 +238,13 @@ migration job each held a second, unmounted volume of their own bundle, which gc
 **What happened on 2026-12-09 (ADR-187).** At `cee5226`, from a fresh pair of clones. `verify:deploy` was green, with one volume on the service
 and one on the job.
 
+**What happened on 2026-12-26.** At `685ba8e` with jZen `9aa2fba`, run by the owner with `task deploy:persistent` from fresh clones, finished
+at about 17:09 UTC. `verify:deploy` ended "Deployment verified" with every check ok, health in JSON and protobuf, database readiness, the
+`/auth/confirm` landing page, the scheduler job, the plain values and each secret bundle mounted alone among them. The deploy cleanup finished
+with no failures (registry 33 versions to 30). The first deploy with the `Prudent` sender name and its startup check (ADR-193; the new
+revision started) and with dialogs and pages closing on sign-out and at the password-reset gate (#414, #415). **Not verified:** the sender
+name on a real mail; #414 and #415 on a device or a browser. The `gcloud` login was revoked afterwards.
+
 Every rotation below is `printf '%s' "$VALUE" | GCP_PROJECT=PROJECT sh scripts/secret_bundle.sh set service|migrate KEY` (jZen's script, on the bundle named; jZen's
 `zen:secrets:set` cannot write the job's, because the `zen:` include fixes `ZEN_SECRETS_NAME` to `PRUDENT_SECRETS`), then a deploy: the file is read when an instance starts, so a new value reaches the running
 service at the next deploy or instance start and not before. **`set` adds the new version and then destroys every older one**, because a
@@ -367,7 +374,7 @@ owner's. Since 2026-12-07 the sending subdomain is authenticated (SPF and DKIM a
 are the relay and sender Supabase uses (`task verify:mail-templates:hosted` compares them). **On 2026-12-25 the deployed service sent one first warning through the relay and it was read at Gmail** (ADR-187): `dkim=pass`, `dmarc=pass`,
 so the service's own login works. The final warning has not been sent on this environment. `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
 holds none of the nine as a variable (nor the DDL pair in that file); it does not send a message. Supabase Auth's own mail uses the same relay (above); it rewrites links,
-and the warning's link is rewritten too; it ends at the service's origin. The warning's `From` carried no display name when it was read (ADR-193 adds `Prudent`; not deployed here yet), and the relay adds a
+and the warning's link is rewritten too; it ends at the service's origin. The warning's `From` carried no display name when it was read (ADR-193 adds `Prudent`; deployed here 2026-12-26, not yet read on a real mail), and the relay adds a
 one-click `List-Unsubscribe` to it; what the relay does with later mail to an address that used it has not been checked (ADR-187).
 
 **ADR-188 has been deployed since 2026-12-25** (ADR-192): `verify:deploy` passed, its probe of a browser's confirmation included.
@@ -731,6 +738,7 @@ Gmail, and a registration finished from an iPhone (a browser's confirmation was 
 sent by the service through the relay (2026-12-25).
 **And (ADR-192, 2026-12-25):** the deploy of ADR-188, which `verify:deploy` passed, its browser probe included, and, by the owner's
 report, a link from a mail that worked in a browser.
+**And (2026-12-26):** a deploy at `685ba8e` that `verify:deploy` passed, on which the service started with ADR-193's sender check (section 3).
 
 **Documented by the provider, not tried here:** domain mappings and their region list; the
 verification flow; Cloudflare's DNS-only meaning; liens; Supabase's backup policy and default mail
