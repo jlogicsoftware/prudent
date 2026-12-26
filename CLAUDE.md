@@ -171,7 +171,8 @@ activate, the add-account currency field and the banners under the status bar; t
 asking: a waiting confirmation counts as not given, and an open import stays among the unfinished ones unless its commit was already sent.
 So a form that closes itself after a request uses `popOwnRoute`, and opens a refusal dialog only while `routeIsOpen`
 (`packages/prudent_ui/lib/pop_own_route.dart`, shared with Prudent Local). `client/test/erase_account_app_test.dart` and
-`password_recovery_app_test.dart` hold it in widget tests; the recovery case has been seen on no device.
+`password_recovery_app_test.dart` hold it in widget tests; the recovery case has been seen on no device. Both are in the persistent environment's web app since 2026-12-26 (#414, #415),
+where neither has been looked at.
 
 **Writes against one account are serialised (ADR-133, jlogicsoftware/prudent#299).** An account update or delete locks the account row
 (`AccountEntity.findOwnedForUpdate`); anything that writes a record or a plan against an account locks it with
@@ -237,7 +238,7 @@ deletes it). `task test:e2e` proves the deletion against a real local Supabase; 
 (ADR-073) runs: `DormancyWarningMailer` observes the framework's `AccountDeletionWarning`, sends the first and final warning
 through `zen-email` (en/uk/pl, no ledger data, the recipient logged by id only) and confirms the receipt only when the relay
 accepted the message, so an unwarned account never advances; `PrivacyDormancyErasureTest` drives warnings then anonymisation and
-checks nothing of Prudent's remains. The sender is `Prudent <SMTP_FROM>` since ADR-193 (not deployed yet); `SMTP_FROM` itself stays a bare address, and a serving process with an unset or empty one does not start (`MailSenderCheck`). It needs a mail relay in every deployment (`SMTP_HOST`, `SMTP_FROM`, `SMTP_PORT` public;
+checks nothing of Prudent's remains. The sender is `Prudent <SMTP_FROM>` since ADR-193 (deployed 2026-12-26; the name has not been read on a real mail); `SMTP_FROM` itself stays a bare address, and a serving process with an unset or empty one does not start (`MailSenderCheck`). It needs a mail relay in every deployment (`SMTP_HOST`, `SMTP_FROM`, `SMTP_PORT` public;
 `SMTP_USERNAME`, `SMTP_PASSWORD` secrets); one first warning has been sent through a real relay from the deployed service
 (ADR-187), the final warning and the anonymisation have not been run there. No deployed read of the export has been
 done (#159). For a person who cannot sign in, `POST /api/v1/admin/privacy/users/{userId}/erase` (`OperatorErasureResource`, ADR-074,
@@ -459,7 +460,7 @@ templates (ADR-084, ADR-170; `task verify:mail-templates` offline, `verify:mail-
 DMARC passed at Gmail; **Brevo rewrites every link** (accepted by the owner; `docs/privacy-policy.md` says so). Registration finishes from an
 iPhone. In a browser every email link failed with 403 for want of the `%prod` proxy settings; they are in since ADR-188, deployed 2026-12-25 (ADR-192): its probe passes, and the owner reported that a link from a mail then worked in a browser. **Password recovery finishes from the iPhone since 2026-12-08** (it was refused at saving the new password, jZenDev/jZen#357,
 ADR-177; ADR-180), which completes #188. On 2026-12-25 the deployed service's first dormancy warning was read at Gmail (ADR-187), which closes #186; Outlook was
-never tried (waived by the owner), the warning's `From` had no display name (ADR-193 adds it, not deployed yet), and the final warning has not been sent there (the owner amended the link criterion on 2026-12-09, because the relay rewrites links: the rewriting is declared and the link must still land on Prudent's own origin;
+never tried (waived by the owner), the warning's `From` had no display name (ADR-193 adds it, deployed 2026-12-26, not yet read on a real mail), and the final warning has not been sent there (the owner amended the link criterion on 2026-12-09, because the relay rewrites links: the rewriting is declared and the link must still land on Prudent's own origin;
 `task verify:mail-templates:hosted` now also fails when the project is on Supabase's built-in sender or on a relay other than the service's, and when `SMTP_HOST`, `SMTP_PORT` or `SMTP_FROM`, which say what the service's is, is not set, ADR-182;
 run it through `scripts/with_env_file.sh deploy/persistent.env`). It holds test data only; real finances
 wait for #47. Its first sign-in found that no Prudent message was registered for the native image
@@ -483,7 +484,7 @@ is proven by the warning of 2026-12-25 (ADR-187); #343's invoice criterion is re
 and `test_verify_secrets.py` also fails when any task, script or workflow runs `gcloud secrets create`, `versions access` or `versions add`;
 the six public configuration values (`SUPABASE_URL`, `SUPABASE_KEY`, `SITE_URL`, `CORS_ORIGINS`, `AUTH_REDIRECT_URI`, `AUTH_REDIRECT_URIS`) and the
 three mail values (`SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`) are plain environment variables on the service and the migration job
-(ADR-070, #166, ADR-073, ADR-085), and `verify:deploy` fails when one is not. The persistent environment has the relay and the mail values since 2026-11-01 and was last deployed on 2026-12-09 at `cee5226` (ADR-187: green; the second, unmounted secret volume of ADR-179 is gone now that both deploy calls pass `--clear-volume-mounts`). Never invent a project, region,
+(ADR-070, #166, ADR-073, ADR-085), and `verify:deploy` fails when one is not. The persistent environment has the relay and the mail values since 2026-11-01 and was last deployed on 2026-12-26 at `685ba8e` with jZen `9aa2fba` (`verify:deploy` green; `docs/persistent-environment.md` section 3 has the record). The second, unmounted secret volume of ADR-179 is gone since the deploy of 2026-12-09, both deploy calls passing `--clear-volume-mounts` (ADR-187). Never invent a project, region,
 service name or URL, and never commit a credential: the persistent environment's values (and only they) are in
 `deploy/persistent.env`, which `task deploy:persistent` reads (ADR-131); any other environment's come from the
 shell (ADR-021) — the tasks themselves are real; use them rather than treating deployment as unstarted. Run them from the main checkout: `task` does not
