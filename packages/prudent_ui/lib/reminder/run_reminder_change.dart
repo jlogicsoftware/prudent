@@ -7,6 +7,7 @@ import '../l10n/generated/prudent_localizations.dart';
 import '../log_failure.dart';
 import '../providers.dart';
 import 'reminder_change_error.dart';
+import '../pop_own_route.dart';
 
 /// Runs a reminder change and says whether it was made.
 ///
@@ -24,8 +25,9 @@ Future<bool> runReminderChange(
     return true;
   } on ZenError catch (error) {
     logFailure('Changing a reminder failed.', error);
-    ref.invalidate(remindersProvider);
-    if (context.mounted) {
+    // The screen can be gone by now, and `ref` with it.
+    if (ref.context.mounted) ref.invalidate(remindersProvider);
+    if (context.mounted && routeIsOpen(context)) {
       await showDialog<void>(
         context: context,
         builder:

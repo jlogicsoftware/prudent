@@ -15,6 +15,7 @@ import 'budget_refusal_dialog.dart';
 import 'budget_remove_error.dart';
 import 'budget_reset_form.dart';
 import 'budget_revoke_reset_form.dart';
+import '../pop_own_route.dart';
 
 enum _BudgetAction { edit, remove, reset, revoke }
 
@@ -117,7 +118,7 @@ class BudgetCardMenu extends ConsumerWidget {
           .remove(categoryId: category.id, month: month.wire, currency: currency);
     } on ZenError catch (error) {
       logFailure('Removing a budget failed.', error);
-      if (!context.mounted) return;
+      if (!context.mounted || !routeIsOpen(context)) return;
       await showBudgetRefusal(
         context,
         title: category.title,

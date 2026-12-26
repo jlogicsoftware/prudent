@@ -11,6 +11,7 @@ import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../providers.dart';
 import 'account_delete_error.dart';
+import '../pop_own_route.dart';
 
 /// The last step before an account and all of its transactions are deleted
 /// (jlogicsoftware/prudent#201): it says what will go and asks the person to type a phrase shown
@@ -67,7 +68,7 @@ class _DeleteAccountFormState extends ConsumerState<DeleteAccountForm> {
     }
     if (!mounted) return;
     showZenMessage(context, t.accountDeleted);
-    Navigator.pop(context);
+    popOwnRoute(context);
   }
 
   @override

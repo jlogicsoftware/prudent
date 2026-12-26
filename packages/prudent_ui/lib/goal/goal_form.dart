@@ -12,6 +12,7 @@ import '../log_failure.dart';
 import '../money.dart';
 import '../providers.dart';
 import 'goal_save_error.dart';
+import '../pop_own_route.dart';
 
 /// Creates a goal, or edits [goal]'s name, target and date (ADR-049).
 ///
@@ -92,7 +93,7 @@ class _GoalFormState extends ConsumerState<GoalForm> {
           UpdateGoalRequest(name: name, targetAmountMinor: minor, targetDate: date),
         );
       }
-      if (mounted) Navigator.pop(context);
+      if (mounted) popOwnRoute(context);
     } on ZenError catch (error) {
       logFailure('Saving a goal failed.', error);
       if (!mounted) return;

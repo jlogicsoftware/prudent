@@ -11,6 +11,7 @@ import 'category_choice_names.dart';
 import 'category_color_swatch.dart';
 import 'category_icon_choice.dart';
 import 'category_icons.dart';
+import '../pop_own_route.dart';
 
 /// Shared create/edit form. The caller decides whether the result becomes a
 /// [CreateCategoryRequest] or an [UpdateCategoryRequest] — both carry the same four fields, so
@@ -77,6 +78,7 @@ class _NewCategoryState extends State<NewCategory> {
       return;
     }
 
+    final t = PrudentLocalizations.of(context);
     setState(() {
       _saving = true;
       _failure = null;
@@ -90,15 +92,17 @@ class _NewCategoryState extends State<NewCategory> {
         kind: _isExpense ? CategoryKind.CATEGORY_KIND_EXPENSE : CategoryKind.CATEGORY_KIND_INCOME,
       );
     } catch (error) {
-      // The sheet stays open with what was typed, and says the category was not saved.
+      // The sheet stays open with what was typed, and says the category was not saved. The
+      // sentence is built first because that logs the failure, also when the sheet is already gone.
+      final failure = categorySaveErrorText(t, error);
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _failure = categorySaveErrorText(PrudentLocalizations.of(context), error);
+        _failure = failure;
       });
       return;
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) popOwnRoute(context);
   }
 
   @override

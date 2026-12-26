@@ -16,6 +16,7 @@ import 'plan_figures.dart';
 import 'plan_form.dart';
 import 'plan_occurrence_tile.dart';
 import 'unsettled_plan_note.dart';
+import '../pop_own_route.dart';
 
 /// How many of a plan's occurrences its detail lists. A daily plan has 366 within the window the
 /// list reads, and a page of them is for scanning, not for scrolling; the rest are counted.
@@ -65,13 +66,14 @@ class _PlanDetailScreenState extends ConsumerState<PlanDetailScreen> {
     setState(() => _deleting = true);
     try {
       await ref.read(planActionsProvider).delete(plan.id);
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) popOwnRoute(context, true);
     } on ZenError catch (error) {
       logFailure('Deleting a planned transaction failed.', error);
       if (!mounted) return;
       // A refusal can mean the plans on screen are out of date.
       ref.invalidate(plansProvider);
       setState(() => _deleting = false);
+      if (!routeIsOpen(context)) return;
       await showDialog<void>(
         context: context,
         builder:

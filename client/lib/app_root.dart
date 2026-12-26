@@ -12,10 +12,13 @@ import 'package:prudent_ui/splash_screen.dart';
 /// Routes on the identity session: anonymous -> the auth flow, a forced password reset -> the
 /// set-password screen, authenticated -> the home shell.
 ///
-/// Leaving the signed-in state also closes every route above this one. A dialog, a sheet and, on a
-/// phone, where a tab has no navigator of its own, a pushed page are routes of the root navigator:
-/// swapping the shell under them would leave them over the sign-in page, as the confirmation of
-/// "Delete my data" was left, still spinning.
+/// Leaving the signed-in state also closes every route above this one, and so does the reset gate
+/// going up. A dialog, a sheet and, on a phone, where a tab has no navigator of its own, a pushed
+/// page are routes of the root navigator: swapping the shell under them would leave them over the
+/// sign-in page, as the confirmation of "Delete my data" was left, still spinning, or over the
+/// set-password screen. They are closed without asking, so a confirmation still waiting counts as
+/// not given, and an open statement import stays on the server among the unfinished ones unless its
+/// commit was already sent.
 ///
 /// Once per launch, signed in or not, it removes the copies a file dialog left behind: those of a
 /// launch that ended with a dialog open, and of an earlier build (ADR-138).
@@ -38,12 +41,19 @@ class _AppRootState extends ConsumerState<AppRoot> {
   static bool _signedIn(AsyncValue<Object?>? session) =>
       session != null && !session.isLoading && session.value != null;
 
+  void _closeRoutesAbove() => Navigator.of(context).popUntil((route) => route.isFirst);
+
   @override
   Widget build(BuildContext context) {
     ref.listen(identitySessionStoreProvider, (previous, next) {
-      if (_signedIn(previous) && !_signedIn(next)) {
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
+      if (_signedIn(previous) && !_signedIn(next)) _closeRoutesAbove();
+    });
+    // A recovery link opened in a running app raises the gate while the session stays signed in, so
+    // the listener above does not act. It takes a listener, not the watch below: under an opaque
+    // page this widget's watches are paused (Riverpod follows TickerMode), and it would not even
+    // rebuild into the set-password screen.
+    ref.listen(passwordResetRequiredProvider, (_, raised) {
+      if (raised) _closeRoutesAbove();
     });
     final session = ref.watch(identitySessionStoreProvider);
 

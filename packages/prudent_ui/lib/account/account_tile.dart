@@ -14,6 +14,7 @@ import 'account_edit.dart';
 import 'correction_error.dart';
 import 'delete_account_form.dart';
 import 'reconcile_account.dart';
+import '../pop_own_route.dart';
 
 /// One account in the accounts list: its balances per currency, and the edit, reconcile and delete
 /// actions on it.
@@ -58,7 +59,7 @@ class AccountTile extends ConsumerWidget {
               );
         } on ZenError catch (error) {
           logFailure('Correcting a balance failed.', error);
-          if (!context.mounted) return;
+          if (!context.mounted || !routeIsOpen(context)) return;
           showDialog(
             context: context,
             builder:

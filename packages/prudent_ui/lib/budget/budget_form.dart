@@ -15,6 +15,7 @@ import '../providers.dart';
 import 'budget_actions.dart';
 import 'budget_month.dart';
 import 'budget_save_error.dart';
+import '../pop_own_route.dart';
 
 /// Sets a category's budget for one month in one currency (ADR-043): a new one, or — when
 /// [category] is given — a new amount for the one it has.
@@ -99,7 +100,7 @@ class _BudgetFormState extends ConsumerState<BudgetForm> {
             currency: widget.currency,
             amountMinor: minor,
           );
-      if (mounted) Navigator.pop(context);
+      if (mounted) popOwnRoute(context);
     } on ZenError catch (error) {
       logFailure('Setting a budget failed.', error);
       if (!mounted) return;

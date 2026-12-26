@@ -13,6 +13,7 @@ import '../money.dart';
 import 'budget_actions.dart';
 import 'budget_month.dart';
 import 'budget_reset_error.dart';
+import '../pop_own_route.dart';
 
 /// Restarts a category's carry-over from the month the overview is showing (ADR-046): carry-over into
 /// that month becomes zero and only budgeted months from it on count toward later ones.
@@ -69,7 +70,7 @@ class _BudgetResetFormState extends ConsumerState<BudgetResetForm> {
             currency: widget.currency,
             note: _note.text.trim(),
           );
-      if (mounted) Navigator.pop(context);
+      if (mounted) popOwnRoute(context);
     } on ZenError catch (error) {
       logFailure('Resetting a carry-over failed.', error);
       if (!mounted) return;

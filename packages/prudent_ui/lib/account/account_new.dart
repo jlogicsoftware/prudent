@@ -8,6 +8,7 @@ import '../form_error_text.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../money.dart';
 import 'account_save_error.dart';
+import '../pop_own_route.dart';
 
 /// Opens an account with a single starting currency and balance. An account can hold several
 /// currencies at once (docs/DECISIONS.md ADR-008); adding a second one is an edit, not part of
@@ -82,7 +83,7 @@ class _AccountNewState extends State<AccountNew> {
       });
       return;
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) popOwnRoute(context);
   }
 
   String _typeLabel(PrudentLocalizations t, AccountType type) => switch (type) {
