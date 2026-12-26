@@ -22,6 +22,7 @@ own — ADR-001 is the first instance.
 - `quarkus.mailer.from` is `Prudent <address>` in every profile. In `%prod` it is `Prudent <${SMTP_FROM}>`.
 - `SMTP_FROM` stays a bare address. `scripts/public_config.sh` refuses anything else, and `scripts/hosted_mail_templates.py` compares it with Supabase's sender address.
 - The name is written in `application.properties`, not in a new variable: it is the product's name, the same in every deployment.
+- **A serving process whose sender has no address does not start** (`prudent.retention.MailSenderCheck`, beside the Supabase key check of ADR-075). Writing the name around `SMTP_FROM` means an empty one no longer leaves the sender unset: it makes `Prudent <>`, which vert.x accepts and would send as `MAIL FROM:<>`. An unset one is refused too, as it could boot and then never send a warning. The migration job sends no mail and is exempt.
 
 ### What this supersedes, and why
 
@@ -29,7 +30,7 @@ own — ADR-001 is the first instance.
 
 ### Consequence
 
-No change in jZen: `zen-email` sets no sender, so the application's `quarkus.mailer.from` is the whole of it. The envelope sender (`MAIL FROM`) is still the bare address. `PrivacyDormancyErasureTest` checks the `From` line vert.x encodes for both warnings, and `MailSenderConfigTest` checks the `%prod` value and that an unset `SMTP_FROM` leaves no sender at all, as before: Quarkus reads `from` as optional, so this property does not stop the boot; vert.x refuses a send with no sender and the warning is not confirmed. **One case is weaker than before:** an `SMTP_FROM` set to the empty string used to leave no sender and now makes `Prudent <>`, which vert.x accepts and would send as `MAIL FROM:<>`; what the relay does with that has not been tried. `scripts/public_config.sh` refuses an empty value, so `deploy:cloudrun` cannot set it; a hand edit of the service's variables could. **Not deployed:** the running service keeps the bare address until its next deploy, and no mail with the name has been seen in a mailbox.
+No change in jZen: `zen-email` sets no sender, so the application's `quarkus.mailer.from` is the whole of it. The envelope sender (`MAIL FROM`) is still the bare address. `PrivacyDormancyErasureTest` checks the `From` line vert.x encodes for both warnings, and `MailSenderConfigTest` checks the `%prod` value and that the startup check refuses an unset, empty, blank or malformed `SMTP_FROM` and exempts the migration job. **Not deployed:** the running service keeps the bare address until its next deploy, and no mail with the name has been seen in a mailbox.
 
 ---
 

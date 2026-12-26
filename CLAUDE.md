@@ -231,7 +231,7 @@ deletes it). `task test:e2e` proves the deletion against a real local Supabase; 
 (ADR-073) runs: `DormancyWarningMailer` observes the framework's `AccountDeletionWarning`, sends the first and final warning
 through `zen-email` (en/uk/pl, no ledger data, the recipient logged by id only) and confirms the receipt only when the relay
 accepted the message, so an unwarned account never advances; `PrivacyDormancyErasureTest` drives warnings then anonymisation and
-checks nothing of Prudent's remains. The sender is `Prudent <SMTP_FROM>` since ADR-193 (not deployed yet); `SMTP_FROM` itself stays a bare address. It needs a mail relay in every deployment (`SMTP_HOST`, `SMTP_FROM`, `SMTP_PORT` public;
+checks nothing of Prudent's remains. The sender is `Prudent <SMTP_FROM>` since ADR-193 (not deployed yet); `SMTP_FROM` itself stays a bare address, and a serving process with an unset or empty one does not start (`MailSenderCheck`). It needs a mail relay in every deployment (`SMTP_HOST`, `SMTP_FROM`, `SMTP_PORT` public;
 `SMTP_USERNAME`, `SMTP_PASSWORD` secrets); one first warning has been sent through a real relay from the deployed service
 (ADR-187), the final warning and the anonymisation have not been run there. No deployed read of the export has been
 done (#159). For a person who cannot sign in, `POST /api/v1/admin/privacy/users/{userId}/erase` (`OperatorErasureResource`, ADR-074,
