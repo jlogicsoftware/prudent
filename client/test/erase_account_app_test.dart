@@ -96,9 +96,9 @@ void main() {
     }
   }
 
-  /// Starts the app signed in, on a window [width] wide, and opens the confirmation form the way a
-  /// person does: Settings, Privacy and data, Delete my data. The server accepts the erasure.
-  Future<void> openForm(WidgetTester tester, {required double width}) async {
+  /// Starts the app signed in, on a window [width] wide, and opens Settings. The server accepts
+  /// every request.
+  Future<void> openSettings(WidgetTester tester, {required double width}) async {
     identity = _Identity();
     erasures = 0;
     tester.view
@@ -130,12 +130,18 @@ void main() {
     );
     await tester.pumpAndSettle();
     // Six destinations do not fit a phone's tab bar, nor a narrow window: the last ones are behind More.
+    // (A browser shows a drawer instead, so the narrow cases are not for a suite compiled for the web.)
     if (find.text(t.navSettings).evaluate().isEmpty) {
       await tester.tap(find.text('More'));
       await tester.pumpAndSettle();
     }
     await tester.tap(find.text(t.navSettings).last);
     await tester.pumpAndSettle();
+  }
+
+  /// Opens the confirmation form the way a person does: Settings, Privacy and data, Delete my data.
+  Future<void> openForm(WidgetTester tester, {required double width}) async {
+    await openSettings(tester, width: width);
     await tester.tap(button(t.settingsPrivacy));
     await tester.pumpAndSettle();
     await tester.ensureVisible(button(t.privacyEraseAction));
@@ -164,6 +170,24 @@ void main() {
       expect(find.byType(PrivacyScreen, skipOffstage: false), findsNothing);
     });
   }
+
+  // The same holds for any way out of the session, not only erasure.
+  testWidgets('logging out from the profile page leaves nothing over the sign-in page', (
+    tester,
+  ) async {
+    if (skipWithoutZenPlatform()) return;
+    await openSettings(tester, width: 700);
+    await tester.tap(button(t.settingsProfile));
+    await tester.pumpAndSettle();
+
+    // The profile page's own button, in jZen's wording; Settings' says "Log out".
+    await tester.tap(find.text('Log Out'));
+    await pass(tester);
+
+    expect(identity.logouts, 1);
+    expect(find.byType(AuthFlow), findsOneWidget);
+    expect(find.byType(ProfileScreen, skipOffstage: false), findsNothing);
+  });
 
   testWidgets('the form does not wait for sign-out to answer before it closes', (
     tester,
