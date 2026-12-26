@@ -14,8 +14,9 @@ import 'privacy_actions.dart';
 /// address they sign in with (M0, jlogicsoftware/prudent#48, ADR-071).
 ///
 /// The address is checked by the server, not here: it is the one that knows it. A refusal leaves the
-/// form open with a localized sentence about it ([eraseAccountErrorText]). On success the session
-/// ends and the app returns to sign-in on its own, so the form does not close itself.
+/// form open with a localized sentence about it ([eraseAccountErrorText]). On success the form does
+/// not close itself: the session ends, and the app that shows it must then close it along with every
+/// other route above its sign-in page (`client/lib/app_root.dart`).
 class EraseAccountForm extends ConsumerStatefulWidget {
   const EraseAccountForm({super.key});
 
