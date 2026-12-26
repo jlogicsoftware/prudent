@@ -367,7 +367,7 @@ owner's. Since 2026-12-07 the sending subdomain is authenticated (SPF and DKIM a
 are the relay and sender Supabase uses (`task verify:mail-templates:hosted` compares them). **On 2026-12-25 the deployed service sent one first warning through the relay and it was read at Gmail** (ADR-187): `dkim=pass`, `dmarc=pass`,
 so the service's own login works. The final warning has not been sent on this environment. `task verify:deploy` checks the service holds the five variables, mounts `PRUDENT_SECRETS` and
 holds none of the nine as a variable (nor the DDL pair in that file); it does not send a message. Supabase Auth's own mail uses the same relay (above); it rewrites links,
-and the warning's link is rewritten too; it ends at the service's origin. The warning's `From` carries no display name, and the relay adds a
+and the warning's link is rewritten too; it ends at the service's origin. The warning's `From` carried no display name when it was read (ADR-193 adds `Prudent`; not deployed here yet), and the relay adds a
 one-click `List-Unsubscribe` to it; what the relay does with later mail to an address that used it has not been checked (ADR-187).
 
 **ADR-188 has been deployed since 2026-12-25** (ADR-192): `verify:deploy` passed, its probe of a browser's confirmation included.
