@@ -24,7 +24,8 @@ Prudent comes in two forms that share every screen (`packages/prudent_ui`, ADR-1
   [`docs/privacy-policy-local.md`](docs/privacy-policy-local.md).
 
 > **Prudent Local is not released.** Its code is built, merged and proven by tests, the parity suite
-> against the live server and CI, which compiles it for all five platforms. It has been run only as an
+> against the live server and CI, which builds it for Android, Windows and Linux (its iOS and macOS
+> builds are run on a Mac, not in CI, since ADR-194). It has been run only as an
 > unsigned debug build on a Mac, by its integration test (ADR-121), which keeps its secrets in memory;
 > the real Keychain was reached only to see it refuse an unsigned build (`-34018`). It has never run on
 > a phone, never as a signed build, never as a person would use it. It is not released until unit 12 of
@@ -173,9 +174,10 @@ something for them to act on — see `docs/DECISIONS.md` for what each one found
 
 ## CI
 
-`.github/workflows/ci.yml` runs on Ubuntu, `windows-latest` and `macos-latest` — Windows exists to
-build the Windows desktop apps, which Flutter refuses to cross-compile, and macOS to build Prudent
-Local's iOS and macOS runners (ADR-124). Every job checks out `../jZen`
+`.github/workflows/ci.yml` runs on Ubuntu and `windows-latest` — Windows exists to
+build the Windows desktop apps, which Flutter refuses to cross-compile. There is no macOS job
+(ADR-194): GitHub repeatedly assigned it no runner, so the iOS and macOS runners of both apps are
+built on a Mac and not in CI. Every job checks out `../jZen`
 at a **pinned SHA** (`env.JZEN_REF`) rather than `main`, because a CI runner has no sibling checkout
 and no local Maven repository of its own — see `docs/DECISIONS.md` ADR-018 for the full reasoning and
 its cost. `.github/workflows/audit.yml` runs `task audit` on a weekly schedule, deliberately outside
@@ -196,7 +198,9 @@ and no credential ever (ADR-021). Prudent Local has nothing to deploy.
 
 The server-connected app targets **Android, iOS, web, macOS, Linux and Windows**; Prudent Local targets
 the same less the web (jZen ADR-073: a browser has no durable place for the encrypted store and no
-secure key storage). CI compiles Prudent Local for all five (ADR-124); apart from the unsigned macOS
+secure key storage). CI builds Prudent Local for Android, Windows and Linux
+(ADR-124); its iOS and macOS builds are run on a Mac with `task build:local:runners` and
+`task build:local:runners:release`, because CI has no macOS job since ADR-194. Apart from the unsigned macOS
 debug build its integration test runs on a Mac, with secrets in memory, no Local build has been run on
 a device yet.
 
