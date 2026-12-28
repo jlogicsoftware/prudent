@@ -13,6 +13,38 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-194 — CI has no macOS job; Prudent Local's Apple builds are run on a Mac
+
+**Date:** 2026-12-28. **Status:** accepted. **Supersedes in part:** ADR-124 (its `macos-runner`). **Decided by:** the owner.
+
+### Decision
+
+- The `macos-runner` job is removed from `.github/workflows/ci.yml`. CI's jobs are `gates`, `backend`, `android-runner`, `windows-runner` and `e2e`.
+- `macos-runner` is taken out of the required status checks of `main`'s branch protection. That is a repository setting, changed by the owner or on the owner's word, not by this change.
+- Prudent Local's iOS and macOS builds are run on a Mac: `task build:local:runners`, `PRUDENT_ANDROID_UNSIGNED_PROBE=1 task build:local:runners:release`, then `task verify:swiftpm`, then `task test:local-release-refusal`. The variable is what the removed job set: a Mac builds the Android leg too, no release key exists, and without it the task stops at its signing check before any Apple build (ADR-158).
+
+### What this supersedes, and why
+
+- **"a new `macos-runner` builds macOS and the iOS simulator (debug), then macOS and an unsigned iOS device build (release)"** (ADR-124, Decision; the steps ADR-136 and ADR-158 describe for that job went with it) → **reversed.** *Why:* on 2026-12-26 and 2026-12-28 GitHub cancelled the job after 15 minutes with "The job was not acquired by Runner of type hosted even after multiple attempts" and a notice about macOS arm64 capacity: four times in a row, on `main`'s push run 52027638329 and three attempts of run 52364519362, a pull request that changed one document. No step ran in any of them. The job was a required check, so a job that cannot start stops every merge, whatever the change.
+- **"Local ships on Apple platforms and nothing else builds them, so without this job the iOS and macOS runners would be unproven in CI"** (`ci.yml`, the job's comment) → **accepted as the cost.** It is true, and it is now the state.
+- ADR-003 (no Apple runner for the server-connected app) stands and now describes both apps.
+
+### Consequence
+
+What CI no longer proves, none of which another job covers:
+
+- that Prudent Local's iOS (simulator debug, unsigned device release) and macOS (debug, release) runners build;
+- `verify:swiftpm` **after** a build. `gates` still runs it, but there it reads the files as checked out, with no Apple build before it; the run after a build was what caught Flutter writing a Podfile or a `[CP]` phase during one;
+- `test:local-release-refusal` on macOS. Linux and Windows still run it.
+
+What CI still proves: Local's Android, Linux and Windows builds, the unsigned Android probe (`android-runner`), and both apps' Flutter suites run on the Dart VM with `ZEN_PLATFORM=ios` (`task test:client:mobile`); no Apple toolchain is involved in that.
+
+Nothing makes anyone run the Mac commands above, so an Apple build can break on `main` and stay broken until someone builds. A job that is not required, or one that runs on a schedule, was not chosen: the owner asked for the job to be removed whole.
+
+**Verified:** the workflow parses and lists the five jobs. **Not verified:** a CI run of this change, and the Mac commands, which were not run for it.
+
+---
+
 ## ADR-193 — The service's mail is sent as `Prudent`
 
 **Date:** 2026-12-25. **Status:** accepted. **Refines:** ADR-073. **Found by:** the live proof of jlogicsoftware/prudent#186 (ADR-187).

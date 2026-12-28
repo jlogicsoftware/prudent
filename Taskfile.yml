@@ -333,7 +333,8 @@ tasks:
     summary: |
       Delegated to zenlocal:build:runners: macOS and the iOS simulator on a macOS host, Linux on Linux,
       Windows on Windows, Android on Linux or macOS. Desktop builds are host-only, so each skip is
-      announced and CI runs this on a runner per host (ADR-124). No web target exists to skip.
+      announced. CI runs this on Linux and Windows; the Apple builds are run on a Mac by hand
+      (ADR-194). No web target exists to skip.
     cmds:
       - task: zenlocal:build:runners
 

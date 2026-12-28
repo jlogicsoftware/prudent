@@ -423,8 +423,9 @@ The suspicion that a disputed confirmation leaves a completed row with no record
 No real export and no device has been tried.
 Unit 11 (ADR-124) is the Taskfile and CI: `task run:local DEVICE=<native>`, `task build:local:runners` and `build:local:runners:release` delegate to a
 third include of jZen's `Taskfile.app.yml` (`zenlocal`, with a server module that must stay nonexistent at `local/no_server`), so jZen's own Local
-behaviour applies and the web is refused by name; `task test:local-tasks` proves it through `task` against a stub `flutter`. CI builds Local on iOS,
-macOS (a new `macos-runner`, reversing ADR-003 for this app only), Android, Windows and Linux. `task verify:local-release` fails when the Android
+behaviour applies and the web is refused by name; `task test:local-tasks` proves it through `task` against a stub `flutter`. CI builds Local on Android, Windows and Linux.
+**It no longer builds iOS or macOS (ADR-194):** the `macos-runner` job of ADR-124 was removed on 2026-12-28 because GitHub repeatedly assigned it no runner and, as a required check, it blocked every merge. Local's Apple builds, `verify:swiftpm` after a build and the release-refusal probe on macOS are run on a Mac by hand (`task build:local:runners`, `PRUDENT_ANDROID_UNSIGNED_PROBE=1 task build:local:runners:release`, `task verify:swiftpm`, `task test:local-release-refusal`); nothing makes anyone run them. The variable is needed because a Mac builds the Android leg too and no release key exists (ADR-158); without it the task stops before any Apple build.
+`task verify:local-release` fails when the Android
 manifest (or, in CI, a merged one) allows a backup, when shipped Dart names `ZEN_SYNC` at all, when a sync transport or plan is built or started anywhere but
 `sync_starter.dart`, when a workflow or repository action sets it or when a web runner exists (since #278 the Dart scan reads `${…}` interpolation and
 raw and triple-quoted strings when it strips comments, and the transport check matches across lines, past type arguments and as a tear-off such as

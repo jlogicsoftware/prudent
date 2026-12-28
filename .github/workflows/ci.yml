@@ -23,11 +23,17 @@
 #     Phase 5 §6).
 #   - deploy — manual, by a person, and only after explicit approval (CLAUDE.md working
 #     agreement). CI verifies; it never ships.
-#   - macOS and iOS runners for the SERVER-CONNECTED app — need Xcode, which means a macos-latest
-#     runner at several times the Linux rate. A cost decision (docs/DECISIONS.md ADR-003), not an
-#     oversight; covered locally and the skip is announced by `task zen:build:runners`, never
-#     silent. Prudent Local is the exception (ADR-124): it is built on all five native platforms
-#     here, so `macos-runner` below exists for it alone.
+#   - macOS and iOS runners, for both apps — need Xcode, which means a macos-latest runner. For
+#     the server-connected app that was a cost decision (docs/DECISIONS.md ADR-003). Prudent Local
+#     had a `macos-runner` job (ADR-124) until ADR-194 removed it: GitHub repeatedly did not
+#     assign the job a runner, and a required check that cannot start blocks every merge. Both
+#     apps' Apple builds are run on the delivery Mac: `task zen:build:runners` for the
+#     server-connected app; for Prudent Local `task build:local:runners` and
+#     `PRUDENT_ANDROID_UNSIGNED_PROBE=1 task build:local:runners:release` (a Mac builds the
+#     Android leg too, ADR-158), then `task verify:swiftpm`. No CI job runs Xcode. `gates`
+#     still runs both apps' Flutter suites on the Dart VM with `ZEN_PLATFORM=ios`
+#     (`task test:client:mobile`; no Apple toolchain is involved) and reads the runner projects
+#     as checked out for a returned Podfile (`task verify:swiftpm`).
 name: CI
 
 on:
@@ -378,7 +384,8 @@ jobs:
   # ADR-045). Its own job so a Gradle/manifest/GTK fault is reported as itself rather than buried
   # in `gates`, and so it runs in parallel.
   #
-  # APPLE TARGETS STAY OUT, deliberately (docs/DECISIONS.md ADR-003): they need Xcode, which means
+  # APPLE TARGETS STAY OUT, deliberately (docs/DECISIONS.md ADR-003, and ADR-194 for Prudent
+  # Local, which this job also builds): they need Xcode, which means
   # a macos-latest runner at several times the Linux rate. Covered locally on the delivery
   # machine; `task zen:build:runners` announces the skip rather than passing silently.
   android-runner:
@@ -545,65 +552,6 @@ jobs:
       - name: Prudent Local refuses the development sync define in a release build
         working-directory: prudent
         run: task test:local-release-refusal
-
-  # THE macOS runner, for Prudent Local only (ADR-124, superseding ADR-003 for that app): macOS and
-  # the iOS simulator build (debug), then macOS and iOS-device-unsigned (release), then the release
-  # probe. Local ships on Apple platforms and nothing else builds them, so without this job the iOS
-  # and macOS runners would be unproven in CI. `verify:swiftpm` runs AFTER the builds because
-  # Flutter writes a Podfile and a `[CP]` phase during one when a plugin has no Swift package.
-  macos-runner:
-    runs-on: macos-latest
-    steps:
-      - name: Checkout Prudent
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: prudent
-      - name: Checkout jZen (pinned)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: jZenDev/jZen
-          ref: ${{ env.JZEN_REF }}
-          path: jZen
-      - name: Flutter 3.50.0
-        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          flutter-version: "3.50.0"
-          channel: stable
-      - name: go-task
-        uses: arduino/setup-task@bfe25a35f5c1f609e1d6153197b3b42a04ae054c # v3.0.0
-        with:
-          version: "3.52.0"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Generate jZen's own framework l10n
-        working-directory: prudent
-        run: task zen:framework:prepare:l10n
-      - working-directory: prudent
-        run: task zen:deps:client
-      - uses: ./prudent/.github/actions/gradle-cache
-        id: gradle-cache
-      - name: Prudent Local runners (debug)
-        working-directory: prudent
-        run: task build:local:runners
-      # The host also builds Android (jZen's task), so it names the unsigned probe too (ADR-158).
-      - name: Prudent Local runners (release, Android as an unsigned probe)
-        working-directory: prudent
-        env:
-          PRUDENT_ANDROID_UNSIGNED_PROBE: "1"
-        run: task build:local:runners:release
-      - name: Prudent Local's release APK is an unsigned probe, never debug-signed
-        working-directory: prudent
-        run: python3 scripts/verify_local_release.py --unsigned-apk local/prudent_local_client/build/app/outputs/flutter-apk/app-release-unsigned-probe.apk
-      - name: The Apple runners are still Swift Package Manager only
-        working-directory: prudent
-        run: task verify:swiftpm
-      - name: Prudent Local refuses the development sync define in a release build
-        working-directory: prudent
-        run: task test:local-release-refusal
-      - name: Keep what a failed job downloaded
-        if: failure() && steps.gradle-cache.outputs.unsaved-key != ''
-        uses: ./prudent/.github/actions/gradle-cache
-        with:
-          save-partial-of: ${{ steps.gradle-cache.outputs.unsaved-key }}
 
   # The end-to-end release gate: boots real Supabase + Quarkus and runs Prudent's own integration
   # suite (client/integration_test/e2e_test.dart) with no mocks. LINUX-ONLY — see windows-runner's
