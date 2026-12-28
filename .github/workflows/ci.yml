@@ -27,9 +27,10 @@
 #     the server-connected app that was a cost decision (docs/DECISIONS.md ADR-003). Prudent Local
 #     had a `macos-runner` job (ADR-124) until ADR-194 removed it: GitHub repeatedly did not
 #     assign the job a runner, and a required check that cannot start blocks every merge. Both
-#     apps' Apple builds are run on the delivery Mac (`task build:local:runners`,
-#     `PRUDENT_ANDROID_UNSIGNED_PROBE=1 task build:local:runners:release`, because a Mac builds
-#     the Android leg too (ADR-158), then `task verify:swiftpm`); no CI job runs Xcode. `gates`
+#     apps' Apple builds are run on the delivery Mac: `task zen:build:runners` for the
+#     server-connected app; for Prudent Local `task build:local:runners` and
+#     `PRUDENT_ANDROID_UNSIGNED_PROBE=1 task build:local:runners:release` (a Mac builds the
+#     Android leg too, ADR-158), then `task verify:swiftpm`. No CI job runs Xcode. `gates`
 #     still runs both apps' Flutter suites on the Dart VM with `ZEN_PLATFORM=ios`
 #     (`task test:client:mobile`; no Apple toolchain is involved) and reads the runner projects
 #     as checked out for a returned Podfile (`task verify:swiftpm`).
