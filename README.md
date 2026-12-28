@@ -59,7 +59,7 @@ prudent/
 ├── admin/         the react-admin panel (assembles @jzen/admin-core)
 ├── proto/         the wire contract (canonical for models)
 ├── docs/          the architecture, the plan, and the decision log
-├── .github/       CI (Linux, Windows and macOS) and the scheduled dependency audit
+├── .github/       CI (Linux and Windows) and the scheduled dependency audit
 └── LICENSE
 ```
 
@@ -200,7 +200,8 @@ The server-connected app targets **Android, iOS, web, macOS, Linux and Windows**
 the same less the web (jZen ADR-073: a browser has no durable place for the encrypted store and no
 secure key storage). CI builds Prudent Local for Android, Windows and Linux
 (ADR-124); its iOS and macOS builds are run on a Mac with `task build:local:runners` and
-`task build:local:runners:release`, because CI has no macOS job since ADR-194. Apart from the unsigned macOS
+`PRUDENT_ANDROID_UNSIGNED_PROBE=1 task build:local:runners:release` (a Mac builds the Android leg too, and with no release
+key that leg must be named an unsigned probe, ADR-158), because CI has no macOS job since ADR-194. Apart from the unsigned macOS
 debug build its integration test runs on a Mac, with secrets in memory, no Local build has been run on
 a device yet.
 

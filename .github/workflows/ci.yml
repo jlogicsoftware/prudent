@@ -28,9 +28,11 @@
 #     had a `macos-runner` job (ADR-124) until ADR-194 removed it: GitHub repeatedly did not
 #     assign the job a runner, and a required check that cannot start blocks every merge. Both
 #     apps' Apple builds are run on the delivery Mac (`task build:local:runners`,
-#     `task build:local:runners:release`, `task verify:swiftpm` after them); no CI job runs
-#     Xcode. `gates` still compiles both apps' Dart for `ios` (`task test:client:mobile`) and
-#     reads the runner projects for a returned Podfile (`task verify:swiftpm`).
+#     `PRUDENT_ANDROID_UNSIGNED_PROBE=1 task build:local:runners:release`, because a Mac builds
+#     the Android leg too (ADR-158), then `task verify:swiftpm`); no CI job runs Xcode. `gates`
+#     still runs both apps' Flutter suites on the Dart VM with `ZEN_PLATFORM=ios`
+#     (`task test:client:mobile`; no Apple toolchain is involved) and reads the runner projects
+#     as checked out for a returned Podfile (`task verify:swiftpm`).
 name: CI
 
 on:
@@ -381,7 +383,8 @@ jobs:
   # ADR-045). Its own job so a Gradle/manifest/GTK fault is reported as itself rather than buried
   # in `gates`, and so it runs in parallel.
   #
-  # APPLE TARGETS STAY OUT, deliberately (docs/DECISIONS.md ADR-003): they need Xcode, which means
+  # APPLE TARGETS STAY OUT, deliberately (docs/DECISIONS.md ADR-003, and ADR-194 for Prudent
+  # Local, which this job also builds): they need Xcode, which means
   # a macos-latest runner at several times the Linux rate. Covered locally on the delivery
   # machine; `task zen:build:runners` announces the skip rather than passing silently.
   android-runner:
