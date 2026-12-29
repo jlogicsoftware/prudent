@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:prudent_ui/getting_started/getting_started_providers.dart';
 import 'package:prudent_ui/providers.dart';
 import 'package:prudent_ui/settings_entries.dart';
 import 'package:zen_ui_lock/zen_ui_lock.dart';
 
 import '../core/local_session.dart';
 import '../l10n/generated/local_localizations.dart';
+import '../move_in/move_in_step.dart';
 import '../repository/local_data_export.dart';
 import '../repository/local_prudent_repository.dart';
 import '../screens/local_data_screen.dart';
@@ -38,6 +40,7 @@ List<Override> localOverrides({
     ),
   ),
   privacyScreenProvider.overrideWithValue((_) => const LocalDataScreen()),
+  gettingStartedLeadProvider.overrideWithValue((_) => const MoveInStep()),
   settingsEntriesProvider.overrideWith(
     (ref) => [
       SettingsEntry(

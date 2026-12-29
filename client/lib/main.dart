@@ -11,6 +11,7 @@ import 'app.dart';
 import 'auth/auth_deep_links.dart';
 import 'auth/identity_settings_session.dart';
 import 'server_prudent_repository.dart';
+import 'package:prudent_ui/getting_started/persisted_getting_started.dart';
 import 'package:prudent_ui/locale/persisted_locale.dart';
 import 'package:prudent_ui/providers.dart';
 
@@ -37,6 +38,7 @@ void main() async {
   // new_record.dart safe to call for any of prudentSupportedLocales.
   await initializeDateFormatting();
   final persistedLocale = await loadPersistedLocale();
+  final persistedGettingStarted = await loadPersistedGettingStarted();
 
   // `zenIsWeb` is a const, so this whole branch folds away at compile time: a web build carries
   // no keystore code, and a native build carries no dead check. Null on web is not a gap — the
@@ -84,6 +86,7 @@ void main() async {
       identitySettingsSession,
       // Loaded above, before the first frame, so the app opens in the language last chosen.
       persistedLocale,
+      persistedGettingStarted,
     ],
   );
 

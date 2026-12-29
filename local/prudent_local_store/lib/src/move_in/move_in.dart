@@ -135,6 +135,10 @@ final class MoveIn {
     }
   }
 
+  /// Whether a move could go in now: the store holds nothing at all. [run] checks it again, since
+  /// something can arrive in between. A store that cannot be read answers false.
+  bool get possible => _anythingHeld(store) == null;
+
   /// Moves [export] in: refused whole with the reason, or written whole.
   Future<MoveInResult> run(wire.DataExport export) async {
     try {

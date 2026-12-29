@@ -13,6 +13,35 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-195 — Getting started is a card on Overview, for whoever adds their first account in the app
+
+**Date:** 2026-12-29. **Status:** accepted. **For:** jlogicsoftware/prudent#78. **Behaviour and wording (en, uk, pl) approved by:** the owner.
+
+### Decision
+
+- `GettingStartedCard` (`packages/prudent_ui/lib/getting_started/`, both apps) takes the place of Overview's empty page while there is no account. Its steps are account, category, Erste statement import, budget, planned transaction and goal. Each opens the form or page the app already had; the guide creates nothing.
+- **Only the account is needed.** The other steps are said to be optional and can be left. A step that would only meet a refusal waits: the import and the goal for an account, the plan for an account and a category, the budget for a currency and an expense category.
+- **What is done is read from the ledger**, never remembered. The import has no tick, because imported records are ordinary ones.
+- **The device remembers one thing**, the guide's stage (`unseen`, `active`, `hidden`), in `shared_preferences` under `prudent.getting_started`, loaded before `runApp` as the language is (ADR-129). It is not in Prudent Local's store and not on the server; no schema changed.
+- **Only an account added through the app's own form keeps the guide** after the first one. Accounts that were there before, synced from another device or moved in end it, so an existing user is not taken through it.
+- "Hide" is for good on that device. Settings always has the same steps under "Getting started".
+- **Prudent Local puts "Move my data in" ahead of the steps while the store holds nothing at all** (`gettingStartedLeadProvider`, `MoveIn.possible`): a move needs an empty store (ADR-123), and the guide's own first step ends that. The first-run notice about security (ADR-100) still comes first and is unchanged.
+
+### Why
+
+- A category step, though the issue does not name one: Prudent Local starts with no categories (nothing in the app calls `Ledger.startFresh`), and the budget form with no category has nothing to offer.
+- A card and not a sequence of pages: optional steps in a wizard are steps to refuse one by one.
+
+### Consequence
+
+- The stage belongs to the device, not the person. A second person signing in to the server-connected app on a device where the guide was hidden gets the plain empty page, and finds the steps in Settings.
+- Overview reads the budgets, plans and goals while the card is shown, and `budgetsProvider` is dropped by `BudgetActions` and `invalidateRepositoryReads` like the other budget reads.
+- `ZenListRow` does not grey a disabled row on Apple platforms (jZenDev/jZen#378); the step greys its own text and icon until it does.
+
+**Verified:** `client/test/getting_started_test.dart` and `local/prudent_local_client/test/getting_started_test.dart`, the second over a real store. **Not verified:** the guide on any device or in a browser, and with a screen reader.
+
+---
+
 ## ADR-194 — CI has no macOS job; Prudent Local's Apple builds are run on a Mac
 
 **Date:** 2026-12-28. **Status:** accepted. **Supersedes in part:** ADR-124 (its `macos-runner`). **Decided by:** the owner.

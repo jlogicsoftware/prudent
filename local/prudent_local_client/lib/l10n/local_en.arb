@@ -354,5 +354,6 @@
   "moveInBalanceMismatch": "After the move, an account's balance would not match the file to the cent.",
   "moveInChangedMeanwhile": "This device's data changed while the move was being written, so nothing was moved. Try again.",
   "moveInStoreFailed": "This device's data could not be read or written, so nothing was moved.",
-  "moveInFileFailed": "The file could not be opened."
+  "moveInFileFailed": "The file could not be opened.",
+  "gettingStartedMoveInHint": "From the server app? Move first, while this app is empty."
 }
