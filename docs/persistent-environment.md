@@ -24,19 +24,19 @@ A **proof of concept the owner uses from a phone's browser**. It holds test data
 condition that makes the decisions in ADR-068 acceptable, and it is stated here so nobody has to
 rediscover it:
 
-> **Do not enter real finances.** The database has no backup, the project can pause, and one
+> **Do not enter real finances.** The database has no automatic backup, the project can pause, and one
 > deletion loses everything (section 4). Before real money goes in, the backup mechanism (#47) has to
 > exist and a restore has to have been done once.
 
 | | Decision (ADR-068) | What it costs |
 |---|---|---|
-| Supabase plan | **Free**; no backups, risk accepted | Section 4 |
+| Supabase plan | **Free**; no backups, risk accepted | Section 4; a dump by hand before a migration, section 6 |
 | Region | One European region near the owner, the same continent for GCP and Supabase, chosen once | In `deploy/persistent.env` (ADR-131); changing it later changes the origin (section 5) |
 | Owners | **One** Owner; no second Owner, no lien required | A lost or locked account is a lost environment |
 | Address | A subdomain of a domain the owner already holds (DNS at Cloudflare) is **tried**; the deterministic `*.run.app` host is the fallback | Section 5 |
 | Project id | The bare name is almost certainly taken; the id carries an owner-specific suffix | The id is permanent; it is in `deploy/persistent.env` (ADR-131) |
 | Sign-in mail | Custom SMTP through the mail relay, since 2026-12-07 | Section 3; the relay rewrites the links (ADR-176); password recovery finishes from an iPhone (ADR-180) |
-| Recovery copies | None | Consistent with no backups |
+| Recovery copies | None, except a dump taken before a migration, while it exists | Section 6 |
 | Native iPhone build | Built and installed by hand (ADR-078, `docs/native-iphone-build.md`) | Re-signing and a redeploy that needs a new build, section 10 |
 
 ## 2. Systems, and who holds each
@@ -472,7 +472,7 @@ of the values until the service holds them. Check `gcloud secrets list` before a
 
 ## 4. Free plan: what it means in practice
 
-- **No backups.** Free has none (Supabase's documentation tells you to export with `db dump`), and
+- **No backups**, except a dump the owner takes before a migration, while it exists (section 6). Free has none (Supabase's documentation tells you to export with `db dump`), and
   deleting a project deletes whatever backups exist. Accepted. This is why the table above says not
   to enter real finances.
 - **It can pause.** Supabase pauses an idle Free project. The scheduler's hourly call reaches the
@@ -581,16 +581,186 @@ worth a week on DNS.
 
 | Event | Recovery | Status |
 |---|---|---|
-| A bad revision | Redeploy a known-good commit (`task deploy:cloudrun` refuses a dirty tree), or `gcloud run services update-traffic --to-revisions=REVISION=100`. A rollback onto an older image can find the schema ahead of it: the migration job refuses (exit 2) | Refusal proven (`test:native`); traffic move not run. A revision from before 2026-12-07 binds the deleted secrets and cannot start (ADR-173) |
+| A bad revision | Redeploy a known-good commit (`task deploy:cloudrun` refuses a dirty tree), or `gcloud run services update-traffic --to-revisions=REVISION=100`. A rollback onto an older image can find the schema ahead of it: the migration job refuses (exit 2). Moving traffic runs no job and no check, and leaves the schema as it is | Refusal proven (`test:native`, and with real old builds below); traffic move not run. A revision from before 2026-12-07 binds the deleted secrets and cannot start (ADR-173) |
+| A migration that changed data wrongly | "A bad migration" below: a corrected migration, or the dump taken before it | Rehearsed locally on 2026-12-29 with synthetic data; never on Supabase |
 | Service scaled to zero is slow | Expected (`--min-instances=0`). `check_origin_serves.sh` retries | Cold start not measured by Prudent |
 | A secret lost or wrong | Section 3 | Mostly un-exercised |
 | GCP project deleted | Restorable for 30 days (`gcloud projects undelete PROJECT`); the project number, and so the deterministic host, return with it | Holding window observed as `DELETE_REQUESTED` (ADR-065); undelete not run |
 | The origin has to change | New `WEB_API_URL`, new `SITE_URL`/`AUTH_REDIRECT_URI`/`CORS_ORIGINS`, Supabase Site URL and Redirect URLs, **a rebuilt bundle** | `deploy:check-origin-config` and `deploy:accept-origin` catch a wrong host; a live migration of an origin was never done |
 | Supabase project paused or deleted | Resume (paused); not recoverable (deleted) | Section 4 |
 
+### A bad migration
+
+**Migrations only go forward.** There are no down migrations, and an applied one is never edited: Flyway refuses a database whose
+recorded checksum differs. What an older image does on a newer schema:
+
+- The migration job of an older build **refuses with exit 2** and changes nothing.
+- `ALLOW_SCHEMA_ROLLBACK=true` skips that check. It **undoes nothing**: the schema and the data stay as the newer build left them, and
+  nothing then checks that the older code can use them. It still runs the older build's `migrate`, so a repeatable that has changed since
+  is applied again in its older form.
+- `update-traffic` to an older revision runs no job, so nothing checks. A revision from before 2026-12-07 cannot start (ADR-173).
+
+So there are two ways back: **write another migration** that repairs the data, when what was lost can be worked out from what is left; or
+**restore a dump taken before the migration**, which loses everything written after the dump. This environment takes no dump by itself (ADR-068); without one, only the first way exists.
+Automated backups, their retention and a verified restore are jlogicsoftware/prudent#47, not this section.
+
+**Before a migration that rewrites or drops data**, right before the deploy, the owner takes a dump. The password is the DDL role's; reading
+it is the owner's step, not an agent's. The file holds every person's finances in the clear, so `DUMP_DIR` is a folder outside
+the repository that no backup and no cloud sync copies, closed to others with `chmod 700`. `pg_dump` must not be older than the server (Supabase runs PostgreSQL 17).
+
+Export `PGHOST`, `PGPORT`, `PGUSER` and `PGDATABASE`, from `DB_URL` (session-mode pooler or direct) and `DB_USERNAME`, and
+`PGSSLMODE=require`. For the password run `read -rs PGPASSWORD` alone, type it at the empty prompt, then `export PGPASSWORD`: that way it is in no shell history.
+
+```bash
+DUMP=before.dump docker run --rm -e DUMP -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE -e PGPASSWORD -e PGSSLMODE -v "$DUMP_DIR:/dump" postgres:17-alpine sh -c '
+  umask 077
+  if test -e "/dump/$DUMP"; then echo "$DUMP exists already: choose another name"; exit 1; fi
+  pg_dump --schema=public --format=custom --file="/dump/$DUMP.part" &&
+  pg_restore -f /dev/null "/dump/$DUMP.part" && mv "/dump/$DUMP.part" "/dump/$DUMP" && echo "$DUMP reads to its end"'
+```
+
+No last line, no dump: a file cut short can still list its tables, and only reading it to the end shows the damage. **A dump is never taken over an
+earlier one**, which may be the only good copy: before a second migration, a corrective one included, give `DUMP` another name. Save the balances with it:
+
+```sql
+SELECT a.id, b.currency,
+       b.amount_minor + coalesce((SELECT sum(r.amount_minor) FROM prudent_record r
+                                  WHERE r.account_id = a.id AND r.currency = b.currency), 0) AS balance_minor
+FROM prudent_account a JOIN prudent_account_balance b ON b.account_id = a.id
+ORDER BY a.id, b.position;
+```
+
+Run it again after the deploy or the restore. The two outputs are equal **only if nobody wrote in between**; a record added meanwhile
+changes them too. For a comparison that means something, stop writes (step 1 below) before the dump, and measure before letting them back.
+A deploy cannot be accepted while the service is stopped, so return it just before one (step 7), and let nobody use the app until the
+balances after it are measured.
+
+**To restore:**
+
+1. **Stop writes**, the hourly job first. **Not tried:** these come from Google's documentation, and an older `gcloud` may refuse
+   `--scaling=0`. Go on only when the origin no longer answers.
+
+   ```
+   gcloud scheduler jobs pause prudent-jobs-tick --location="$GCP_REGION" --project="$GCP_PROJECT"
+   gcloud run services update "$SERVICE_NAME" --scaling=0 --region="$GCP_REGION" --project="$GCP_PROJECT"
+   ```
+
+2. **Dump the damaged database too**, with the first command, begun with `DUMP=damaged.dump`. Then save the ids of the people
+   whose data has been erased; step 8 needs them, and step 5 removes them:
+
+   ```sql
+   SELECT id FROM users WHERE email LIKE 'anon\_%@deleted.invalid' ORDER BY id;
+   ```
+
+3. **In a new Supabase project only:** run the migration job of the current build on it first. The deploy of section 8 does, and it needs
+   a service that answers: return it as in step 7, deploy, then **repeat step 1**, or the service writes while step 5 empties the database. The job creates the
+   `zen_runtime` role the dump refers to, and takes the Data API's rights away from tables created later. Without that, the
+   restored tables were open to `anon` and `authenticated` (210 grants in the rehearsal), and the next migration job stopped with exit 3.
+4. Look for event triggers on functions of `public`. Supabase's own are in `extensions`, but a project can have others:
+
+   ```sql
+   SELECT e.evtname, p.proname FROM pg_event_trigger e JOIN pg_proc p ON p.oid = e.evtfoid
+   WHERE p.pronamespace = 'public'::regnamespace;
+   ```
+
+   The script below keeps such a function, because dropping it would drop the trigger, which the dump does not hold. For each one returned, add
+   `|` and the function's name to the `grep` pattern of step 5, or the restore stops because the function exists.
+
+   Save this as `$DUMP_DIR/empty.sql`. It removes what is in `public` and keeps the schema itself, whose rights belong to Supabase.
+   `pg_restore --clean` is **not** enough: it leaves the tables the newer schema added, and the next migration then fails with
+   `relation "prudent_import_session" already exists`.
+
+   ```sql
+   DO $$
+   DECLARE item record;
+   BEGIN
+     FOR item IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+       EXECUTE format('DROP TABLE public.%I CASCADE', item.tablename);
+     END LOOP;
+     FOR item IN SELECT p.oid::regprocedure AS signature FROM pg_proc p
+                 WHERE p.pronamespace = 'public'::regnamespace AND NOT EXISTS (
+                   SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') AND NOT EXISTS (
+                   SELECT 1 FROM pg_event_trigger e WHERE e.evtfoid = p.oid) LOOP
+       EXECUTE format('DROP FUNCTION %s CASCADE', item.signature);
+     END LOOP;
+   END $$;
+   ```
+
+5. **Empty and restore, in one transaction.** The dump is first read to its end into a script; if that fails, the database is not
+   touched. If anything after it fails, the database stays as it was. Once it says `restored`, `damaged.dump` is the only copy of what was there. The schema's own entries are left out, because the `postgres` role may not write them.
+
+   `DUMP` is the good dump, the one from before the damage:
+
+   ```bash
+   DUMP=before.dump docker run --rm -e DUMP -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE -e PGPASSWORD -e PGSSLMODE -v "$DUMP_DIR:/dump" postgres:17-alpine sh -c '
+     pg_restore -l "/dump/$DUMP" | grep -vE "DEFAULT ACL|SCHEMA" > /tmp/list &&
+     pg_restore -f /tmp/restore.sql -L /tmp/list "/dump/$DUMP" &&
+     psql -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction -f /dump/empty.sql -f /tmp/restore.sql \
+       -c "REVOKE ALL ON TABLE public.flyway_schema_history FROM zen_runtime" && echo "restored"'
+   ```
+
+   The `REVOKE` is needed: a table created by the restore gets the default rights of `zen_runtime`, and with them the service's login could
+   rewrite the migration history. jZen's `R__identity_application_role.sql` takes that away, but a repeatable does not run again on the next upgrade.
+6. **Check the rights.** The restore also brings back `users.role`: take away again any admin role revoked after the dump. This must return no row:
+
+   ```sql
+   SELECT r.rolname, c.relname
+   FROM pg_class c CROSS JOIN pg_roles r
+   WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm')
+     AND (r.rolname IN ('anon', 'authenticated') OR (r.rolname = 'zen_runtime' AND c.relname = 'flyway_schema_history'))
+     AND has_table_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE');
+   ```
+
+7. Compare the balances with the saved ones. Then deploy a build **without** the bad migration: its job brings the restored
+   schema up again. The build that ran before the bad one also fits the restored schema. The deploy's own checks need a service that
+   answers, so return it just before with `gcloud run services update "$SERVICE_NAME" --scaling=auto …` (not tried either); until the new
+   revision takes over, the old one answers, so nobody should use the app yet. Then `task verify:deploy`, the rights and the balances once
+   more, and one account opened in the app.
+8. **Repeat the erasures.** The restore brings back everyone who erased their data after the dump, and they cannot do it again: their sign-in
+   record is gone. For each id of step 2, call the operator's erasure ("A person asks for erasure and cannot sign in" below; the id comes from the list, not from the
+   dashboard). Repeating it for a person already erased is harmless. Without the list, the service's log names them: `erased at its owner's request`, `erased at an
+   operator's request`, `Erased Prudent data for`. A 404 means the restore did not bring that
+   person back, because they registered after the dump, and nothing is owed. Then no id of the list may be left in `users` with an address that is not
+   `anon_…@deleted.invalid`. Do this before anyone else is let in.
+9. `gcloud scheduler jobs resume prudent-jobs-tick --location="$GCP_REGION" --project="$GCP_PROJECT"`.
+
+**Delete the dumps, both of them.** `before.dump` (and any other taken before a migration) goes when the deploy is accepted, or, after a restore, together with `damaged.dump` and the
+list of ids once step 8 is done. A `.part` file left by a failed dump goes too. Until then each holds the data of everyone in it, **including anyone who asks for erasure meanwhile**: their
+erasure is complete only when the files are gone. `unset PGPASSWORD` in the shell that had it.
+
+**What the dump does not hold: the sign-in accounts.** They are in Supabase's `auth` schema. In the same project they are still there. In a new
+project they are not, and a person who registers again gets a new id, which none of the restored rows belongs to. Moving them was not
+tried; until it is, this restores a project's data only into the same project.
+
+**Rehearsed on 2026-12-29**, on one machine, in throwaway containers of Supabase's own Postgres image (17.6), as its `postgres`
+role, with the synthetic data of `server/src/test/resources/migration`. A server built with the migration files of 2026-10-09 (the schema this
+environment began with) created the schema; then, with the commands above:
+
+- the dump, and the upgrade by today's build (11 migrations); the refusal with exit 2 by the build of `1934e51`, and its override, which applied nothing,
+  or one repeatable when that one's recorded checksum had been altered;
+- the restore over the upgraded, deliberately damaged database and into a new one, each then upgraded again. Balances, rows and every right on
+  tables, sequences and functions were those of before the dump, and after the second upgrade the rights were those of the first;
+- four dumps cut short, the last by a single byte, and a restore made to fail after the emptying: each refused, with rows and rights untouched;
+- an event trigger on a function in `public`: kept by the restore, which refused, with nothing changed, until the function's name was in the pattern;
+- a second dump under the same name: refused, with the first file unchanged;
+- a person anonymised after the dump: step 2 listed them, and the restore did bring them back.
+
+The builds ran on the JVM, not as the native image. The containers had no TLS, so the commands ran with `PGSSLMODE=disable`; with `require` they refused to connect.
+**Not rehearsed:** anything on Supabase or on the deployed service, a dump through the pooler, real data, steps 1, 8 and 9 (stopping the
+service, the repeated erasure, the scheduler), the runtime login after a restore, and an application serving the restored database.
+
+**Which databases can be upgraded, and what their balances mean.** `PocDataMigrationTest` takes synthetic data from the first schema and from
+that of 2026-10-22 through every later migration, one at a time, and compares every old value and every balance;
+a third starting point, the schema of 2026-12-29 with imported records, guards the migrations still to be written;
+`PocDataReadTest` lets the application upgrade the second one and reads it through the API. **No copy of the real database was tested.**
+A stored `prudent_account_balance.amount_minor` was the balance itself for one day: from `f7cf71b` (2026-08-17) to `4743cb4` (2026-08-18, ADR-014), since when it is
+the opening amount and the balance is that plus the records. No migration converted it. This environment's database dates from
+2026-10-22, so it never held the old meaning; only a developer's local database could. Such a database cannot be upgraded unnoticed: a comment in the
+first migration was edited on 2026-08-30 (`f66da76`), and Flyway refuses one created before that for its checksum. Do not run `flyway repair` to get past it. (ADR-195)
+
 ### What a recovery needs
 
-Nothing is set aside for a recovery: there is no database backup and no recovery copy (ADR-068). Before any row above can be
+Nothing is set aside for a recovery: there is no database backup and no recovery copy (ADR-068), except a dump taken before a migration, while it exists (above). Before any row above can be
 carried out, the person doing it needs:
 
 - **The accounts of section 2** and their second factors. There is no second holder, and ADR-068 accepts that a lost or locked
@@ -623,7 +793,7 @@ Prudent data and, since ADR-075, their Supabase user too, in one step: the serve
 record with `SUPABASE_SECRET_KEY`, and if Supabase refuses, the person is told nothing was erased
 and can try again (the service log has `Sign-in record of <id> not deleted` and Supabase's status). There
 is nothing for you to do. There are no backups on this environment (section 4), so nothing else retains
-the data. `docs/privacy-policy.md` is what the person has been told. **A person who dies out through
+the data, **unless a dump taken before a migration still exists** (section 6): then delete it as soon as the deploy is accepted. `docs/privacy-policy.md` is what the person has been told. **A person who dies out through
 dormancy** (ADR-073) keeps their Supabase user: delete it in the dashboard (Authentication → Users) when
 the service log reports the account anonymised.
 
@@ -746,7 +916,7 @@ sender; `--version-destroy-ttl`.
 
 **Never done:** the final dormancy warning and the anonymisation by the deployed service; the operator erasure on the deployed service; a notification fired on a device; the expiry and re-signing of a development build
 (`docs/native-iphone-build.md`); reading back, on a second device, a record written on the first; whether the hourly Scheduler call keeps the Free
-Supabase project awake; a custom domain; a rotation on a live service; a restore of anything; a lien;
+Supabase project awake; a custom domain; a rotation on a live service; a dump or a restore of this database (rehearsed locally only, section 6); a lien;
 an undelete; a deployer without Owner.
 
 ## 10. Still open

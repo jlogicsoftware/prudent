@@ -17,7 +17,8 @@ The draft below is kept as it was agreed; this section says what has happened to
 - **M0 is partly done**: health and error reporting (ADR-072), export and erasure (ADR-071, ADR-073 to
   ADR-075) and a persistent proof of concept with test data only and no backups (ADR-068, ADR-069).
   Backups, restore verification and a real environment wait for jlogicsoftware/prudent#47.
-- **M7 has not started.** Nothing is released.
+- **M7 has begun**: upgrading old data is tested, and a restore after a bad migration is documented and rehearsed
+  locally only (ADR-195, jlogicsoftware/prudent#44); #78 to #82 are open. Nothing is released.
 - **Prudent Local** was added after this draft; see the next section.
 
 ## Prudent Local: the same product with no server

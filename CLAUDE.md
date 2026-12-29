@@ -445,6 +445,11 @@ a dev and a release build refuses to open its data until it is erased and synced
 
 **The chosen language is remembered (ADR-129, jlogicsoftware/prudent#289).** `LocaleNotifier` in `packages/prudent_ui` starts in the stored choice, else the device's language if it is `en`, `uk` or `pl`, else English, through jZen's `ZenLocalePreference` over `shared_preferences` (`prudent.language`; a device preference, not in Local's store and not on the server). Both `main`s load it before `runApp` (`loadPersistedLocale`). The server's `users.language` is seeded at registration and, since ADR-130 (jlogicsoftware/prudent#291), follows a choice made in Settings while signed in: `SettingsSession.setLanguage` calls jZen's `PUT /api/v1/auth/language` (`IdentityRepository.setLanguage`, jZen#275) after the device has the language; a failure is logged and said in a sentence, never undoes the device's choice and is not retried. Prudent Local keeps its language per device and syncs none of it. Seen on no device.
 
+**Upgrading old data is tested (ADR-195, jlogicsoftware/prudent#44).** `PocDataMigrationTest` takes synthetic data from the first schema and from that of
+2026-10-22 through every later migration and compares every old value and balance; `PocDataReadTest` reads the result through the API. A migration that
+adds a column to a table holding data says in the first test what old rows get. No copy of the real database was tested. Migrations only go forward; the dump
+and restore procedure is `docs/persistent-environment.md` section 6, rehearsed locally and never on Supabase.
+
 **The deploy path: run against disposable environments, and several times against a persistent proof of concept.**
 `task deploy:cloudrun` and `task verify:deploy` exist (ADR-020, ADR-021, ADR-023). On 2026-10-22
 (ADR-065, #45) they were run against a real GCP project and a real Supabase project made for the
