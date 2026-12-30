@@ -10,14 +10,15 @@ import 'package:zen_ui_identity/zen_ui_identity.dart';
 import 'app.dart';
 import 'auth/auth_deep_links.dart';
 import 'auth/identity_settings_session.dart';
-import 'server_prudent_repository.dart';
+import 'auth/person_repository.dart';
+import 'package:prudent_ui/getting_started/persisted_getting_started.dart';
 import 'package:prudent_ui/locale/persisted_locale.dart';
 import 'package:prudent_ui/providers.dart';
 
 /// Wires Prudent to the real backend. One session [http.Client] ([createSessionClient], the
 /// compile-time platform seam: a native cookie jar or a credentialed browser client) is shared by
-/// the identity repository and the app repository, so the session cookie set at login is resent
-/// on every later call.
+/// the identity repository and every person's app repository ([serverRepositoryPerPerson]), so the
+/// session cookie set at login is resent on every later call.
 ///
 /// The base URL is the compile-time [zenApiUrl] (`ZEN_API_URL`); the old hardcoded Realtime
 /// Database URL is gone (docs/DECISIONS.md ADR-004) — config stays compile-time.
@@ -37,6 +38,7 @@ void main() async {
   // new_record.dart safe to call for any of prudentSupportedLocales.
   await initializeDateFormatting();
   final persistedLocale = await loadPersistedLocale();
+  final persistedGettingStarted = await loadPersistedGettingStarted();
 
   // `zenIsWeb` is a const, so this whole branch folds away at compile time: a web build carries
   // no keystore code, and a native build carries no dead check. Null on web is not a gap — the
@@ -51,9 +53,10 @@ void main() async {
   // `POST /auth/register`, where the server seeds `users.language`.
   late final ProviderContainer container;
 
-  // The 401 -> renew -> replay loop, wired once and shared by every repository. The access token
-  // lives an hour; the refresh token behind it lives seven days — without this, a session left
-  // open past the hour would fail every call until the app was restarted.
+  // The 401 -> renew -> replay loop, for the identity repository; each person's own repository wires
+  // the same renewal below. The access token lives an hour; the refresh token behind it lives seven
+  // days — without this, a session left open past the hour would fail every call until the app was
+  // restarted.
   late final SupabaseIdentityRepository identityRepository;
   Future<bool> recoverSession() async => (await identityRepository.refreshSession()).isSuccess;
 
@@ -65,25 +68,28 @@ void main() async {
       recoverSession: recoverSession,
     ),
   );
-  final prudentRepository = ServerPrudentRepository(
-    client: ZenClient(
-      baseUrl: zenApiUrl,
-      httpClient: session,
-      language: () => container.read(localeProvider).languageCode,
-      recoverSession: recoverSession,
-    ),
-  );
 
   container = ProviderContainer(
     overrides: [
       identityRepositoryProvider.overrideWithValue(identityRepository),
-      prudentRepositoryProvider.overrideWithValue(prudentRepository),
+      // Not `prudentRepositoryProvider` itself: outside a person's scope there is no repository, so a
+      // provider that forgets whose data it reads fails instead of keeping it for the next person.
+      serverRepositoryPerPerson(
+        renewSession: () => identityRepository.refreshSession(),
+        newClient: (recoverSession) => ZenClient(
+          baseUrl: zenApiUrl,
+          httpClient: session,
+          language: () => container.read(localeProvider).languageCode,
+          recoverSession: recoverSession,
+        ),
+      ),
       // The SAME client the repositories use, not another one: the store restores the refresh
       // cookie into this jar, and a second client would restore it into a jar nobody sends from.
       sessionClientProvider.overrideWithValue(session),
       identitySettingsSession,
       // Loaded above, before the first frame, so the app opens in the language last chosen.
       persistedLocale,
+      persistedGettingStarted,
     ],
   );
 

@@ -60,13 +60,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('offers its six actions as framework buttons', (tester) async {
+  testWidgets('offers its seven actions as framework buttons', (tester) async {
     await pump(tester);
 
     for (final label in [
       'Accounts',
       'Categories',
       'Planned transactions',
+      'Getting started',
       'Profile',
       'Privacy and data',
       'Log out',
@@ -77,7 +78,7 @@ void main() {
         reason: label,
       );
     }
-    expect(find.byType(ZenButton), findsNWidgets(6));
+    expect(find.byType(ZenButton), findsNWidgets(7));
   });
 
   testWidgets('planned cash flow visibility can be changed in settings', (

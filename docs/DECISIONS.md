@@ -48,6 +48,71 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-197 — What was read for one person lives in a scope of theirs, and goes with it
+
+**Date:** 2026-12-30. **Status:** accepted. **Refines:** ADR-071 (whose erasure invalidated the reads; an ordinary sign-out did nothing). **Issue:** jlogicsoftware/prudent#421.
+
+### Decision
+
+The server-connected app has one provider container for the life of the process, and the session cookie belongs to the device. So whatever belongs to a person is kept apart by construction:
+
+- **`PersonScope`** (`client/lib/auth/person_scope.dart`), above the app's navigator, gives each signed-in person a `ProviderScope` of their own and destroys it when that person changes: at sign-out, when the session is found to be over, and when an email link signs someone else in. A session renewed for the same person keeps its scope.
+- **A provider that holds anything of the person's names `prudentRepositoryProvider` in its `dependencies`**, directly or through another. That is what keeps it in the scope. One that reads the repository without saying so throws in a debug build and in tests; one that only holds a choice (`recordFilterProvider`) does not, and is its author's to remember. The language (ADR-129) and the getting-started guide's stage (ADR-196) are the device's and stay outside; `AppRoot` ends an active guide, also at a launch that finds nobody signed in, where no scope has to go.
+- **Each person has a repository and a client of their own** (`serverRepositoryPerPerson`), which sends a request refused with 401 again only when the session it renewed is that person's. `main.dart` provides no repository outside a scope.
+- **After an `await`, a notifier asks `ref.mounted`** before it sets a state or drops a read, and otherwise ends quietly. Inside a provider, `ref.dropRead` replaces `ref.invalidate`, which would demand that everything it drops be declared.
+- **The reminders scheduled on the device are cancelled** when their person leaves: their text names a plan, and the lock screen shows it to whoever holds the device. Not at a launch that finds nobody signed in, because a launch without a network looks the same (jZenDev/jZen#381) and would cost a person every reminder.
+- **What is handed to the device or offered after an answer asks first whether its person is still here:** the copy of the data for the clipboard or a file (`PrivacyActions.personLeft`), and the Undo of a deleted record (`restoreRecord`).
+- `AppRoot` closes the open routes and builds the shell anew when one person follows another directly.
+
+### What this supersedes, and why
+
+- **Invalidating the reads** (`invalidateRepositoryReads`, ADR-071) → **not enough for a change of person.** *Why:* Riverpod keeps the previous value through the next load and past a failed one, so the first person's account stayed readable. The erasure and Prudent Local still use it, for one person's own changes.
+- **Clearing a list of providers by hand**, a second fix written at the same time → **not taken.** *Why:* a new provider missing from the list leaks silently. Its client per person was taken, as a check of whose session was renewed rather than a flag set when the person leaves: the device can hold the next session a moment before the app knows it.
+
+### Consequence
+
+- `client/test/person_change_app_test.dart` drives four ways of changing person through the real app root, and `late_answer_test.dart` every write answered after its scope is gone. Parts of the fix were removed one at a time, and each time a test failed.
+- **A session the server ends is not noticed by the app:** requests are refused and the person stays on their screens until they log out (jZenDev/jZen#383).
+- **Not covered:** the identity repository's own requests (language, password) share one client and can still be sent again as the next person (jZenDev/jZen#382). A request sent between the moment a link's session reaches the device and the moment the app knows it is answered as the next person's, and in the frame before the scope goes an erasure or a copy that has just finished still counts as the first person's. A message already on screen is not taken down when the person changes: it stays for its few seconds, such as the one that offers an Undo (jZenDev/jZen#384; with a screen reader on, that one stays until dismissed). That Undo does nothing once the person has signed out, even if the same person signs in again. A session that ran out while the app was closed leaves its reminders until someone signs in. Two tabs of one browser share a cookie, so signing in as someone else in one leaves the other as it was until it is reloaded.
+- Prudent Local has no accounts to switch between; its providers carry the same `dependencies` and behave as before.
+- Not seen on a device or in a browser, and not deployed.
+
+---
+
+## ADR-196 — Getting started is a card on Overview, for whoever adds their first account in the app
+
+**Date:** 2026-12-29. **Status:** accepted. **For:** jlogicsoftware/prudent#78. **Behaviour and wording (en, uk, pl) approved by:** the owner.
+
+### Decision
+
+- `GettingStartedCard` (`packages/prudent_ui/lib/getting_started/`, both apps) takes the place of Overview's empty page while there is no account. Its steps are account, category, Erste statement import, budget, planned transaction and goal. Each opens the form or page the app already had; the guide creates nothing.
+- **Only the account is needed.** The other steps are said to be optional and can be left. A step that would only meet a refusal waits: the goal for an account, the import and the plan for an account and a category (a statement's rows cannot be confirmed without one), the budget for a currency and an expense category.
+- **What is done is read from the ledger**, never remembered. The import has no tick, because imported records are ordinary ones.
+- **The device remembers one thing**, the guide's stage (`unseen`, `active`, `hidden`), in `shared_preferences` under `prudent.getting_started`, loaded before `runApp` as the language is (ADR-129). It is not in Prudent Local's store and not on the server; no schema changed.
+- **Only an account added through the app's own form keeps the guide** after the first one. Accounts that were there before, synced from another device or moved in do not keep it, so an existing user is not taken through it.
+- **`active` ends with the ledger it was started over** and goes back to `unseen`; `hidden` stays. In the server-connected app (`AppRoot`) that is a launch or a sign-out that leaves nobody signed in, whether by "Log out", by "Delete my data" or because the session ran out, and an email link that signs in, or may have signed in, someone else (one order of answers when a link launches a native app is not recognised; the card can then stay until it is hidden). In Prudent Local it is every erasure of this device's copy: from Settings, by "Forgot PIN?", when starting again after an erasure everywhere, and from the page of a store that cannot be opened.
+- An account whose save is answered only after the guide ended does not begin it again.
+- **A read that failed is said at once**, also while Riverpod retries it on its own, since until then a step already done looks undone.
+- "Hide" is for good on that device. Settings always has the same steps under "Getting started".
+- **Prudent Local puts "Move my data in" ahead of the steps while the store holds nothing at all** (`gettingStartedLeadProvider`, `MoveIn.possible`): a move needs an empty store (ADR-123), and the guide's own first step ends that. The first-run notice about security (ADR-100) still comes first and is unchanged.
+
+### Why
+
+- A category step, though the issue does not name one: Prudent Local starts with no categories (nothing in the app calls `Ledger.startFresh`), and the budget form with no category has nothing to offer.
+- A card and not a sequence of pages: optional steps in a wizard are steps to refuse one by one.
+
+### Consequence
+
+- A person who is part of the way through and signs out, or whose session cannot be confirmed at a launch (no network counts), finds the remaining steps in Settings, not on Overview.
+- `hidden` belongs to the device, not the person. A second person signing in to the server-connected app on a device where the guide was hidden gets the plain empty page, and finds the steps in Settings.
+- Overview reads the budgets, plans and goals while the card is shown, and `budgetsProvider` is dropped by `BudgetActions` and `invalidateRepositoryReads` like the other budget reads.
+- `ZenListRow` does not grey a disabled row on Apple platforms, and does not call one a button on any, so a browser reads it as plain text (jZenDev/jZen#378). The step greys its own text and icon and says itself that it is a button that is not available, until the row does.
+- With only an income category the budget step still waits, and the card does not say that it needs an expense one.
+
+**Verified:** `client/test/getting_started_test.dart` and `local/prudent_local_client/test/getting_started_test.dart`, the second over a real store; `client/test/getting_started_session_test.dart` for the ends of a session; and `main_wiring_test.dart` in both, which runs each app's own `main`. Looked at on 2026-12-29 with synthetic data: Prudent Local on an iPhone simulator (light, dark, an accessibility text size, en/uk/pl), and the shared screens in headless Chromium at 1280 and 390 px over an in-memory stand-in for the server. The end of `active`, the guard against a late answer and the message during a retry are proven by tests alone. **Not verified:** a real device, Android, the real server, and a screen reader.
+
+---
+
 ## ADR-195 — A bad migration is repaired forward or by restoring a dump; upgrades are proven from two old schemas
 
 **Date:** 2026-12-29. **Status:** accepted. **Addresses:** jlogicsoftware/prudent#44. **Relates to:** ADR-014, ADR-068, ADR-139, ADR-173.

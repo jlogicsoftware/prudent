@@ -36,6 +36,7 @@ Everything Prudent Local knows, in the app's own data directory:[^boot]
 | A statement you are importing: the rows read from it, the categories and notes you give them, their fingerprints | Inside the encrypted store, in a collection that **never syncs** — not to your other devices, not to the folder, not to iCloud. Deleted when you confirm or discard the import, or 24 hours after you started it. Prudent reads the statement file once, makes no copy of it in its own code and never logs it; the file stays where you picked it, and Prudent says so after the import. On iPhone, iPad and Android [the file dialog makes a temporary copy](#temporary-copies-the-file-dialogs-make), which Prudent deletes once the file has been read[^import] |
 | Reminder notifications the app has scheduled | With the operating system. Their text has the plan's title and no amount, and a title can show on a lock screen[^notify] |
 | Whether the notification permission was already refused | One flag in the app's preferences[^notify] |
+| Whether you have started or hidden the "Getting started" guide | One word in the app's preferences, on this device only[^guide] |
 | This device's name: the computer's or phone's host name (for example "my-laptop"), or the operating system's name if it has none | Inside the encrypted store, written into **every record** this device saves, and so **synced to and shown on your other devices** when two devices disagree about a record. It travels encrypted like the rest: the sync service cannot read it[^devicename] |
 | After you move a server account in: when the copy was made, a digest that tells one server account from another, and the internal ids of what it brought in | Inside the encrypted store, and synced to your other devices like the ledger[^movedrows] |
 
@@ -353,6 +354,7 @@ server-connected app's policy are separate on purpose (ADR-128).*
 [^store]: jZen's `zen_store` (`client/zen_store/lib/src/zen_store.dart`, `zen_store_cipher.dart`); jZen ADR-065; ADR-100 T1; ADR-111.
 [^key]: jZen ADR-075 and `client/zen_store_key/lib/src/zen_device_store_key.dart` (the per-platform table); ADR-100 T1, T8. That another program running as the same user can read Credential Manager or the unlocked keyring is inferred from ADR-075's "this machine, this user" and "as strong as the unlocked login keyring"; it has not been tried.
 [^synckey]: `local/prudent_local_client/lib/core/local_session.dart` (`prudent_local.sync_key`, written to the secret storage).
+[^guide]: ADR-196 (`getting_started_test`). What you have set up is read from the ledger, not remembered beside it.
 [^pin]: ADR-100 T2; ADR-121 (first-run notice and the Lock page, `threat_model_test`, `settings_test`); jZen ADR-065 (PIN off by default), jZen ADR-087 (where its hash is kept).
 [^import]: ADR-114 (the device-only collection `import_sessions`, `collection(syncs: false)`, 24-hour expiry, hourly sweep); ADR-089 (the statement read once); ADR-100 T11, T12; ADR-121 (the "file is still where you picked it" sentence).
 [^notify]: ADR-056 (no amount in a notification), ADR-058 (the remembered refusal), ADR-119 (the shared scheduler reused by Local); ADR-100 T16.

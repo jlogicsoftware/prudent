@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/privacy.pb.dart';
+import '../drop_read.dart';
 import '../notification/notification_providers.dart';
 import '../prudent_repository.dart';
 import '../providers.dart';
@@ -18,6 +19,11 @@ class PrivacyActions {
   final Ref _ref;
 
   PrudentRepository get _repository => _ref.read(prudentRepositoryProvider);
+
+  /// Whether the person who asked is no longer signed in here. An answer that comes after that is not
+  /// for whoever holds the device now, so a screen asks before it hands a copy to the clipboard or a
+  /// file: neither is on a page that closing it would take away.
+  bool get personLeft => !_ref.mounted;
 
   /// Everything the server holds for the user, as indented JSON in the same field names the API
   /// uses — text a person can open in any editor. Throws the server's [ZenError] when it refuses.
@@ -48,22 +54,26 @@ class PrivacyActions {
   /// here against a copy the client would have to keep in step.
   ///
   /// Once the server has answered, three things on the device would otherwise outlive the account.
-  /// The provider caches would show the erased data to whoever signs in next in this process, and the
-  /// reminder notifications already scheduled would still fire for plans that no longer exist — so
-  /// the caches are dropped and the notification pass is reconciled to "nothing wanted", which
-  /// cancels every pending one. The sign-out happens whatever the cancel does: the account is gone,
-  /// and a failed cancel is reported afterwards, not instead.
+  /// The provider caches would show the erased data until the sign-out is answered, and the reminder
+  /// notifications already scheduled would still fire for plans that no longer exist — so the caches
+  /// are dropped and the notification pass is reconciled to "nothing wanted", which cancels every
+  /// pending one. The sign-out happens whatever the cancel does: the account is gone, and a failed
+  /// cancel is reported afterwards, not instead.
+  ///
+  /// If the person has already gone when the server answers — signed out, or replaced by whoever an
+  /// email link signed in — there is nothing left to forget, and the session is not theirs to end.
   Future<void> erase(String confirmEmail) async {
     final result = await _repository.eraseAccount(
       EraseAccountRequest(confirmEmail: confirmEmail),
     );
     result.fold((_) {}, (error) => throw error);
 
-    invalidateRepositoryReads(_ref.invalidate);
+    if (personLeft) return;
+    invalidateRepositoryReads(_ref.dropRead);
     try {
       await _ref.read(reminderNotificationSchedulerProvider).reconcile(const []);
     } finally {
-      await _ref.read(settingsSessionProvider)?.signOut();
+      if (!personLeft) await _ref.read(settingsSessionProvider)?.signOut();
     }
   }
 }
@@ -76,4 +86,7 @@ class ExportFile {
   final Uint8List bytes;
 }
 
-final privacyActionsProvider = Provider<PrivacyActions>(PrivacyActions.new);
+final privacyActionsProvider = Provider<PrivacyActions>(
+  PrivacyActions.new,
+  dependencies: [prudentRepositoryProvider],
+);
