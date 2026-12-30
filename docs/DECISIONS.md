@@ -13,6 +13,37 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-198 — A move lists the rows it wrote, so a row the server deleted between two exports is asked about
+
+**Date:** 2026-12-30. **Status:** accepted. **Relates to:** ADR-102, ADR-111, ADR-123, ADR-148, ADR-149, ADR-164. **Decided by:** the owner (the stored list, over a mark on each row).
+
+### Decision
+
+- **The defect.** Two empty devices that have not synced each move in an export of one server account. Between the exports a record of −10.00 was deleted on the server. After they sync, both show the older balance, with no conflict and no issue: the newer export says nothing about the record, so the merge takes it for one that only the first device has. A transfer, an account with its records, a currency, a budget, a plan and a skip came back the same way.
+- **A move of a server export writes a list of its rows** (`MovedRows`, collection `moved_rows`): whose export it was, the server's own time for it, and the ids of the accounts, currencies, categories, records, transfers, plans, occurrence states, budgets and goals it wrote, 16 bytes each, in parts of 20,000. It is in the move's one `writeAll`, written once, and its id derives from its content, so one export moved in twice is one list. Prudent Local's own data copy writes none: its time says when the copy was made, not how much of the server's history it knows.
+- **`MovedRowsGoneCheck` compares the lists of one owner**, once all their parts are here. A row in an older list, absent from the newest and still in the store, is part of one issue, `move_in.rows_gone`, together with what goes with it: an account's other currencies and a plan's other occurrence states, those added on a device included.
+- **The person removes them all or keeps them all**, each as one write that is refused if a row changed since it was shown. Removal takes the default-account setting with the account. An account, currency or category that something else still uses stays with everything on it, or its balance would be one nobody ever had, and stays in the issue; `integrity.still_used` answers when nothing else is left to remove. While anything on an account or a plan is in conflict, nothing is asked about it.
+- **A record two exports have under two ids is here twice** (`move_in.rows_twice`), and the one answer is to remove the older form. A payment whose plan was deleted, or an imported record moved to another account, loses the key its id was derived from; the list keeps the id it had in the export for this, and `Record.rekeyed_from` the one it had before its account was changed on a device. It is a copy only while the newer form is here, and the removal raises `kept_by_repairs` on that form, so deleting it elsewhere is a conflict and not the loss of both.
+- **Keeping edits the rows.** `kept_as_of_ms`, a new field on the eight messages a server row can disappear from, holds the time of the export the row was kept against (`ZenMergePolicy.latest`). A device that removes the row without having seen that gets a delete-against-edit conflict. It is the second edit a correction takes and the only one a transfer takes; every ledger edit carries it over. A row written where there was none, under an id derived from a natural key, gets the mark too, so a budget set again is not taken for the deleted one. A currency that opens at zero does not: the merge does not see a zero, the older opening amount comes back, and the question is what shows it.
+
+### What this supersedes, and why
+
+- **"two moves of one export write the same records"** (ADR-123) stands, and says nothing about two different exports → **completed.** *Why:* an export has no trace of what was deleted, so the two stores alone cannot tell a deleted row from a new one.
+- **"a transfer is written once and never edited"** (ADR-102, ADR-111) → **refined**: save the mark above. *Why:* a decision to keep, stored anywhere but on the row, loses silently to a removal on another device.
+- Rejected: **a mark with the export's time on each row.** Rows arrive one by one, so in a half-finished sync rows not yet re-marked look deleted, and "remove" would take live ones. **Deleting without asking**: ADR-102 fixes nothing silently, and the newer file can be the wrong one. **A warning before the move**: an offline device does not know of the other move.
+
+### Consequence
+
+- **Not covered, and silent:** data moved in before this change, or from Prudent Local's own copy, which has no list; and a *field* cleared on the server between two exports (a note, an account made inactive, an opening amount set to 0), because a merge does not see an absent field as a value. The last was reproduced and is left for its own change.
+- **An imported record's new id is derived** (`DerivedIds.rekeyed`) when its account is changed, where it was random: two devices that both moved one record wrote two, with or without a move-in.
+- **Two losses that need no second export remain, and are silent.** An imported record moved to another account on one device and edited or kept on another is a conflict; settled as "keep", it stands in both accounts. Two forms of one payment, each deleted by hand on a different device offline, are both gone.
+- **A payment kept without its plan link reopens its occurrence.** When the plan was deleted on the server and is kept here, the payment that stays is the server's, which no longer names the plan, so the date reads as unpaid. Confirming it again is a second payment, which the check then names as a copy.
+- A row that one device edited and another removed is a conflict; settled as the edit, it is asked about once more.
+- The list is about 800 KB for 50,000 rows. Evaluating every check at that size took about 0.1 s with one list and 0.15 s with two (Dart VM, a Mac); no device was measured.
+- **Proven** by `moved_rows_gone_test` in the store (two and three encrypted stores syncing through a folder) and in the app (the issue, its dialogs and the conflict, en/uk/pl). **Not tried:** a real export, a device, and a sync that stops half-way.
+
+---
+
 ## ADR-195 — A bad migration is repaired forward or by restoring a dump; upgrades are proven from two old schemas
 
 **Date:** 2026-12-29. **Status:** accepted. **Addresses:** jlogicsoftware/prudent#44. **Relates to:** ADR-014, ADR-068, ADR-139, ADR-173.

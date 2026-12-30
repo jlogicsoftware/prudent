@@ -20,7 +20,10 @@ final class ExportBuilder {
   final wire.DataExport _export = wire.DataExport(
     formatVersion: 1,
     exportedAtMs: Int64(1794830400000),
-    profile: wire.ExportProfile(email: 'someone@example.com'),
+    profile: wire.ExportProfile(
+      email: 'someone@example.com',
+      createdAtMs: Int64(1780000000000),
+    ),
     settings: wire.Settings(mainCurrency: 'PLN'),
   );
   final Map<String, Map<String, int>> _openings = {};

@@ -76,7 +76,7 @@ extension LedgerBudgets on Ledger {
     );
     await Ledger._write(
       store.putBudget(
-        budget,
+        store.remade(read, budget),
         // The slot exactly as read (a plan another device set in between is not written over),
         // and the category's state, again, as they stand when the write runs.
         expect: (current) =>

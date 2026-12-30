@@ -14,6 +14,7 @@ import 'checks/envelope_below_zero_check.dart';
 import 'checks/held_currency_check.dart';
 import 'checks/repairs_made_apart_check.dart';
 import 'checks/live_reset_slot_check.dart';
+import 'checks/moved_rows_gone_check.dart';
 import 'checks/occurrence_skipped_and_paid_check.dart';
 import 'integrity_issue.dart';
 import 'store_snapshot.dart';
@@ -76,12 +77,18 @@ final class IntegrityRunner {
     const OccurrenceSkippedAndPaidCheck(),
   ]);
 
+  /// The check of moves from two exports of one history (ADR-198).
+  static final List<IntegrityCheck> moveChecks = List.unmodifiable(<IntegrityCheck>[
+    const MovedRowsGoneCheck(),
+  ]);
+
   /// Every check that exists so far, which is what the Local app runs.
   static final List<IntegrityCheck> allChecks = List.unmodifiable(<IntegrityCheck>[
     ...storeModelChecks,
     ...ledgerChecks,
     ...goalChecks,
     ...planChecks,
+    ...moveChecks,
   ]);
 
   final PrudentLocalStore store;

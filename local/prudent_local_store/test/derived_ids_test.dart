@@ -23,6 +23,10 @@ void main() {
       DerivedIds.goalRepair(a, 'allocate_deficit', [b, a]),
       '62503cad4315962dabd881067a5a9bba',
     );
+    expect(DerivedIds.move(1794830400000, 'digest'), '71e79f65eb62bcaa9ca743d148ca5122');
+    expect(DerivedIds.movedRows(a, 2), '4242e56e74c559927ecb135371dcdb6a');
+    expect(DerivedIds.rekeyed('0' * 32), '629e6b42cc6cf96f57b11945e4e13336');
+    expect(DerivedIds.exportOwner('1780000000000'), 'ed19893ee605087b6979fe19cdff19dc');
     expect(DerivedIds.settings, 'settings');
   });
 
@@ -79,6 +83,9 @@ void main() {
       () => DerivedIds.goalRepair(a, '', [b]),
       () => DerivedIds.goalRepair(a, 'withdraw_all', [b.toUpperCase()]),
       () => DerivedIds.starterCategory(''),
+      () => DerivedIds.move(1, ''),
+      () => DerivedIds.movedRows(a, 0),
+      () => DerivedIds.movedRows(a.toUpperCase(), 1),
     ]) {
       expect(spelling, throwsArgumentError);
     }

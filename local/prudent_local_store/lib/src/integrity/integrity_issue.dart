@@ -100,6 +100,16 @@ abstract final class IntegrityRefusals {
   /// A repair of an occurrence found its payment, or its skip, in a conflict two devices have not
   /// settled yet. Nothing was changed. Not [unsettled], whose words speak of a balance.
   static const String paymentUnsettled = 'integrity.payment_unsettled';
+
+  /// A repair that removes several rows found something it does not remove still using one of them:
+  /// a record on an account, a plan in a category (ADR-198). Nothing was changed.
+  static const String stillUsed = 'integrity.still_used';
+
+  /// The error that carries [stillUsed].
+  static const ZenError stillUsedError = ZenConflictError(
+    'Something added on a device still uses one of these, so nothing was changed.',
+    internalData: {'code': stillUsed},
+  );
 }
 
 /// One thing the person can do about an [IntegrityIssue].

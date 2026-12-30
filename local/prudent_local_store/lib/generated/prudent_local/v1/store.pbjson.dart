@@ -147,6 +147,7 @@ const Account$json = {
       '5': 9,
       '10': 'clearedWhileHeldBy'
     },
+    {'1': 'kept_as_of_ms', '3': 11, '4': 1, '5': 3, '10': 'keptAsOfMs'},
   ],
 };
 
@@ -159,7 +160,7 @@ final $typed_data.Uint8List accountDescriptor = $convert.base64Decode(
     'X2Zvcl9nb2FscxgHIAEoCFIQZWxpZ2libGVGb3JHb2FscxIlCg5hY2NvdW50X251bWJlchgIIA'
     'EoCVINYWNjb3VudE51bWJlchI0ChZjbGVhcmVkX2FjY291bnRfbnVtYmVyGAkgASgJUhRjbGVh'
     'cmVkQWNjb3VudE51bWJlchIxChVjbGVhcmVkX3doaWxlX2hlbGRfYnkYCiADKAlSEmNsZWFyZW'
-    'RXaGlsZUhlbGRCeQ==');
+    'RXaGlsZUhlbGRCeRIhCg1rZXB0X2FzX29mX21zGAsgASgDUgprZXB0QXNPZk1z');
 
 @$core.Deprecated('Use accountCurrencyDescriptor instead')
 const AccountCurrency$json = {
@@ -170,6 +171,7 @@ const AccountCurrency$json = {
     {'1': 'currency', '3': 3, '4': 1, '5': 9, '10': 'currency'},
     {'1': 'opening_minor', '3': 4, '4': 1, '5': 3, '10': 'openingMinor'},
     {'1': 'position', '3': 5, '4': 1, '5': 5, '10': 'position'},
+    {'1': 'kept_as_of_ms', '3': 6, '4': 1, '5': 3, '10': 'keptAsOfMs'},
   ],
 };
 
@@ -177,7 +179,8 @@ const AccountCurrency$json = {
 final $typed_data.Uint8List accountCurrencyDescriptor = $convert.base64Decode(
     'Cg9BY2NvdW50Q3VycmVuY3kSDgoCaWQYASABKAlSAmlkEh0KCmFjY291bnRfaWQYAiABKAlSCW'
     'FjY291bnRJZBIaCghjdXJyZW5jeRgDIAEoCVIIY3VycmVuY3kSIwoNb3BlbmluZ19taW5vchgE'
-    'IAEoA1IMb3BlbmluZ01pbm9yEhoKCHBvc2l0aW9uGAUgASgFUghwb3NpdGlvbg==');
+    'IAEoA1IMb3BlbmluZ01pbm9yEhoKCHBvc2l0aW9uGAUgASgFUghwb3NpdGlvbhIhCg1rZXB0X2'
+    'FzX29mX21zGAYgASgDUgprZXB0QXNPZk1z');
 
 @$core.Deprecated('Use categoryDescriptor instead')
 const Category$json = {
@@ -197,6 +200,7 @@ const Category$json = {
       '6': '.prudent_local.v1.CategoryDirection',
       '10': 'kind'
     },
+    {'1': 'kept_as_of_ms', '3': 8, '4': 1, '5': 3, '10': 'keptAsOfMs'},
   ],
 };
 
@@ -206,7 +210,7 @@ final $typed_data.Uint8List categoryDescriptor = $convert.base64Decode(
     '5fa2V5GAMgASgJUgdpY29uS2V5EiAKC2Rlc2NyaXB0aW9uGAQgASgJUgtkZXNjcmlwdGlvbhId'
     'Cgpjb2xvcl9hcmdiGAUgASgNUgljb2xvckFyZ2ISGgoIYXJjaGl2ZWQYBiABKAhSCGFyY2hpdm'
     'VkEjcKBGtpbmQYByABKA4yIy5wcnVkZW50X2xvY2FsLnYxLkNhdGVnb3J5RGlyZWN0aW9uUgRr'
-    'aW5k');
+    'aW5kEiEKDWtlcHRfYXNfb2ZfbXMYCCABKANSCmtlcHRBc09mTXM=');
 
 @$core.Deprecated('Use postingDescriptor instead')
 const Posting$json = {
@@ -320,6 +324,8 @@ const Record$json = {
       '10': 'importKey'
     },
     {'1': 'kept_by_repairs', '3': 11, '4': 1, '5': 3, '10': 'keptByRepairs'},
+    {'1': 'kept_as_of_ms', '3': 12, '4': 1, '5': 3, '10': 'keptAsOfMs'},
+    {'1': 'rekeyed_from', '3': 13, '4': 1, '5': 9, '10': 'rekeyedFrom'},
   ],
   '8': [
     {'1': '_category_id'},
@@ -337,8 +343,9 @@ final $typed_data.Uint8List recordDescriptor = $convert.base64Decode(
     'bhgIIAEoCzIiLnBydWRlbnRfbG9jYWwudjEuQ29ycmVjdGlvbkludGVudFIKY29ycmVjdGlvbh'
     'I3CglwbGFuX2xpbmsYCSABKAsyGi5wcnVkZW50X2xvY2FsLnYxLlBsYW5MaW5rUghwbGFuTGlu'
     'axI6CgppbXBvcnRfa2V5GAogASgLMhsucHJ1ZGVudF9sb2NhbC52MS5JbXBvcnRLZXlSCWltcG'
-    '9ydEtleRImCg9rZXB0X2J5X3JlcGFpcnMYCyABKANSDWtlcHRCeVJlcGFpcnNCDgoMX2NhdGVn'
-    'b3J5X2lkQggKBl9wYXllZUIHCgVfbm90ZQ==');
+    '9ydEtleRImCg9rZXB0X2J5X3JlcGFpcnMYCyABKANSDWtlcHRCeVJlcGFpcnMSIQoNa2VwdF9h'
+    'c19vZl9tcxgMIAEoA1IKa2VwdEFzT2ZNcxIhCgxyZWtleWVkX2Zyb20YDSABKAlSC3Jla2V5ZW'
+    'RGcm9tQg4KDF9jYXRlZ29yeV9pZEIICgZfcGF5ZWVCBwoFX25vdGU=');
 
 @$core.Deprecated('Use transferDescriptor instead')
 const Transfer$json = {
@@ -363,6 +370,7 @@ const Transfer$json = {
       '6': '.prudent_local.v1.Posting',
       '10': 'destination'
     },
+    {'1': 'kept_as_of_ms', '3': 6, '4': 1, '5': 3, '10': 'keptAsOfMs'},
   ],
 };
 
@@ -371,7 +379,7 @@ final $typed_data.Uint8List transferDescriptor = $convert.base64Decode(
     'CghUcmFuc2ZlchIOCgJpZBgBIAEoCVICaWQSFAoFdGl0bGUYAiABKAlSBXRpdGxlEhIKBGRhdG'
     'UYAyABKAlSBGRhdGUSMQoGc291cmNlGAQgASgLMhkucHJ1ZGVudF9sb2NhbC52MS5Qb3N0aW5n'
     'UgZzb3VyY2USOwoLZGVzdGluYXRpb24YBSABKAsyGS5wcnVkZW50X2xvY2FsLnYxLlBvc3Rpbm'
-    'dSC2Rlc3RpbmF0aW9u');
+    'dSC2Rlc3RpbmF0aW9uEiEKDWtlcHRfYXNfb2ZfbXMYBiABKANSCmtlcHRBc09mTXM=');
 
 @$core.Deprecated('Use budgetDescriptor instead')
 const Budget$json = {
@@ -382,6 +390,7 @@ const Budget$json = {
     {'1': 'month', '3': 3, '4': 1, '5': 9, '10': 'month'},
     {'1': 'currency', '3': 4, '4': 1, '5': 9, '10': 'currency'},
     {'1': 'amount_minor', '3': 5, '4': 1, '5': 3, '10': 'amountMinor'},
+    {'1': 'kept_as_of_ms', '3': 6, '4': 1, '5': 3, '10': 'keptAsOfMs'},
   ],
 };
 
@@ -389,7 +398,8 @@ const Budget$json = {
 final $typed_data.Uint8List budgetDescriptor = $convert.base64Decode(
     'CgZCdWRnZXQSDgoCaWQYASABKAlSAmlkEh8KC2NhdGVnb3J5X2lkGAIgASgJUgpjYXRlZ29yeU'
     'lkEhQKBW1vbnRoGAMgASgJUgVtb250aBIaCghjdXJyZW5jeRgEIAEoCVIIY3VycmVuY3kSIQoM'
-    'YW1vdW50X21pbm9yGAUgASgDUgthbW91bnRNaW5vcg==');
+    'YW1vdW50X21pbm9yGAUgASgDUgthbW91bnRNaW5vchIhCg1rZXB0X2FzX29mX21zGAYgASgDUg'
+    'prZXB0QXNPZk1z');
 
 @$core.Deprecated('Use revocationDescriptor instead')
 const Revocation$json = {
@@ -642,6 +652,7 @@ const Plan$json = {
       '6': '.prudent_local.v1.ReminderSetting',
       '10': 'reminder'
     },
+    {'1': 'kept_as_of_ms', '3': 9, '4': 1, '5': 3, '10': 'keptAsOfMs'},
   ],
   '8': [
     {'1': '_payee'},
@@ -656,7 +667,8 @@ final $typed_data.Uint8List planDescriptor = $convert.base64Decode(
     'ZBgEIAEoCVIKY2F0ZWdvcnlJZBIZCgVwYXllZRgFIAEoCUgAUgVwYXllZYgBARIXCgRub3RlGA'
     'YgASgJSAFSBG5vdGWIAQESNgoIc2NoZWR1bGUYByABKAsyGi5wcnVkZW50X2xvY2FsLnYxLlNj'
     'aGVkdWxlUghzY2hlZHVsZRI9CghyZW1pbmRlchgIIAEoCzIhLnBydWRlbnRfbG9jYWwudjEuUm'
-    'VtaW5kZXJTZXR0aW5nUghyZW1pbmRlckIICgZfcGF5ZWVCBwoFX25vdGU=');
+    'VtaW5kZXJTZXR0aW5nUghyZW1pbmRlchIhCg1rZXB0X2FzX29mX21zGAkgASgDUgprZXB0QXNP'
+    'Zk1zQggKBl9wYXllZUIHCgVfbm90ZQ==');
 
 @$core.Deprecated('Use occurrenceStateDescriptor instead')
 const OccurrenceState$json = {
@@ -673,6 +685,7 @@ const OccurrenceState$json = {
       '5': 3,
       '10': 'reminderReadAtMs'
     },
+    {'1': 'kept_as_of_ms', '3': 6, '4': 1, '5': 3, '10': 'keptAsOfMs'},
   ],
 };
 
@@ -681,7 +694,7 @@ final $typed_data.Uint8List occurrenceStateDescriptor = $convert.base64Decode(
     'Cg9PY2N1cnJlbmNlU3RhdGUSDgoCaWQYASABKAlSAmlkEhcKB3BsYW5faWQYAiABKAlSBnBsYW'
     '5JZBInCg9vY2N1cnJlbmNlX2RhdGUYAyABKAlSDm9jY3VycmVuY2VEYXRlEhgKB3NraXBwZWQY'
     'BCABKAhSB3NraXBwZWQSLQoTcmVtaW5kZXJfcmVhZF9hdF9tcxgFIAEoA1IQcmVtaW5kZXJSZW'
-    'FkQXRNcw==');
+    'FkQXRNcxIhCg1rZXB0X2FzX29mX21zGAYgASgDUgprZXB0QXNPZk1z');
 
 @$core.Deprecated('Use settingsDescriptor instead')
 const Settings$json = {
@@ -709,3 +722,47 @@ final $typed_data.Uint8List settingsDescriptor = $convert.base64Decode(
     'CghTZXR0aW5ncxIOCgJpZBgBIAEoCVICaWQSIwoNbWFpbl9jdXJyZW5jeRgCIAEoCVIMbWFpbk'
     'N1cnJlbmN5EjEKEmRlZmF1bHRfYWNjb3VudF9pZBgDIAEoCUgAUhBkZWZhdWx0QWNjb3VudElk'
     'iAEBQhUKE19kZWZhdWx0X2FjY291bnRfaWQ=');
+
+@$core.Deprecated('Use movedRowSetDescriptor instead')
+const MovedRowSet$json = {
+  '1': 'MovedRowSet',
+  '2': [
+    {'1': 'collection', '3': 1, '4': 1, '5': 9, '10': 'collection'},
+    {'1': 'ids', '3': 2, '4': 1, '5': 12, '10': 'ids'},
+  ],
+};
+
+/// Descriptor for `MovedRowSet`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List movedRowSetDescriptor = $convert.base64Decode(
+    'CgtNb3ZlZFJvd1NldBIeCgpjb2xsZWN0aW9uGAEgASgJUgpjb2xsZWN0aW9uEhAKA2lkcxgCIA'
+    'EoDFIDaWRz');
+
+@$core.Deprecated('Use movedRowsDescriptor instead')
+const MovedRows$json = {
+  '1': 'MovedRows',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '10': 'id'},
+    {'1': 'move', '3': 2, '4': 1, '5': 9, '10': 'move'},
+    {'1': 'exported_at_ms', '3': 3, '4': 1, '5': 3, '10': 'exportedAtMs'},
+    {'1': 'part', '3': 4, '4': 1, '5': 5, '10': 'part'},
+    {'1': 'parts', '3': 5, '4': 1, '5': 5, '10': 'parts'},
+    {
+      '1': 'rows',
+      '3': 6,
+      '4': 3,
+      '5': 11,
+      '6': '.prudent_local.v1.MovedRowSet',
+      '10': 'rows'
+    },
+    {'1': 'owner', '3': 7, '4': 1, '5': 9, '10': 'owner'},
+    {'1': 'record_sources', '3': 8, '4': 1, '5': 12, '10': 'recordSources'},
+  ],
+};
+
+/// Descriptor for `MovedRows`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List movedRowsDescriptor = $convert.base64Decode(
+    'CglNb3ZlZFJvd3MSDgoCaWQYASABKAlSAmlkEhIKBG1vdmUYAiABKAlSBG1vdmUSJAoOZXhwb3'
+    'J0ZWRfYXRfbXMYAyABKANSDGV4cG9ydGVkQXRNcxISCgRwYXJ0GAQgASgFUgRwYXJ0EhQKBXBh'
+    'cnRzGAUgASgFUgVwYXJ0cxIxCgRyb3dzGAYgAygLMh0ucHJ1ZGVudF9sb2NhbC52MS5Nb3ZlZF'
+    'Jvd1NldFIEcm93cxIUCgVvd25lchgHIAEoCVIFb3duZXISJQoOcmVjb3JkX3NvdXJjZXMYCCAB'
+    'KAxSDXJlY29yZFNvdXJjZXM=');

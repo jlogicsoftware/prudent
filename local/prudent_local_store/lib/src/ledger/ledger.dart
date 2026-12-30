@@ -153,6 +153,7 @@ final class Ledger {
         ..clearedAccountNumber = current.clearedAccountNumber
         ..clearedWhileHeldBy.addAll(current.clearedWhileHeldBy);
     }
+    PrudentLocalStore.carryKept(current, account);
     final openings = _openings(
       request.balances,
       inUse: _currenciesInUse(view, current.id),
@@ -282,7 +283,12 @@ final class Ledger {
           archived: current.archived,
         );
         return WireMapper.categoryToWire(
-          await _write(store.putCategory(category, expect: _asRead(current, _noCategory))),
+          await _write(
+            store.putCategory(
+              PrudentLocalStore.carryKept(current, category),
+              expect: _asRead(current, _noCategory),
+            ),
+          ),
         );
       });
 
@@ -510,7 +516,7 @@ final class Ledger {
   /// (409); the rest is `RecordWriter.apply` against the record as it stands.
   ///
   /// A record moved to another account loses its statement key, as on the server (ADR-091). Here
-  /// its id is derived from that key and its old account, so it becomes a new record with a new id,
+  /// its id is derived from that key and its old account, so it becomes a new record with an id derived from the old one,
   /// written as one with the old one's delete; the answer carries the new id.
   Future<ZenResult<wire.Record>> updateRecord(String id, wire.UpdateRecordRequest request) =>
       _run(() async {
@@ -530,8 +536,15 @@ final class Ledger {
           note: request.hasNote() ? request.note : null,
         );
         if (current.hasImportKey() && record.posting.accountId != current.posting.accountId) {
+          // One id per record moved, so the same move on two devices is one record. Taken already when
+          // the statement was imported again after the first move; then this is another payment.
+          final derived = DerivedIds.rekeyed(current.id);
+          final taken =
+              view.records.containsKey(derived) || view.recordConflicts.containsKey(derived);
+          final moved = taken ? store.newId() : derived;
           record = (record.deepCopy()
-            ..id = store.newId()
+            ..id = moved
+            ..rekeyedFrom = current.id
             ..clearImportKey());
           final batch = StoreBatch(store)
             ..deleteRecord(current.id, expect: _asRead(current, _noRecord))
@@ -830,7 +843,7 @@ final class Ledger {
       if (opening != 0) record.openingMinor = Int64(opening);
       if (position != 0) record.position = position;
       batch.putAccountCurrency(
-        record,
+        store.remade(view.accountCurrencies[record.id], record),
         expect: _asRead(view.accountCurrencies[record.id], _noAccount),
       );
       position++;
@@ -1026,7 +1039,8 @@ final class Ledger {
     if (TextRules.optionalTrimmed(note) case final value?) record.note = value;
     if (current != null && current.hasPlanLink()) record.planLink = current.planLink;
     if (current != null && current.hasImportKey()) record.importKey = current.importKey;
-    return record;
+    if (current != null && current.rekeyedFrom.isNotEmpty) record.rekeyedFrom = current.rekeyedFrom;
+    return PrudentLocalStore.carryKept(current, record);
   }
 
   /// The record [id] that `RecordResource.replace` and `.delete` may touch: 404 when there is none,

@@ -612,7 +612,13 @@ final class ImportWorkflow {
       records.add(_record(view, session, row, RowKey(row.fingerprint, occurrence)));
       written++;
     }
-    return _Plan(records, written, alreadyImported);
+    // A row imported here is not one the server deleted, whatever an older export held (ADR-198).
+    final exported = ledger.newestExportMs();
+    return _Plan(
+      exported == 0 ? records : [for (final r in records) PrudentLocalStore.kept(r, exported)],
+      written,
+      alreadyImported,
+    );
   }
 
   /// The record of [row] under [key]. Whatever the ledger

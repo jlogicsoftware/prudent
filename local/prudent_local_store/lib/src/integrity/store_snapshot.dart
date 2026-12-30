@@ -20,6 +20,7 @@ final class StoreSnapshot {
   final Map<String, GoalAllocation> goalAllocations;
   final Map<String, Plan> plans;
   final Map<String, OccurrenceState> occurrences;
+  final Map<String, MovedRows> movedRows;
   final Settings? settings;
 
   StoreSnapshot._({
@@ -34,6 +35,7 @@ final class StoreSnapshot {
     required this.goalAllocations,
     required this.plans,
     required this.occurrences,
+    required this.movedRows,
     required this.settings,
   });
 
@@ -54,6 +56,7 @@ final class StoreSnapshot {
           goalAllocations: _all(store.goalAllocations),
           plans: _all(store.plans),
           occurrences: _all(store.occurrences),
+          movedRows: _all(store.movedRows),
           settings: settings.values.firstOrNull,
         ),
       );

@@ -267,7 +267,11 @@ void main() {
   group('a record that cannot be read', () {
     // Field 4 of a Transfer is a message; a length that runs past the end of the bytes cannot decode.
     Future<void> storeUnreadable(String id) async {
-      final raw = zen.collection<_Unreadable>('transfers', _Unreadable.fromBuffer);
+      final raw = zen.collection<_Unreadable>(
+        'transfers',
+        _Unreadable.fromBuffer,
+        mergePolicies: StorePolicies.transfers,
+      );
       Device.ok(await raw.put(id, _Unreadable()..broken = [10, 255, 1]));
       expect(store.transfers.get(id).errorOrNull, isA<ZenStorageError>());
     }

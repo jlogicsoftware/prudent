@@ -73,6 +73,29 @@ abstract final class DerivedIds {
   static String transferLeg(String transferId, {required bool source}) =>
       _derive('transfer_leg', [_id(transferId), source ? 'source' : 'destination']);
 
+  /// One move from an export (ADR-198): the export's own time and a [digest] of the rows it wrote, so
+  /// the same export moved in on two devices is the same move.
+  static String move(int exportedAtMs, String digest) {
+    if (digest.isEmpty) throw ArgumentError.value(digest, 'digest', 'is empty');
+    return _derive('move', ['$exportedAtMs', digest]);
+  }
+
+  /// The record an imported record becomes when its account is changed: two devices that both move it
+  /// write one record, and two different accounts are a conflict on it.
+  static String rekeyed(String recordId) => _derive('rekeyed', [recordId]);
+
+  /// Whose export a list came from (ADR-198), from what the server's profile says of the account.
+  static String exportOwner(String identity) {
+    if (identity.isEmpty) throw ArgumentError.value(identity, 'identity', 'is empty');
+    return _derive('export_owner', [identity]);
+  }
+
+  /// Part [part] (from 1) of the list of rows that [move] wrote.
+  static String movedRows(String move, int part) {
+    if (part < 1) throw ArgumentError.value(part, 'part', 'starts at 1');
+    return _derive('moved_rows', [_id(move), '$part']);
+  }
+
   static String _derive(String kind, List<String> components) {
     final bytes = BytesBuilder(copy: false)
       ..add(_field(_domain))

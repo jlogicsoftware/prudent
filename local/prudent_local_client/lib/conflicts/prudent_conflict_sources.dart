@@ -1,3 +1,4 @@
+import 'package:fixnum/fixnum.dart';
 import 'package:protobuf/protobuf.dart' show GeneratedMessage;
 import 'package:prudent_local_store/prudent_local_store.dart';
 import 'package:prudent_ui/money.dart';
@@ -29,17 +30,25 @@ List<ZenConflictSource> prudentConflictSources(
       fieldLabel: (field) => switch (field) {
         2 => t.fieldName,
         4 => t.fieldActive,
+        11 => t.fieldKeptAsOf,
         _ => null,
       },
+      fieldValue: (a, field) => field == 11 ? _exportDate(a.keptAsOfMs) : null,
     ),
     ZenConflictSource<AccountCurrency>(
       collection: store.accountCurrencies,
       title: (c) =>
           '${t.conflictAccountCurrency(c.currency)} — ${accountName(c.accountId)}',
-      fieldLabel: (field) => field == 4 ? t.fieldOpening : null,
-      fieldValue: (c, field) => field == 4
-          ? '${formatMinorUnits(c.openingMinor)} ${c.currency}'
-          : null,
+      fieldLabel: (field) => switch (field) {
+        4 => t.fieldOpening,
+        6 => t.fieldKeptAsOf,
+        _ => null,
+      },
+      fieldValue: (c, field) => switch (field) {
+        4 => '${formatMinorUnits(c.openingMinor)} ${c.currency}',
+        6 => _exportDate(c.keptAsOfMs),
+        _ => null,
+      },
     ),
     ZenConflictSource<Category>(
       collection: store.categories,
@@ -47,8 +56,10 @@ List<ZenConflictSource> prudentConflictSources(
       fieldLabel: (field) => switch (field) {
         2 => t.fieldName,
         6 => t.fieldArchived,
+        8 => t.fieldKeptAsOf,
         _ => null,
       },
+      fieldValue: (c, field) => field == 8 ? _exportDate(c.keptAsOfMs) : null,
     ),
     ZenConflictSource<Record>(
       collection: store.records,
@@ -64,6 +75,7 @@ List<ZenConflictSource> prudentConflictSources(
         // every field of the kept one, these two included.
         8 => t.fieldCorrectionTarget,
         11 => t.fieldKeptByRepairs,
+        12 => t.fieldKeptAsOf,
         _ => null,
       },
       fieldValue: (r, field) => switch (field) {
@@ -72,6 +84,7 @@ List<ZenConflictSource> prudentConflictSources(
         // A balance of zero is stored as an unset target, and reads as zero here.
         8 when r.hasCorrection() =>
           '${formatMinorUnits(r.correction.targetMinor)} ${r.posting.currency}',
+        12 => _exportDate(r.keptAsOfMs),
         _ => null,
       },
     ),
@@ -82,11 +95,13 @@ List<ZenConflictSource> prudentConflictSources(
         2 => t.fieldTitle,
         3 => t.fieldDate,
         4 || 5 => t.fieldAccount,
+        6 => t.fieldKeptAsOf,
         _ => null,
       },
       fieldValue: (tr, field) => switch (field) {
         4 when tr.hasSource() => posting(tr.source),
         5 when tr.hasDestination() => posting(tr.destination),
+        6 => _exportDate(tr.keptAsOfMs),
         _ => null,
       },
     ),
@@ -102,22 +117,39 @@ List<ZenConflictSource> prudentConflictSources(
           ? accountName(s.defaultAccountId)
           : null,
     ),
-    _plain<Budget>(store.budgets, t),
+    _plain<Budget>(store.budgets, t, keptAsOf: (6, (b) => b.keptAsOfMs)),
     _plain<BudgetCarryOverReset>(store.budgetResets, t),
     _plain<Goal>(store.goals, t),
     _plain<GoalAllocation>(store.goalAllocations, t),
-    _plain<Plan>(store.plans, t),
-    _plain<OccurrenceState>(store.occurrences, t),
+    _plain<Plan>(store.plans, t, keptAsOf: (9, (p) => p.keptAsOfMs)),
+    _plain<OccurrenceState>(
+      store.occurrences,
+      t,
+      keptAsOf: (6, (o) => o.keptAsOfMs),
+    ),
   ];
 }
 
 ZenConflictSource<T> _plain<T extends GeneratedMessage>(
   ZenCollection<T> collection,
-  LocalLocalizations t,
-) => ZenConflictSource<T>(
+  LocalLocalizations t, {
+  (int field, Int64 Function(T value) read)? keptAsOf,
+}) => ZenConflictSource<T>(
   collection: collection,
   title: (_) => t.conflictOther(collection.name),
+  fieldLabel: (field) => field == keptAsOf?.$1 ? t.fieldKeptAsOf : null,
+  fieldValue: (value, field) => keptAsOf != null && field == keptAsOf.$1
+      ? _exportDate(keptAsOf.$2(value))
+      : null,
 );
+
+/// The day of the export a row was kept against (ADR-198), `2026-11-05`, by the person's own clock.
+/// Null when it was not, so the store's word for "not set" is shown.
+String? _exportDate(Int64 epochMs) => epochMs == Int64.ZERO
+    ? null
+    : DateTime.fromMillisecondsSinceEpoch(epochMs.toInt())
+          .toIso8601String()
+          .substring(0, 10);
 
 T? _value<T extends GeneratedMessage>(ZenCollection<T> collection, String id) =>
     collection.get(id).dataOrNull;

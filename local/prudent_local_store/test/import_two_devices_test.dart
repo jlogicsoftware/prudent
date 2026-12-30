@@ -127,6 +127,14 @@ void main() {
     expect(await balance(phone), Erste.baseNet);
   });
 
+  test('a row imported after a move is marked as made here, so no older export names it', () async {
+    final list = MovedRowList.write(now, DerivedIds.exportOwner('me'), const {}).single;
+    Device.ok(await laptop.store.writeAll(StoreBatch(laptop.store)..addMovedRows(list)));
+    final session = await laptop.previewed(erste, expense: food, income: income);
+    await laptop.commit(session.id, 5);
+    expect(records(devices.laptop).values.map(PrudentLocalStore.keptAsOf), List.filled(5, now));
+  });
+
   test(
     'a statement committed after the other device\'s import arrived is all duplicates',
     () async {
