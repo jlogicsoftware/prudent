@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:prudent_ui/getting_started/persisted_getting_started.dart';
 import 'package:prudent_ui/log_failure.dart';
 import 'package:zen_core/zen_core.dart';
 import 'package:zen_store/zen_store.dart';
@@ -22,6 +23,9 @@ const String startAfterEraseFailedCode = 'start_after_erase_failed';
 /// nothing was erased. It is logged with its stack at the severe level, not swallowed. A throw from
 /// [start] comes after the erase and is a different failure ([startAfterEraseFailedCode]): the copy
 /// is gone, so it is never reported as an erase that failed.
+///
+/// The getting-started guide ends with the copy it was started over (ADR-196). A preference that
+/// cannot be written is logged and does not keep the app from starting.
 Future<ZenResult<void>> eraseAndStart({
   required Future<Directory> Function() directory,
   required Future<void> Function() start,
@@ -42,6 +46,14 @@ Future<ZenResult<void>> eraseAndStart({
   if (erased case ZenFailure(:final error)) {
     logFailure('Erasing this device\'s copy failed.', error);
     return erased;
+  }
+  try {
+    await endPersistedGettingStarted();
+  } on Object catch (e, stack) {
+    logFailure(
+      'The getting-started guide could not be ended.',
+      ZenUnknownError('$e', stackTrace: stack),
+    );
   }
   try {
     await start();

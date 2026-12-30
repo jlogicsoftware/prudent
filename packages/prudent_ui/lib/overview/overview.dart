@@ -34,7 +34,7 @@ import '../providers.dart';
 /// is never added to them: it is money still expected, not money that moved, so no figure above it
 /// changes when it is shown or hidden. Settings controls its visibility.
 ///
-/// GETTING STARTED (jlogicsoftware/prudent#78, ADR-195) stands in for the empty page while there is
+/// GETTING STARTED (jlogicsoftware/prudent#78, ADR-196) stands in for the empty page while there is
 /// no account, and stays above the balances after the first one is added here, until it is hidden.
 class OverviewScreen extends ConsumerWidget {
   const OverviewScreen({super.key});

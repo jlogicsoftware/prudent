@@ -19,7 +19,7 @@ import '../providers.dart';
 import 'getting_started_providers.dart';
 import 'getting_started_step.dart';
 
-/// The steps of the guide (jlogicsoftware/prudent#78, ADR-195), for the card on Overview and the
+/// The steps of the guide (jlogicsoftware/prudent#78, ADR-196), for the card on Overview and the
 /// page Settings opens. Each opens the form or page the app already has for it; nothing is created
 /// here, and only the account is needed before the rest.
 ///
@@ -28,8 +28,9 @@ import 'getting_started_step.dart';
 /// says how they came.
 ///
 /// **A step that would only lead to a refusal waits**: a budget for a currency and an expense
-/// category, a plan for an account and a category. The budgets are read before one is offered,
-/// because the form replaces a budget its slot already has.
+/// category, a plan for an account and a category, and an import for the same two, because its rows
+/// cannot be confirmed without a category. The budgets are read before one is offered, because the
+/// form replaces a budget its slot already has.
 class GettingStartedSteps extends ConsumerWidget {
   const GettingStartedSteps({super.key});
 
@@ -53,7 +54,9 @@ class GettingStartedSteps extends ConsumerWidget {
     final allDone = hasAccount && categories.isNotEmpty && hasBudget && hasPlan && hasGoal;
     final failed =
         [accountsRead, categoriesRead, budgetsRead, plansRead, goalsRead]
-            .where((read) => read.hasError && !read.isLoading)
+            // Also while it loads: a failed read is retried on its own, for longer than anyone waits, and
+            // meanwhile a step already done would look undone with nothing said.
+            .where((read) => read.hasError)
             .firstOrNull;
 
     void openForm(Widget form) =>
@@ -112,7 +115,7 @@ class GettingStartedSteps extends ConsumerWidget {
           title: t.importStatementTooltip,
           hint: t.gettingStartedImportHint,
           onTap:
-              hasAccount
+              hasAccount && categories.isNotEmpty
                   ? () => showZenDetail<void>(
                     context,
                     builder: (_) => const ImportStatementScreen(),

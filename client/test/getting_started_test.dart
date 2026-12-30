@@ -1,4 +1,4 @@
-// The getting-started guide (jlogicsoftware/prudent#78, ADR-195): who sees it, what each step opens
+// The getting-started guide (jlogicsoftware/prudent#78, ADR-196): who sees it, what each step opens
 // and waits for, that its ticks come from the ledger, and that hiding it lasts.
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/rendering.dart';
@@ -14,6 +14,7 @@ import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/reminders.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/settings.pb.dart';
 import 'package:prudent_ui/account/account_new.dart';
+import 'package:prudent_ui/account/add_account_form.dart';
 import 'package:prudent_ui/account/settled_accounts.dart';
 import 'package:prudent_ui/budget/budget_actions.dart';
 import 'package:prudent_ui/budget/budget_form.dart';
@@ -49,6 +50,7 @@ class _Ledger extends Fake implements PrudentRepository {
   final plans = <Plan>[];
   final goals = <Goal>[];
   ZenError? plansFailure;
+  ZenError? budgetsFailure;
 
   @override
   Future<ZenResult<SettledAccounts>> listAccounts() async =>
@@ -66,8 +68,12 @@ class _Ledger extends Fake implements PrudentRepository {
       ZenResult.ok(ListCategoriesResponse(categories: categories));
 
   @override
-  Future<ZenResult<ListBudgetsResponse>> listBudgets({String? month, String? categoryId}) async =>
-      ZenResult.ok(ListBudgetsResponse(budgets: budgets));
+  Future<ZenResult<ListBudgetsResponse>> listBudgets({String? month, String? categoryId}) async {
+    final failure = budgetsFailure;
+    return failure != null
+        ? ZenResult.err(failure)
+        : ZenResult.ok(ListBudgetsResponse(budgets: budgets));
+  }
 
   @override
   Future<ZenResult<Budget>> setBudget({
@@ -142,6 +148,7 @@ void main() {
     Locale locale = const Locale('en'),
     Size size = const Size(600, 2400),
     double textScale = 1,
+    bool retries = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -149,7 +156,8 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final container = ProviderContainer(
-      retry: (_, _) => null,
+      // [retries]: null is Riverpod's own policy, which is what both apps run with.
+      retry: retries ? null : (_, _) => null,
       overrides: [
         prudentRepositoryProvider.overrideWithValue(ledger),
         gettingStartedStoreProvider.overrideWithValue(InMemoryGettingStartedStore(stage)),
@@ -248,6 +256,48 @@ void main() {
     });
   });
 
+  testWidgets('an account added by a person who has some does not start the guide', (tester) async {
+    final container = await pump(
+      tester,
+      _Ledger()..accounts.add(_account('Bank')),
+      home: Consumer(builder: (_, ref, _) => Scaffold(body: addAccountForm(ref))),
+    );
+    // Listened to, as a screen under the form does, so that the form knows there is one already.
+    container.listen(accountsProvider, (_, _) {});
+    await tester.pumpAndSettle();
+    await tester
+        .widget<AccountNew>(find.byType(AccountNew))
+        .onAddAccount(CreateAccountRequest(name: 'Second'));
+    await tester.pumpAndSettle();
+    expect(container.read(accountsProvider).value, hasLength(2));
+    expect(container.read(gettingStartedProvider), GettingStartedStage.unseen);
+  });
+
+  test('ending it keeps a hidden guide hidden, on screen and in the preferences', () async {
+    for (final (before, after) in [
+      (GettingStartedStage.unseen, GettingStartedStage.unseen),
+      (GettingStartedStage.active, GettingStartedStage.unseen),
+      (GettingStartedStage.hidden, GettingStartedStage.hidden),
+    ]) {
+      final container = ProviderContainer(
+        overrides: [
+          gettingStartedStoreProvider.overrideWithValue(InMemoryGettingStartedStore(before)),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(gettingStartedProvider.notifier).end();
+      expect(container.read(gettingStartedProvider), after);
+      expect(container.read(gettingStartedStoreProvider).read(), after);
+
+      SharedPreferences.setMockInitialValues({
+        SharedPreferencesGettingStartedStore.key: before.name,
+      });
+      await endPersistedGettingStarted();
+      final preferences = await SharedPreferences.getInstance();
+      expect(SharedPreferencesGettingStartedStore(preferences).read(), after);
+    }
+  });
+
   group('hiding it', () {
     testWidgets('says where the steps are, and leaves the plain empty page', (tester) async {
       final container = await pump(tester, _Ledger());
@@ -317,10 +367,11 @@ void main() {
       }
     });
 
-    testWidgets('a budget waits for an expense category, a plan for any', (tester) async {
+    testWidgets('a budget waits for an expense category, an import and a plan for any', (tester) async {
       final ledger = _Ledger()..accounts.add(_account('Bank'));
       final container = await pump(tester, ledger, stage: GettingStartedStage.active);
       expect(step(tester, 'Set a budget').onTap, isNull);
+      expect(step(tester, 'Import a statement').onTap, isNull);
       expect(step(tester, 'New planned transaction').onTap, isNull);
       expect(step(tester, 'New goal').onTap, isNotNull);
 
@@ -328,7 +379,41 @@ void main() {
       container.invalidate(categoriesProvider);
       await tester.pumpAndSettle();
       expect(step(tester, 'Set a budget').onTap, isNull);
+      expect(step(tester, 'Import a statement').onTap, isNotNull);
       expect(step(tester, 'New planned transaction').onTap, isNotNull);
+    });
+
+    testWidgets('a budget waits until the budgets already set are known', (tester) async {
+      final ledger = ready()..budgetsFailure = const ZenUnknownError('offline');
+      final container = await pump(tester, ledger, stage: GettingStartedStage.active);
+      expect(step(tester, 'Set a budget').onTap, isNull);
+      expect(step(tester, 'New planned transaction').onTap, isNotNull);
+
+      ledger.budgetsFailure = null;
+      container.invalidate(budgetsProvider);
+      await tester.pumpAndSettle();
+      expect(step(tester, 'Set a budget').onTap, isNotNull);
+    });
+
+    testWidgets('a failed read is said at once, while it is still being retried', (tester) async {
+      final ledger = ready()..plansFailure = const ZenUnknownError('offline');
+      final container = await pump(
+        tester,
+        ledger,
+        stage: GettingStartedStage.active,
+        retries: true,
+      );
+      final read = container.read(plansProvider);
+      expect(read.isLoading, isTrue, reason: 'a retry has to be waiting for this to say anything');
+      expect(find.text('Could not check which steps are done.'), findsOneWidget);
+
+      // The retry that works takes the message away with no tap.
+      ledger.plansFailure = null;
+      ledger.plans.add(Plan(id: 'p'));
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not check which steps are done.'), findsNothing);
+      expect(step(tester, 'New planned transaction').done, isTrue);
     });
 
     testWidgets('a budget already set this month is not offered again', (tester) async {
@@ -398,6 +483,32 @@ void main() {
     expect(find.byType(GettingStartedScreen), findsOneWidget);
     expect(find.byType(GettingStartedStep), findsNWidgets(6));
     expect(find.widgetWithText(ZenButton, 'Hide'), findsNothing);
+  });
+
+  testWidgets('a step that waits is read out as a button that is not available', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(tester, _Ledger());
+    final t = lookupPrudentLocalizations(const Locale('en'));
+    expect(
+      tester.getSemantics(find.text(t.goalNew)),
+      isSemantics(
+        label: '${t.goalNew}\n${t.gettingStartedGoalHint}',
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: false,
+        hasTapAction: false,
+      ),
+    );
+    handle.dispose();
+  });
+
+  testWidgets('keeps a wrapped hint apart from the next step', (tester) async {
+    await pump(tester, _Ledger(), size: const Size(360, 5000));
+    final t = lookupPrudentLocalizations(const Locale('en'));
+    final hint = tester.getRect(find.text(t.gettingStartedCategoryHint));
+    final next = tester.getRect(find.text(t.importStatementTooltip));
+    expect(hint.height, greaterThan(20), reason: 'the hint has to wrap for this to say anything');
+    expect(next.top - hint.bottom, greaterThanOrEqualTo(12));
   });
 
   for (final locale in PrudentLocalizations.supportedLocales) {

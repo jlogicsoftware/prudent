@@ -9,7 +9,7 @@ import '../app/local_providers.dart';
 import '../l10n/generated/local_localizations.dart';
 import '../screens/move_in_screen.dart';
 
-/// "Move my data in" ahead of the getting-started steps (ADR-195), only while a move is still
+/// "Move my data in" ahead of the getting-started steps (ADR-196), only while a move is still
 /// possible: it needs a store that holds nothing at all (ADR-123), and the guide's own first step
 /// ends that.
 class MoveInStep extends ConsumerWidget {

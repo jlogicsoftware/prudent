@@ -349,7 +349,7 @@ server-connected app's policy are separate on purpose (ADR-128).*
 [^store]: jZen's `zen_store` (`client/zen_store/lib/src/zen_store.dart`, `zen_store_cipher.dart`); jZen ADR-065; ADR-100 T1; ADR-111.
 [^key]: jZen ADR-075 and `client/zen_store_key/lib/src/zen_device_store_key.dart` (the per-platform table); ADR-100 T1, T8. That another program running as the same user can read Credential Manager or the unlocked keyring is inferred from ADR-075's "this machine, this user" and "as strong as the unlocked login keyring"; it has not been tried.
 [^synckey]: `local/prudent_local_client/lib/core/local_session.dart` (`prudent_local.sync_key`, written to the secret storage).
-[^guide]: ADR-195 (`getting_started_test`). What you have set up is read from the ledger, not remembered beside it.
+[^guide]: ADR-196 (`getting_started_test`). What you have set up is read from the ledger, not remembered beside it.
 [^pin]: ADR-100 T2; ADR-121 (first-run notice and the Lock page, `threat_model_test`, `settings_test`); jZen ADR-065 (PIN off by default), jZen ADR-087 (where its hash is kept).
 [^import]: ADR-114 (the device-only collection `import_sessions`, `collection(syncs: false)`, 24-hour expiry, hourly sweep); ADR-089 (the statement read once); ADR-100 T11, T12; ADR-121 (the "file is still where you picked it" sentence).
 [^notify]: ADR-056 (no amount in a notification), ADR-058 (the remembered refusal), ADR-119 (the shared scheduler reused by Local); ADR-100 T16.

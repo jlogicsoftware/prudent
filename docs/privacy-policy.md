@@ -30,7 +30,8 @@ On the server, for each person:
 | While you review a bank statement import: the rows read from it (dates, amounts, descriptions, counterparties), the category and the free-text note you give a row, the default categories you choose for the session, a fingerprint of the statement's own account number (when the format has one), and a fingerprint of each row (a code computed from its content, not anonymous, used to recognise a row you have already imported), and a short record of the session. The uploaded file itself is never kept. The rows (with your categories and notes), the default categories and the fingerprints are deleted when you confirm or discard the import, or when it expires 24 hours after the upload (so your notes and categories on rows are held for at most that long) (an expired import is deleted when you next open it, or by a cleanup that runs about every hour, so deletion can follow expiry by up to about an hour). The short session record (its state, how many rows it held, how many records its commit wrote and how many rows it found already imported, the format, the chosen account, timestamps; no row content) is kept until your data is erased | Showing you what would be imported before anything is written |
 
 On your device: your sign-in session, the reminder notifications the app has scheduled (their text
-carries no amount), and one flag recording that the notification permission was already asked for.
+carries no amount), one flag recording that the notification permission was already asked for, and
+one word recording whether you have started or hidden the "Getting started" guide.
 
 **What Prudent does not do.** The app has no analytics, no advertising and no tracking, and talks to
 one server and nothing else. Your data is not sold, shared, or sent to anyone other than the

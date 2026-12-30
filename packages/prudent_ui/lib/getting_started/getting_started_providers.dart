@@ -16,12 +16,30 @@ class GettingStartedNotifier extends Notifier<GettingStartedStage> {
   @override
   GettingStartedStage build() => ref.watch(gettingStartedStoreProvider).read();
 
-  /// The person added their first account, so the guide stays. One that was hidden stays hidden.
-  Future<void> begin() async {
-    if (state == GettingStartedStage.unseen) await _set(GettingStartedStage.active);
+  /// How many times [end] was called, whatever the stage was then.
+  int _ends = 0;
+
+  /// To call before the person's first account is saved. The answer is what keeps the guide, to call
+  /// once it is saved: the server may answer after the person closed the form and signed out, and the
+  /// guide must not then begin for whoever signs in next. One that was hidden stays hidden.
+  Future<void> Function() beginning() {
+    final ends = _ends;
+    return () async {
+      if (ends == _ends && state == GettingStartedStage.unseen) {
+        await _set(GettingStartedStage.active);
+      }
+    };
   }
 
   Future<void> hide() => _set(GettingStartedStage.hidden);
+
+  /// The ledger the guide was started over is no longer the one shown here: the session ended, or
+  /// this device's copy was erased. Accounts that turn up next were not added with the guide, so it
+  /// is not kept for them. One that was hidden stays hidden.
+  Future<void> end() async {
+    _ends++;
+    if (state == GettingStartedStage.active) await _set(GettingStartedStage.unseen);
+  }
 
   Future<void> _set(GettingStartedStage stage) async {
     state = stage;
