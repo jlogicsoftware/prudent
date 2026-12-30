@@ -36,13 +36,14 @@ class PersonScope extends ConsumerStatefulWidget {
 }
 
 class _PersonScopeState extends ConsumerState<PersonScope> {
-  /// Whether the reminders on the device may be someone's who is no longer signed in. A launch that
-  /// finds nobody signed in counts: the session ran out while the app was closed.
+  /// Whether someone whose reminders may be on the device has just left. A launch that finds nobody
+  /// signed in does not count: it looks the same when the server could not be reached (jZenDev/jZen#381),
+  /// and a person who opened the app offline would lose every reminder.
   static bool _remindersOutliveTheirPerson(AsyncValue<Identity?>? previous, AsyncValue<Identity?> next) {
     if (next.isLoading) return false;
     final before = previous?.value?.id;
     final now = next.value?.id;
-    return now == null || (before != null && before != now);
+    return before != null && before != now;
   }
 
   void _cancelReminders() {

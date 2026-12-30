@@ -114,7 +114,7 @@ class _RecordsState extends ConsumerState<RecordsScreen> {
       actionLabel: t.recordsUndo,
       onAction: () async {
         try {
-          await records.addRecord(
+          await records.restoreRecord(
             CreateRecordRequest(
               title: record.title,
               amountMinor: record.amountMinor,

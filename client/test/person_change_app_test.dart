@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -20,7 +21,9 @@ import 'package:prudent_ui/notification/local_notification_gateway.dart';
 import 'package:prudent_ui/notification/notification_permission_memory.dart';
 import 'package:prudent_ui/notification/notification_providers.dart';
 import 'package:prudent_ui/notification/reminder_notification.dart';
+import 'package:prudent_ui/privacy/export_file_saver.dart';
 import 'package:prudent_ui/privacy/privacy_actions.dart';
+import 'package:prudent_ui/privacy/privacy_screen.dart';
 import 'package:prudent_ui/providers.dart';
 import 'package:prudent_ui/record/record_filter.dart';
 import 'package:zen_core/zen_core.dart' hide ZenError;
@@ -59,6 +62,7 @@ Map<String, Object> _account(String id, String name) => {
 class _Server implements IdentityRepository {
   String? person = 'alice';
   final List<String> requests = [];
+  List<Map<String, Object>> records = const [];
 
   /// Holds back the answer to a request, by `METHOD /path`.
   final Map<String, Completer<void>> held = {};
@@ -88,11 +92,12 @@ class _Server implements IdentityRepository {
     if (request.method == 'POST' && path == '/api/v1/accounts') {
       return _json(_account('late', 'Late account'));
     }
-    if (asker != 'alice') return _json(const {});
+    if (asker != 'alice' || request.method != 'GET') return _json(const {});
     return _json(switch (path) {
       '/api/v1/accounts' => {
         'accounts': [_account('a', 'Wallet')],
       },
+      '/api/v1/records' => {'records': records},
       '/api/v1/plans' => {
         'plans': [
           {
@@ -191,6 +196,7 @@ class _Device implements LocalNotificationGateway {
 void main() {
   late _Server server;
   late _Device device;
+  void Function() saveFile = () {};
   final t = lookupPrudentLocalizations(const Locale('en'));
 
   /// Time for the requests and the route transitions. Not `pumpAndSettle`: a held-back answer leaves
@@ -203,8 +209,15 @@ void main() {
 
   /// Starts the app with [person] signed in; with [pending], on a device that still has a reminder
   /// scheduled by an earlier launch.
-  Future<void> start(WidgetTester tester, {required String? person, bool pending = false}) async {
-    server = _Server()..person = person;
+  Future<void> start(
+    WidgetTester tester, {
+    required String? person,
+    bool pending = false,
+    List<Map<String, Object>> records = const [],
+  }) async {
+    server = _Server()
+      ..person = person
+      ..records = records;
     device = _Device();
     if (pending) {
       await device.schedule(
@@ -241,6 +254,10 @@ void main() {
           ),
           identityRepositoryProvider.overrideWithValue(server),
           identitySettingsSession,
+          exportFileSaverProvider.overrideWithValue((_, _) async {
+            saveFile();
+            return true;
+          }),
           localNotificationGatewayProvider.overrideWithValue(device),
           notificationPermissionMemoryProvider.overrideWithValue(
             InMemoryNotificationPermissionMemory(),
@@ -523,14 +540,96 @@ void main() {
     expect(device.pending, isEmpty);
   });
 
-  testWidgets('a launch that finds nobody signed in cancels what an earlier session scheduled', (
+  // It looks the same as a launch without a network, which must not cost anyone their reminders.
+  testWidgets('a launch that finds nobody signed in leaves the reminders on the device', (
     tester,
   ) async {
     if (skipWithoutZenPlatform()) return;
     await start(tester, person: null, pending: true);
 
     expect(find.byType(AuthFlow), findsOneWidget);
-    expect(device.pending, isEmpty);
+    expect(device.pending, hasLength(1));
+  });
+
+  for (final action in [t.privacyExportAction, t.privacyExportSaveAction]) {
+    testWidgets('a copy of the data that arrives after the person changed goes nowhere: $action', (
+      tester,
+    ) async {
+      if (skipWithoutZenPlatform()) return;
+      await startAsAlice(tester);
+      final handed = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+        call,
+      ) async {
+        if (call.method == 'Clipboard.setData') handed.add('clipboard');
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      saveFile = () => handed.add('file');
+      Future<void> ask() async {
+        Navigator.of(tester.element(find.byType(HomeShell))).push(
+          MaterialPageRoute<void>(builder: (_) => const PrivacyScreen()),
+        );
+        await pass(tester);
+        await tester.tap(find.byWidgetPredicate((w) => w is ZenButton && w.label == action));
+        await pass(tester);
+      }
+
+      // Asked for and answered while she is there, it is handed over.
+      await ask();
+      expect(handed, hasLength(1));
+      Navigator.of(tester.element(find.byType(HomeShell, skipOffstage: false))).pop();
+      await pass(tester);
+
+      final answer = server.held['GET /api/v1/privacy/export'] = Completer<void>();
+      await ask();
+      await openLinkOf(tester, 'bob');
+      answer.complete();
+      await pass(tester);
+
+      expect(handed, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('an Undo still on screen when the person changes restores nothing', (tester) async {
+    if (skipWithoutZenPlatform()) return;
+    await start(tester, person: 'alice', records: [
+      {'id': 'r', 'title': 'Coffee', 'date': '2026-10-04', 'accountId': 'a', 'currency': 'PLN'},
+    ]);
+    await tester.tap(find.text(t.navRecords).last);
+    await pass(tester);
+    tester
+        .widget<ZenListItemActions>(
+          find.ancestor(of: find.text('Coffee'), matching: find.byType(ZenListItemActions)).first,
+        )
+        .actions
+        .singleWhere((a) => a.variant == ZenListItemActionVariant.destructive)
+        .onPressed!();
+    await pass(tester);
+    await tester.tap(
+      find.descendant(of: find.byType(AlertDialog), matching: find.byType(ZenButton)).last,
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(server.times('DELETE /api/v1/records/r'), 1);
+    expect(find.text(t.recordsUndo), findsOneWidget);
+
+    await session(
+      tester,
+    ).consumeAuthLink(Uri.parse('prudent://auth-callback?token_hash=bob-1&type=signup'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text(t.recordsUndo));
+    await pass(tester);
+
+    expect(server.times('POST /api/v1/records'), 0);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a form one person left open is closed when a link signs another in', (tester) async {

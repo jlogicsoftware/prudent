@@ -90,11 +90,13 @@ session can tell "reported and waiting" from "fixed and consumed" from "nobody h
 | `R__identity_recovery_grants_row_level_security.sql` fails when Flyway stops at a `target` below `20261207120000`, because repeatables run anyway and its table is not there yet. Found by Prudent's staged migration test (ADR-177). | [#362](https://github.com/jZenDev/jZen/issues/362) | **Fixed and consumed (2026-12-08, jZen `7c5895e`, PR [#363](https://github.com/jZenDev/jZen/pull/363), ADR-177).** No workaround remains in Prudent. |
 | `ZenClient` sends a request refused with 401 again after `recoverSession` renewed *a* session, which can be the next person's: one person's write lands in another's ledger. Reproduced with the client over a mocked HTTP client (jlogicsoftware/prudent#421, ADR-197). | [#382](https://github.com/jZenDev/jZen/issues/382) | **Open.** Prudent builds a client per person whose `recoverSession` checks whose session was renewed (`client/lib/auth/person_repository.dart`). The identity repository's own requests are not covered. |
 | `IdentitySessionStore` is never told that the server ended a session, so the app stays on the signed-in screens with every request refused until "Log out" (ADR-197). | [#383](https://github.com/jZenDev/jZen/issues/383) | **Open.** No workaround. |
+| A launch that cannot reach the server is answered like one where nobody is signed in, so Prudent cannot cancel an ended session's reminders at launch without also cancelling those of a person who is offline (ADR-197). | [#381](https://github.com/jZenDev/jZen/issues/381) | **Open.** Prudent cancels only when a known person leaves. |
+| `showZenMessage` has no counterpart that takes a message down, so one person's "Undo" stays on screen when another signs in (ADR-197). | [#384](https://github.com/jZenDev/jZen/issues/384) | **Open.** The Undo does nothing once its person has left (`RecordsNotifier.restoreRecord`). |
 
 **Checking whether a fix has landed is nobody's job unless someone does it.** Nothing here polls, and the issues deliberately do not ask jZen to edit Prudent's documents — so a fix can land upstream and this table will keep claiming the workaround is needed. Check on every jZen bump, which is the moment it could become true:
 
 ```
-gh issue list --repo jZenDev/jZen --state all --search "63 64 65 74 77 79 80 81 82 106 107 140 141 142 143 145 154 222 226 232 233 234 235 236 237 238 239 240 244 245 246 251 252 255 256 257 263 266 267 268 269 270 271 279 280 282 283 284 285 286 287 288 289 321 337 350 352 354 382 383"
+gh issue list --repo jZenDev/jZen --state all --search "63 64 65 74 77 79 80 81 82 106 107 140 141 142 143 145 154 222 226 232 233 234 235 236 237 238 239 240 244 245 246 251 252 255 256 257 263 266 267 268 269 270 271 279 280 282 283 284 285 286 287 288 289 321 337 350 352 354 381 382 383 384"
 ```
 
 **Consuming a fix is a deliberate step, not automatic.** A merged PR upstream does not change this

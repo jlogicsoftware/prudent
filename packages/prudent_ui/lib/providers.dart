@@ -157,6 +157,13 @@ class RecordsNotifier extends AsyncNotifier<List<Record>> {
     _invalidateRecordFigures();
   }
 
+  /// Makes a deleted record again, for the Undo its message offers. The message is drawn over the app
+  /// and nothing takes it down when the person changes (jZenDev/jZen#384), so it can be tapped once
+  /// these records are nobody's here. Then there is nothing to do: they are not the next one's to restore.
+  Future<void> restoreRecord(CreateRecordRequest request) async {
+    if (ref.mounted) await addRecord(request);
+  }
+
   Future<void> editRecord(String id, UpdateRecordRequest request) async {
     final result = await _repository.updateRecord(id, request);
     final updated = result.fold((r) => r, (error) => throw error);

@@ -25,7 +25,8 @@ The server-connected app has one provider container for the life of the process,
 - **A provider that holds anything of the person's names `prudentRepositoryProvider` in its `dependencies`**, directly or through another. That is what keeps it in the scope. One that reads the repository without saying so throws in a debug build and in tests; one that only holds a choice (`recordFilterProvider`) does not, and is its author's to remember. The language is the device's (ADR-129) and stays outside.
 - **Each person has a repository and a client of their own** (`serverRepositoryPerPerson`), which sends a request refused with 401 again only when the session it renewed is that person's. `main.dart` provides no repository outside a scope.
 - **After an `await`, a notifier asks `ref.mounted`** before it sets a state or drops a read, and otherwise ends quietly. Inside a provider, `ref.dropRead` replaces `ref.invalidate`, which would demand that everything it drops be declared.
-- **The reminders scheduled on the device are cancelled** when their person leaves, and at a launch that finds nobody signed in: their text names a plan, and the lock screen shows it to whoever holds the device.
+- **The reminders scheduled on the device are cancelled** when their person leaves: their text names a plan, and the lock screen shows it to whoever holds the device. Not at a launch that finds nobody signed in, because a launch without a network looks the same (jZenDev/jZen#381) and would cost a person every reminder.
+- **What is handed to the device or offered after an answer asks first whether its person is still here:** the copy of the data for the clipboard or a file (`PrivacyActions.personLeft`), and the Undo of a deleted record (`restoreRecord`).
 - `AppRoot` closes the open routes and builds the shell anew when one person follows another directly.
 
 ### What this supersedes, and why
@@ -35,9 +36,9 @@ The server-connected app has one provider container for the life of the process,
 
 ### Consequence
 
-- `client/test/person_change_app_test.dart` drives four ways of changing person through the real app root, and `late_answer_test.dart` every write answered after its scope is gone. Each part of the fix was removed in turn and a test failed.
+- `client/test/person_change_app_test.dart` drives four ways of changing person through the real app root, and `late_answer_test.dart` every write answered after its scope is gone. Parts of the fix were removed one at a time, and each time a test failed.
 - **A session the server ends is not noticed by the app:** requests are refused and the person stays on their screens until they log out (jZenDev/jZen#383).
-- **Not covered:** the identity repository's own requests (language, password) share one client and can still be sent again as the next person (jZenDev/jZen#382). A request sent between the moment a link's session reaches the device and the moment the app knows it is answered as the next person's. Two tabs of one browser share a cookie, so signing in as someone else in one leaves the other as it was until it is reloaded.
+- **Not covered:** the identity repository's own requests (language, password) share one client and can still be sent again as the next person (jZenDev/jZen#382). A request sent between the moment a link's session reaches the device and the moment the app knows it is answered as the next person's, and in the frame before the scope goes an erasure or a copy that has just finished still counts as the first person's. The message that offers an Undo stays on screen, doing nothing (jZenDev/jZen#384). A session that ran out while the app was closed leaves its reminders until someone signs in. Two tabs of one browser share a cookie, so signing in as someone else in one leaves the other as it was until it is reloaded.
 - Prudent Local has no accounts to switch between; its providers carry the same `dependencies` and behave as before.
 - Not seen on a device or in a browser, and not deployed.
 

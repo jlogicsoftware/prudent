@@ -36,7 +36,9 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
     setState(() => _exporting = true);
     String message;
     try {
-      final json = await ref.read(privacyActionsProvider).exportJson();
+      final actions = ref.read(privacyActionsProvider);
+      final json = await actions.exportJson();
+      if (actions.personLeft) return;
       await Clipboard.setData(ClipboardData(text: json));
       message = t.privacyExportDone;
     } on ZenError catch (error) {
@@ -55,7 +57,9 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
     setState(() => _exporting = true);
     String? message;
     try {
-      final file = await ref.read(privacyActionsProvider).exportFile();
+      final actions = ref.read(privacyActionsProvider);
+      final file = await actions.exportFile();
+      if (!mounted || actions.personLeft) return;
       final saved = await ref.read(exportFileSaverProvider)(file.name, file.bytes);
       // A browser download is not a save the person chose the place of, so it is worded as one.
       final byDownload = ref.read(exportFileSavedByDownloadProvider);
