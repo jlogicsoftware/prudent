@@ -294,13 +294,19 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
   /// refuses to delete one, with everything on it ([_spread]), and stays in the issue; refused when
   /// nothing else is left to remove.
   static Future<ZenResult<Object?>> _remove(PrudentLocalStore store, _Gone gone) {
-    final StoreSnapshot snapshot;
-    switch (StoreSnapshot.read(store)) {
-      case ZenSuccess(:final data):
-        snapshot = data;
-      case ZenFailure(:final error):
-        return Future.value(ZenResult.err(error));
-    }
+    return switch (StoreSnapshot.read(store)) {
+      ZenSuccess(:final data) => _removeFrom(data, store, gone),
+      ZenFailure(:final error) => Future.value(ZenResult.err(error)),
+    };
+  }
+
+  /// [_remove] once the store is read. Apart from it because Dart 3.14's release compiler crashes on
+  /// the two as one method ("linearscan.cc: unreachable code"); tests and debug builds do not show it.
+  static Future<ZenResult<Object?>> _removeFrom(
+    StoreSnapshot snapshot,
+    PrudentLocalStore store,
+    _Gone gone,
+  ) {
     final rows = _spread(gone.rows, const {}, (leaving) => _used(snapshot, store, leaving));
     if (rows.isEmpty) return Future.value(ZenResult.err(IntegrityRefusals.stillUsedError));
     final batch = StoreBatch(store);
