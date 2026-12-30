@@ -13,6 +13,40 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-196 — Getting started is a card on Overview, for whoever adds their first account in the app
+
+**Date:** 2026-12-29. **Status:** accepted. **For:** jlogicsoftware/prudent#78. **Behaviour and wording (en, uk, pl) approved by:** the owner.
+
+### Decision
+
+- `GettingStartedCard` (`packages/prudent_ui/lib/getting_started/`, both apps) takes the place of Overview's empty page while there is no account. Its steps are account, category, Erste statement import, budget, planned transaction and goal. Each opens the form or page the app already had; the guide creates nothing.
+- **Only the account is needed.** The other steps are said to be optional and can be left. A step that would only meet a refusal waits: the goal for an account, the import and the plan for an account and a category (a statement's rows cannot be confirmed without one), the budget for a currency and an expense category.
+- **What is done is read from the ledger**, never remembered. The import has no tick, because imported records are ordinary ones.
+- **The device remembers one thing**, the guide's stage (`unseen`, `active`, `hidden`), in `shared_preferences` under `prudent.getting_started`, loaded before `runApp` as the language is (ADR-129). It is not in Prudent Local's store and not on the server; no schema changed.
+- **Only an account added through the app's own form keeps the guide** after the first one. Accounts that were there before, synced from another device or moved in do not keep it, so an existing user is not taken through it.
+- **`active` ends with the ledger it was started over** and goes back to `unseen`; `hidden` stays. In the server-connected app (`AppRoot`) that is a launch or a sign-out that leaves nobody signed in, whether by "Log out", by "Delete my data" or because the session ran out, and an email link that signs in, or may have signed in, someone else (one order of answers when a link launches a native app is not recognised; the card can then stay until it is hidden). In Prudent Local it is every erasure of this device's copy: from Settings, by "Forgot PIN?", when starting again after an erasure everywhere, and from the page of a store that cannot be opened.
+- An account whose save is answered only after the guide ended does not begin it again.
+- **A read that failed is said at once**, also while Riverpod retries it on its own, since until then a step already done looks undone.
+- "Hide" is for good on that device. Settings always has the same steps under "Getting started".
+- **Prudent Local puts "Move my data in" ahead of the steps while the store holds nothing at all** (`gettingStartedLeadProvider`, `MoveIn.possible`): a move needs an empty store (ADR-123), and the guide's own first step ends that. The first-run notice about security (ADR-100) still comes first and is unchanged.
+
+### Why
+
+- A category step, though the issue does not name one: Prudent Local starts with no categories (nothing in the app calls `Ledger.startFresh`), and the budget form with no category has nothing to offer.
+- A card and not a sequence of pages: optional steps in a wizard are steps to refuse one by one.
+
+### Consequence
+
+- A person who is part of the way through and signs out, or whose session cannot be confirmed at a launch (no network counts), finds the remaining steps in Settings, not on Overview.
+- `hidden` belongs to the device, not the person. A second person signing in to the server-connected app on a device where the guide was hidden gets the plain empty page, and finds the steps in Settings.
+- Overview reads the budgets, plans and goals while the card is shown, and `budgetsProvider` is dropped by `BudgetActions` and `invalidateRepositoryReads` like the other budget reads.
+- `ZenListRow` does not grey a disabled row on Apple platforms, and does not call one a button on any, so a browser reads it as plain text (jZenDev/jZen#378). The step greys its own text and icon and says itself that it is a button that is not available, until the row does.
+- With only an income category the budget step still waits, and the card does not say that it needs an expense one.
+
+**Verified:** `client/test/getting_started_test.dart` and `local/prudent_local_client/test/getting_started_test.dart`, the second over a real store; `client/test/getting_started_session_test.dart` for the ends of a session; and `main_wiring_test.dart` in both, which runs each app's own `main`. Looked at on 2026-12-29 with synthetic data: Prudent Local on an iPhone simulator (light, dark, an accessibility text size, en/uk/pl), and the shared screens in headless Chromium at 1280 and 390 px over an in-memory stand-in for the server. The end of `active`, the guard against a late answer and the message during a retry are proven by tests alone. **Not verified:** a real device, Android, the real server, and a screen reader.
+
+---
+
 ## ADR-195 — A bad migration is repaired forward or by restoring a dump; upgrades are proven from two old schemas
 
 **Date:** 2026-12-29. **Status:** accepted. **Addresses:** jlogicsoftware/prudent#44. **Relates to:** ADR-014, ADR-068, ADR-139, ADR-173.

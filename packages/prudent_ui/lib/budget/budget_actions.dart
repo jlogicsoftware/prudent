@@ -78,6 +78,7 @@ class BudgetActions {
       result.fold((_) => null, (error) => throw error);
     } finally {
       _ref.invalidate(budgetSummaryProvider);
+      _ref.invalidate(budgetsProvider);
       _ref.invalidate(budgetResetsProvider);
     }
   }

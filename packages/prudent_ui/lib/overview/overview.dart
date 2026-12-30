@@ -7,6 +7,9 @@ import '../account/account_screen.dart';
 import '../account/unsettled_balance_note.dart';
 import '../empty_state_view.dart';
 import '../account/add_account_form.dart';
+import '../getting_started/getting_started_card.dart';
+import '../getting_started/getting_started_providers.dart';
+import '../getting_started/getting_started_stage.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
 import '../money.dart';
@@ -30,6 +33,9 @@ import '../providers.dart';
 /// PLANNED CASH FLOW (jlogicsoftware/prudent#58) is a section of its own beneath the balances and
 /// is never added to them: it is money still expected, not money that moved, so no figure above it
 /// changes when it is shown or hidden. Settings controls its visibility.
+///
+/// GETTING STARTED (jlogicsoftware/prudent#78, ADR-196) stands in for the empty page while there is
+/// no account, and stays above the balances after the first one is added here, until it is hidden.
 class OverviewScreen extends ConsumerWidget {
   const OverviewScreen({super.key});
 
@@ -83,7 +89,12 @@ class OverviewScreen extends ConsumerWidget {
                     ref.watch(unsettledBalancesProvider),
                   );
 
-                  if (overviewAccounts.isEmpty && totals.isEmpty) {
+                  final stage = ref.watch(gettingStartedProvider);
+                  final showGuide =
+                      stage == GettingStartedStage.active ||
+                      (accounts.isEmpty && stage == GettingStartedStage.unseen);
+
+                  if (overviewAccounts.isEmpty && totals.isEmpty && !showGuide) {
                     return EmptyStateView(
                       message: t.overviewEmpty,
                       actionLabel: t.addAccountTooltip,
@@ -98,6 +109,10 @@ class OverviewScreen extends ConsumerWidget {
                   return ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      if (showGuide) ...[
+                        const GettingStartedCard(),
+                        const SizedBox(height: 24),
+                      ],
                       if (totals.isNotEmpty) ...[
                         Text(
                           t.overviewTotalsTitle,
@@ -132,7 +147,7 @@ class OverviewScreen extends ConsumerWidget {
                           ),
                         const SizedBox(height: 24),
                       ],
-                      if (showPlanned)
+                      if (showPlanned && accounts.isNotEmpty)
                         PlannedCashFlowSection(
                           accounts: accounts,
                           mainCurrency: mainCurrency,

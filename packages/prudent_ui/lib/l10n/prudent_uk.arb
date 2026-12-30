@@ -662,5 +662,19 @@
   "recordsDeleteConfirmPlanned": "Видалити «{title}»? Цей запис підтверджував заплановану транзакцію, яка знову стане запланованою. «Повернути» не відновить цього зв’язку.",
   "remindersNoticeFailed": "Не вдалося налаштувати нагадування як сповіщення на цьому пристрої. Вони, як і раніше, з’являються тут, у Prudent.",
   "recordsInvalidNoAccount": "Немає рахунку, на який можна записати це. Спочатку додайте рахунок.",
-  "recordsInvalidNoCategory": "Немає категорії, до якої можна віднести це. Спочатку додайте категорію."
+  "recordsInvalidNoCategory": "Немає категорії, до якої можна віднести це. Спочатку додайте категорію.",
+  "gettingStartedTitle": "З чого почати",
+  "gettingStartedIntro": "Почніть із рахунку. Інші кроки — за бажанням.",
+  "gettingStartedOptional": "Ці кроки — за бажанням.",
+  "gettingStartedAccountHint": "Де ви тримаєте гроші: банківський рахунок, картка чи готівка.",
+  "gettingStartedCategoryHint": "Потрібна для бюджетів, запланованих транзакцій та імпорту.",
+  "gettingStartedImportHint": "Імпортуйте операції з виписки CSV банку Erste Polska.",
+  "gettingStartedBudgetHint": "Скільки ви хочете витратити на категорію цього місяця.",
+  "gettingStartedPlanHint": "Очікуваний платіж чи дохід: разовий або за розкладом.",
+  "gettingStartedGoalHint": "На що ви відкладаєте і скільки для цього потрібно.",
+  "gettingStartedDone": "Виконано",
+  "gettingStartedAllDone": "Усі кроки виконано.",
+  "gettingStartedHide": "Приховати",
+  "gettingStartedHidden": "Ці кроки можна знову відкрити в «Налаштуваннях».",
+  "gettingStartedCheckFailed": "Не вдалося перевірити, які кроки вже виконано."
 }

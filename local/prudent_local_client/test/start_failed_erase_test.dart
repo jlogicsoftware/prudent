@@ -10,10 +10,16 @@ import 'package:prudent_local_client/app/erase_and_start.dart';
 import 'package:prudent_local_client/app/start_failed_app.dart';
 import 'package:prudent_local_client/app/start_failed_page.dart';
 import 'package:prudent_local_client/l10n/generated/local_localizations.dart';
+import 'package:prudent_ui/getting_started/persisted_getting_started.dart';
+import 'package:prudent_ui/getting_started/shared_preferences_getting_started_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 import 'package:zen_core/zen_core.dart';
 
 void main() {
+  // The erase also ends the getting-started guide, which this device remembers in its preferences.
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   group('eraseAndStart', () {
     test('a failed erase is returned and nothing is started', () async {
       var started = 0;
@@ -67,6 +73,20 @@ void main() {
       expect(error, isA<ZenUnknownError>());
       expect(error.internalData?['code'], startAfterEraseFailedCode);
       expect(store.existsSync(), isFalse, reason: 'the erase did go through');
+    });
+
+    test('a preference that cannot be read does not keep the app from starting', () async {
+      // Not the text the app wrote: reading it throws.
+      SharedPreferences.setMockInitialValues({SharedPreferencesGettingStartedStore.key: 5});
+      await expectLater(endPersistedGettingStarted(), throwsA(anything));
+
+      var started = 0;
+      final result = await eraseAndStart(
+        directory: () async => _AbsentDirectory(),
+        start: () async => started++,
+      );
+      expect(result, isA<ZenSuccess<void>>());
+      expect(started, 1);
     });
 
     test('a successful erase removes the files, then starts once', () async {

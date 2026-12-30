@@ -235,5 +235,6 @@
   "moveInBalanceMismatch": "Po przeniesieniu saldo rachunku nie zgadzałoby się z plikiem co do grosza.",
   "moveInChangedMeanwhile": "Dane na tym urządzeniu zmieniły się podczas zapisu, więc nic nie zostało przeniesione. Spróbuj ponownie.",
   "moveInStoreFailed": "Nie udało się odczytać ani zapisać danych na tym urządzeniu, więc nic nie zostało przeniesione.",
-  "moveInFileFailed": "Nie udało się otworzyć pliku."
+  "moveInFileFailed": "Nie udało się otworzyć pliku.",
+  "gettingStartedMoveInHint": "Masz dane w aplikacji serwerowej? Przenieś je najpierw, póki tu pusto."
 }

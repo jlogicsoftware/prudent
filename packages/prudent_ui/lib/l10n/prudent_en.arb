@@ -1128,5 +1128,19 @@
   },
   "remindersNoticeFailed": "Reminders could not be set up as notifications on this device. They still appear here, in Prudent.",
   "recordsInvalidNoAccount": "There is no account to record this in. Add an account first.",
-  "recordsInvalidNoCategory": "There is no category to file this under. Add a category first."
+  "recordsInvalidNoCategory": "There is no category to file this under. Add a category first.",
+  "gettingStartedTitle": "Getting started",
+  "gettingStartedIntro": "Start by adding an account. The other steps are optional.",
+  "gettingStartedOptional": "These steps are optional.",
+  "gettingStartedAccountHint": "Where your money is: a bank account, a card or cash.",
+  "gettingStartedCategoryHint": "Needed for budgets, planned transactions and imports.",
+  "gettingStartedImportHint": "Import transactions from an Erste Polska CSV statement.",
+  "gettingStartedBudgetHint": "How much you want to spend on a category this month.",
+  "gettingStartedPlanHint": "A bill or income you expect, once or on a schedule.",
+  "gettingStartedGoalHint": "What you are saving for and how much it takes.",
+  "gettingStartedDone": "Done",
+  "gettingStartedAllDone": "All steps are done.",
+  "gettingStartedHide": "Hide",
+  "gettingStartedHidden": "You can open these steps again in Settings.",
+  "gettingStartedCheckFailed": "Could not check which steps are done."
 }

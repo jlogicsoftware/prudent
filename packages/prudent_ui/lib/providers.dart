@@ -756,6 +756,13 @@ class BudgetResetsParams {
   int get hashCode => Object.hash(categoryId, currency);
 }
 
+/// Every budget the person has set, in any month and currency: what the getting-started guide reads
+/// to know whether there is one, and which categories this month already has.
+final budgetsProvider = FutureProvider.autoDispose<List<Budget>>((ref) async {
+  final result = await ref.watch(prudentRepositoryProvider).listBudgets();
+  return result.fold((response) => response.budgets, (error) => throw error);
+});
+
 /// One category's carry-over resets in one currency, newest first, revoked entries included
 /// (ADR-046). Read only to find the entry a person is about to take back: the summary names the
 /// month of the reset that bounds a figure, never its id.
@@ -920,6 +927,7 @@ void invalidateRepositoryReads(void Function(ProviderOrFamily provider) invalida
     planOccurrencesProvider,
     remindersProvider,
     budgetSummaryProvider,
+    budgetsProvider,
     budgetResetsProvider,
     goalsProvider,
     goalProgressProvider,

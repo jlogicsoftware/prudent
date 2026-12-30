@@ -662,5 +662,19 @@
   "recordsDeleteConfirmPlanned": "Usunąć „{title}”? Ten wpis potwierdzał planowaną transakcję, która znów będzie zaplanowana. „Cofnij” nie przywróci tego powiązania.",
   "remindersNoticeFailed": "Nie udało się ustawić przypomnień jako powiadomień na tym urządzeniu. Nadal pojawiają się tutaj, w Prudent.",
   "recordsInvalidNoAccount": "Nie ma rachunku, na którym można to zapisać. Najpierw dodaj rachunek.",
-  "recordsInvalidNoCategory": "Nie ma kategorii, do której można to przypisać. Najpierw dodaj kategorię."
+  "recordsInvalidNoCategory": "Nie ma kategorii, do której można to przypisać. Najpierw dodaj kategorię.",
+  "gettingStartedTitle": "Od czego zacząć",
+  "gettingStartedIntro": "Zacznij od dodania rachunku. Pozostałe kroki są opcjonalne.",
+  "gettingStartedOptional": "Te kroki są opcjonalne.",
+  "gettingStartedAccountHint": "Gdzie masz pieniądze: na rachunku bankowym, na karcie lub w gotówce.",
+  "gettingStartedCategoryHint": "Potrzebna do budżetów, planowanych transakcji i importu.",
+  "gettingStartedImportHint": "Importuj transakcje z wyciągu CSV banku Erste Polska.",
+  "gettingStartedBudgetHint": "Ile chcesz wydać w danej kategorii w tym miesiącu.",
+  "gettingStartedPlanHint": "Spodziewana płatność lub wpływ, jednorazowo lub cyklicznie.",
+  "gettingStartedGoalHint": "Na co odkładasz i ile na to potrzeba.",
+  "gettingStartedDone": "Wykonane",
+  "gettingStartedAllDone": "Wszystkie kroki są wykonane.",
+  "gettingStartedHide": "Ukryj",
+  "gettingStartedHidden": "Te kroki możesz ponownie otworzyć w sekcji Ustawienia.",
+  "gettingStartedCheckFailed": "Nie udało się sprawdzić, które kroki są już wykonane."
 }

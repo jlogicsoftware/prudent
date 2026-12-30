@@ -10,6 +10,9 @@ import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart';
 import 'package:prudent_ui/record/new_record.dart';
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/settings.pb.dart';
+import 'package:prudent_ui/getting_started/getting_started_providers.dart';
+import 'package:prudent_ui/getting_started/getting_started_stage.dart';
+import 'package:prudent_ui/getting_started/getting_started_store.dart';
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
 import 'package:prudent_ui/overview/overview.dart';
 import 'package:prudent_ui/overview/planned_cash_flow.dart';
@@ -130,6 +133,10 @@ void main() {
       return tester.pumpWidget(
         ProviderScope(
           overrides: [
+            // Hidden: the guide is getting_started_test's, and it stands in for the empty page.
+            gettingStartedStoreProvider.overrideWithValue(
+              InMemoryGettingStartedStore(GettingStartedStage.hidden),
+            ),
             accountsProvider.overrideWith(
               () => _FixedAccounts(accounts ?? [_account('a')]),
             ),

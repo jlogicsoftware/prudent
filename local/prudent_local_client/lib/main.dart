@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:prudent_ui/getting_started/persisted_getting_started.dart';
 import 'package:prudent_ui/locale/persisted_locale.dart';
 import 'package:zen_core/zen_core.dart';
 import 'package:zen_ui_lock/zen_ui_lock.dart';
@@ -28,6 +29,7 @@ Future<void> main() async {
 Future<void> _start() async {
   // Before the first frame, so the app opens in the language last chosen, not in English.
   final persistedLocale = await loadPersistedLocale();
+  final persistedGettingStarted = await loadPersistedGettingStarted();
   final storage = ZenSecureLockStorage();
   switch (await bootPrudentLocal(secrets: storage)) {
     case ZenSuccess(:final data):
@@ -40,6 +42,7 @@ Future<void> _start() async {
               storage: storage,
             ),
             persistedLocale,
+            persistedGettingStarted,
           ],
           child: const PrudentLocalApp(),
         ),
