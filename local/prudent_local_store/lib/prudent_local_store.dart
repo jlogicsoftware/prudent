@@ -37,6 +37,7 @@ export 'src/integrity/checks/entries_missing_check.dart';
 export 'src/integrity/checks/envelope_below_zero_check.dart';
 export 'src/integrity/checks/held_currency_check.dart';
 export 'src/integrity/checks/live_reset_slot_check.dart';
+export 'src/integrity/checks/moved_rows_gone_check.dart';
 export 'src/integrity/checks/occurrence_skipped_and_paid_check.dart';
 export 'src/integrity/checks/repairs_made_apart_check.dart';
 export 'src/integrity/integrity_issue.dart';
@@ -50,6 +51,7 @@ export 'src/ledger/record_query.dart';
 export 'src/move_in/move_in.dart'
     show MoveIn, MoveInFault, MoveInPlan, MoveInResult, MovedIn, MoveInRefused, MoveInSummary;
 export 'src/move_in/move_in_refusal.dart';
+export 'src/move_in/moved_row_list.dart';
 export 'src/prudent_local_store.dart';
 export 'src/wire_mapper.dart';
 export 'src/write_expect.dart';

@@ -8,6 +8,7 @@ import 'package:zen_core/zen_core.dart';
 
 import '../../generated/prudent_local/v1/imports.pb.dart';
 import '../../generated/prudent_local/v1/store.pb.dart';
+import '../derived_ids.dart';
 import '../integrity/checks/category_kind_check.dart';
 import '../ledger/ledger.dart';
 import '../ledger/ledger_errors.dart';
@@ -612,7 +613,19 @@ final class ImportWorkflow {
       records.add(_record(view, session, row, RowKey(row.fingerprint, occurrence)));
       written++;
     }
-    return _Plan(records, written, alreadyImported);
+    // A row imported again after its record was moved to another account says how many were made from
+    // it, so that moving it too makes another record (ADR-198).
+    for (final record in records) {
+      final made = DerivedIds.lastRekeyed(record.id, view.recordExists);
+      if (made > 0) record.rekeyedBefore = Int64(made);
+    }
+    // A row imported here is not one the server deleted, whatever an older export held (ADR-198).
+    final exported = ledger.newestExportMs();
+    return _Plan(
+      exported == 0 ? records : [for (final r in records) PrudentLocalStore.kept(r, exported)],
+      written,
+      alreadyImported,
+    );
   }
 
   /// The record of [row] under [key]. Whatever the ledger

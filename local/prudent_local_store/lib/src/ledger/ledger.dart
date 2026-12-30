@@ -153,6 +153,7 @@ final class Ledger {
         ..clearedAccountNumber = current.clearedAccountNumber
         ..clearedWhileHeldBy.addAll(current.clearedWhileHeldBy);
     }
+    PrudentLocalStore.carryKept(current, account);
     final openings = _openings(
       request.balances,
       inUse: _currenciesInUse(view, current.id),
@@ -282,7 +283,12 @@ final class Ledger {
           archived: current.archived,
         );
         return WireMapper.categoryToWire(
-          await _write(store.putCategory(category, expect: _asRead(current, _noCategory))),
+          await _write(
+            store.putCategory(
+              PrudentLocalStore.carryKept(current, category),
+              expect: _asRead(current, _noCategory),
+            ),
+          ),
         );
       });
 
@@ -510,40 +516,55 @@ final class Ledger {
   /// (409); the rest is `RecordWriter.apply` against the record as it stands.
   ///
   /// A record moved to another account loses its statement key, as on the server (ADR-091). Here
-  /// its id is derived from that key and its old account, so it becomes a new record with a new id,
-  /// written as one with the old one's delete; the answer carries the new id.
-  Future<ZenResult<wire.Record>> updateRecord(String id, wire.UpdateRecordRequest request) =>
-      _run(() async {
-        final view = LedgerView.read(store);
-        final current = _requireEditableRecord(view, id);
-        var record = _applyRecord(
-          view,
-          current,
-          current.id,
-          title: request.title,
-          amountMinor: request.amountMinor.toInt(),
-          date: request.date,
-          categoryId: request.categoryId,
-          accountId: request.accountId,
-          currency: request.currency,
-          payee: request.hasPayee() ? request.payee : null,
-          note: request.hasNote() ? request.note : null,
-        );
-        if (current.hasImportKey() && record.posting.accountId != current.posting.accountId) {
-          record = (record.deepCopy()
-            ..id = store.newId()
-            ..clearImportKey());
-          final batch = StoreBatch(store)
-            ..deleteRecord(current.id, expect: _asRead(current, _noRecord))
-            ..putRecord(record, expect: _asRead(null, _noRecord));
-          await _write(store.writeAll(batch), missing: _noRecord);
-          return WireMapper.recordToWire(record);
-        }
-        return _recordWire(
-          view,
-          await _write(store.putRecord(record, expect: _asRead(current, _noRecord))),
-        );
-      });
+  /// its id is derived from that key and its old account, so it becomes a new record with an id
+  /// derived from the old one, written as one with the old one's delete; the answer carries the new
+  /// id.
+  Future<ZenResult<wire.Record>> updateRecord(
+    String id,
+    wire.UpdateRecordRequest request,
+  ) => _run(() async {
+    final view = LedgerView.read(store);
+    final current = _requireEditableRecord(view, id);
+    var record = _applyRecord(
+      view,
+      current,
+      current.id,
+      title: request.title,
+      amountMinor: request.amountMinor.toInt(),
+      date: request.date,
+      categoryId: request.categoryId,
+      accountId: request.accountId,
+      currency: request.currency,
+      payee: request.hasPayee() ? request.payee : null,
+      note: request.hasNote() ? request.note : null,
+    );
+    if (current.hasImportKey() && record.posting.accountId != current.posting.accountId) {
+      // One id per record moved, so the same move on two devices is one record. When the statement
+      // was imported again after a move this is the next one, counted from what the import saw
+      // and not only from what is still here: the id of a record deleted after that import is not
+      // given to this one.
+      final before = DerivedIds.lastRekeyed(
+        current.id,
+        view.recordExists,
+        from: current.rekeyedBefore.toInt(),
+      );
+      final moved = DerivedIds.rekeyed(current.id, before + 1);
+      record = (record.deepCopy()
+        ..id = moved
+        ..rekeyedFrom = current.id
+        ..clearRekeyedBefore()
+        ..clearImportKey());
+      final batch = StoreBatch(store)
+        ..deleteRecord(current.id, expect: _asRead(current, _noRecord))
+        ..putRecord(record, expect: _asRead(null, _noRecord));
+      await _write(store.writeAll(batch), missing: _noRecord);
+      return WireMapper.recordToWire(record);
+    }
+    return _recordWire(
+      view,
+      await _write(store.putRecord(record, expect: _asRead(current, _noRecord))),
+    );
+  });
 
   /// `RecordResource.delete`: a hard delete (row 5.24). A confirmed occurrence reopens by itself,
   /// because completion is derived from the confirming record existing (row 5.26).
@@ -830,7 +851,7 @@ final class Ledger {
       if (opening != 0) record.openingMinor = Int64(opening);
       if (position != 0) record.position = position;
       batch.putAccountCurrency(
-        record,
+        store.remade(view.accountCurrencies[record.id], record),
         expect: _asRead(view.accountCurrencies[record.id], _noAccount),
       );
       position++;
@@ -1026,7 +1047,9 @@ final class Ledger {
     if (TextRules.optionalTrimmed(note) case final value?) record.note = value;
     if (current != null && current.hasPlanLink()) record.planLink = current.planLink;
     if (current != null && current.hasImportKey()) record.importKey = current.importKey;
-    return record;
+    if (current != null && current.rekeyedFrom.isNotEmpty) record.rekeyedFrom = current.rekeyedFrom;
+    if (current != null && current.hasRekeyedBefore()) record.rekeyedBefore = current.rekeyedBefore;
+    return PrudentLocalStore.carryKept(current, record);
   }
 
   /// The record [id] that `RecordResource.replace` and `.delete` may touch: 404 when there is none,

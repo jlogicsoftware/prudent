@@ -289,6 +289,68 @@
   "issueGoalEntriesMissing": "Some of a goal's entries have not arrived yet",
   "issueGoalEntriesMissingBody": "This goal's envelope may show the wrong amount while some entries are missing. Sync, then check again.",
   "actionCheckAgain": "Check again",
+  "issueMovedRowsGone": "Your newer export no longer has some items",
+  "issueMovedRowsGoneBody": "Your devices moved in data from two export files made at different times. Items found only in the older file ({count}): {names}. If you deleted them on the server, delete them here too. Anything still in use will stay.",
+  "@issueMovedRowsGoneBody": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "issueMovedRowsTwice": "Some records were moved in twice",
+  "issueMovedRowsTwiceBody": "Records changed on the server between your two exports, so both the old and the new version are here and both are counted. Records affected ({count}): {names}. Delete the older copies.",
+  "@issueMovedRowsTwiceBody": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "movedCopyAmounts": "{name} (older copy: {older}, newer: {newer})",
+  "@movedCopyAmounts": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "older": {
+        "type": "String"
+      },
+      "newer": {
+        "type": "String"
+      }
+    }
+  },
+  "movedCopyAmountsNote": "Where the amounts differ, deleting the older copy deletes its amount too. If that amount is the right one, correct the newer record first.",
+  "actionRemoveMovedRows": "Delete them",
+  "actionKeepMovedRows": "Keep them",
+  "actionRemoveMovedCopies": "Delete the older copies",
+  "confirmRemoveMovedRowsTitle": "Delete these items?",
+  "confirmRemoveMovedRowsBody": "{names}. They will be deleted from all your devices, except anything still in use. Balances and budgets may change. This cannot be undone.",
+  "@confirmRemoveMovedRowsBody": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "confirmRemoveMovedCopiesTitle": "Delete the older copies?",
+  "confirmRemoveMovedCopiesBody": "{names}. The older copies will be deleted from all your devices. The newer ones stay. Balances will change. This cannot be undone.",
+  "@confirmRemoveMovedCopiesBody": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "repairStillUsed": "All of these are still in use, so nothing was deleted. First move or delete what uses them, or keep them.",
+  "fieldKeptAsOf": "Checked against the export of",
   "moveInTitle": "Move my data in",
   "moveInEntryHint": "Bring the data of your Prudent server account onto this device, from the export file you saved in the server app.",
   "moveInIntro": "Choose the export file you saved in the Prudent server app, under Privacy and data. Your data moves into this device only if it holds nothing yet, and only whole: if anything in the file cannot be moved exactly, nothing is written. After the move, every account balance is checked against the file to the cent.",

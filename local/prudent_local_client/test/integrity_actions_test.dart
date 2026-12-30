@@ -738,6 +738,8 @@ void main() {
         'delete_budget',
         'delete_account_currency',
         'forget_account_number',
+        'remove_moved_rows',
+        'remove_moved_copies',
       ];
       for (final locale in LocalLocalizations.supportedLocales) {
         final words = lookupLocalLocalizations(locale);
@@ -759,6 +761,7 @@ void main() {
         'withdraw_all',
         'reactivate_goal',
         'undo_overshoot',
+        'keep_moved_rows',
       ]) {
         expect(repairConfirmation(code, _l), isNull, reason: code);
       }

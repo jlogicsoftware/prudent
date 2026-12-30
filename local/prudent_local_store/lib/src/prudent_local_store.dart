@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:fixnum/fixnum.dart';
 import 'package:prudent_local_core/prudent_local_core.dart';
 import 'package:protobuf/protobuf.dart';
@@ -47,6 +49,9 @@ final class PrudentLocalStore {
   final ZenCollection<OccurrenceState> occurrences;
   final ZenCollection<Settings> settings;
 
+  /// Which rows each move from an export wrote (ADR-198). Written with the move, once.
+  final ZenCollection<MovedRows> movedRows;
+
   /// Statement import sessions (unit 8b, ADR-114): **device-only** (`syncs: false`,
   /// jZenDev/jZen#252). A session holds normalised statement rows for at most 24 hours; they never
   /// reach another device or the sync service, yet `writeAll` saves a session together with the
@@ -56,16 +61,28 @@ final class PrudentLocalStore {
   /// Declares every collection on [zen], with the merge policies of [StorePolicies]. Every device
   /// declares the same ones on every launch; the store refuses a collection re-declared differently.
   PrudentLocalStore(this.zen)
-    : accounts = zen.collection('accounts', Account.fromBuffer),
-      accountCurrencies = zen.collection('account_currencies', AccountCurrency.fromBuffer),
-      categories = zen.collection('categories', Category.fromBuffer),
-      records = zen.collection(
-        'records',
-        Record.fromBuffer,
-        mergePolicies: StorePolicies.records,
+    : accounts = zen.collection(
+        'accounts',
+        Account.fromBuffer,
+        mergePolicies: StorePolicies.accounts,
       ),
-      transfers = zen.collection('transfers', Transfer.fromBuffer),
-      budgets = zen.collection('budgets', Budget.fromBuffer),
+      accountCurrencies = zen.collection(
+        'account_currencies',
+        AccountCurrency.fromBuffer,
+        mergePolicies: StorePolicies.accountCurrencies,
+      ),
+      categories = zen.collection(
+        'categories',
+        Category.fromBuffer,
+        mergePolicies: StorePolicies.categories,
+      ),
+      records = zen.collection('records', Record.fromBuffer, mergePolicies: StorePolicies.records),
+      transfers = zen.collection(
+        'transfers',
+        Transfer.fromBuffer,
+        mergePolicies: StorePolicies.transfers,
+      ),
+      budgets = zen.collection('budgets', Budget.fromBuffer, mergePolicies: StorePolicies.budgets),
       budgetResets = zen.collection(
         'budget_resets',
         BudgetCarryOverReset.fromBuffer,
@@ -80,6 +97,7 @@ final class PrudentLocalStore {
       plans = zen.collection(
         'plans',
         Plan.fromBuffer,
+        mergePolicies: StorePolicies.plans,
         explicitNested: StorePolicies.planExplicitNested,
       ),
       occurrences = zen.collection(
@@ -88,6 +106,7 @@ final class PrudentLocalStore {
         mergePolicies: StorePolicies.occurrences,
       ),
       settings = zen.collection('settings', Settings.fromBuffer),
+      movedRows = zen.collection('moved_rows', MovedRows.fromBuffer),
       importSessions = zen.collection(
         'import_sessions',
         LocalImportSession.fromBuffer,
@@ -376,14 +395,17 @@ final class PrudentLocalStore {
       }
       return _randomId(v);
     },
-    immutable: const ['correction', 'planLink', 'importKey'],
-    onUpdate: (current, next) => current.hasCorrection() && !_onlyKeptOnceMore(current, next)
+    immutable: const ['correction', 'planLink', 'importKey', 'rekeyedFrom', 'rekeyedBefore'],
+    onUpdate: (current, next) =>
+        current.hasCorrection() &&
+            !_onlyKeptOnceMore(current, next) &&
+            !_onlyKeptLater(current, next)
         ? 'records/${next.id} is a correction, which is never edited: delete it and correct again.'
         : null,
   );
 
   /// Whether [next] is [current] with `kept_by_repairs` one higher and nothing else different — the
-  /// only edit a correction takes.
+  /// only edit a correction takes, besides [_onlyKeptLater].
   static bool _onlyKeptOnceMore(Record current, Record next) {
     final expected = current.deepCopy()..keptByRepairs = current.keptByRepairs + 1;
     return _sameBytes(expected.writeToBuffer(), next.writeToBuffer());
@@ -395,7 +417,73 @@ final class PrudentLocalStore {
   );
 
   /// A transfer is written once and never edited, only deleted (`RecordResource.java:217`).
-  static final _transferRules = _Rules<Transfer>(id: _randomId, writeOnce: true);
+  /// The one edit it takes marks it kept although a newer export no longer has it (ADR-198).
+  static final _transferRules = _Rules<Transfer>(
+    id: _randomId,
+    onUpdate: (current, next) => _onlyKeptLater(current, next)
+        ? null
+        : 'transfers/${next.id} is written once and never edited.',
+  );
+
+  static final _movedRowsRules = _Rules<MovedRows>(
+    id: (v) => _derivedId(v.id, () => DerivedIds.movedRows(v.move, v.part)),
+    writeOnce: true,
+  );
+
+  /// Whether [next] is [current] with a later `kept_as_of_ms` and nothing else different.
+  static bool _onlyKeptLater(GeneratedMessage current, GeneratedMessage next) {
+    if (keptAsOf(next) <= keptAsOf(current)) return false;
+    final expected = current.deepCopy();
+    _setKept(expected, keptAsOf(next));
+    return _sameBytes(expected.writeToBuffer(), next.writeToBuffer());
+  }
+
+  /// The time of the newest export a person kept [row] against, or 0 (`kept_as_of_ms`, ADR-198).
+  static int keptAsOf(GeneratedMessage row) =>
+      (row.getField(row.info_.byName['keptAsOfMs']!.tagNumber) as Int64).toInt();
+
+  /// [next], built anew to replace [current], with the mark that says [current] was kept. An edit
+  /// that dropped it would ask the person the same question again.
+  static T carryKept<T extends GeneratedMessage>(T? current, T next) {
+    if (current != null && keptAsOf(current) != 0) _setKept(next, keptAsOf(current));
+    return next;
+  }
+
+  /// [next] as an edit of [current], or as a row made here when there is none ([madeHere]).
+  T remade<T extends GeneratedMessage>(T? current, T next) =>
+      current == null ? madeHere(next) : carryKept(current, next);
+
+  /// [row], which was not there and is written now, marked as kept against every export this device
+  /// knows of. Its id can be derived from a natural key (a budget's slot, an account's currency, a
+  /// payment, a statement row) and so be one that an older export had and a newer one has not: made
+  /// again on purpose, it is not a row the server deleted (ADR-198).
+  ///
+  /// Not a currency that opens at zero: zero is stored as an unset field, which a merge does not see,
+  /// so the older export's opening amount would win over it, and the question is what shows that.
+  T madeHere<T extends GeneratedMessage>(T row) {
+    if (row is AccountCurrency && row.openingMinor == Int64.ZERO) return row;
+    if (newestExportMs() case final at when at > keptAsOf(row)) _setKept(row, at);
+    return row;
+  }
+
+  /// The time of the newest export whose list this device holds, or 0. A list that cannot be read
+  /// counts as none: the row is then asked about once more, which loses nothing.
+  int newestExportMs() => (movedRows.list().dataOrNull ?? const <MovedRows>[]).fold(
+    0,
+    (newest, part) => part.exportedAtMs > newest ? part.exportedAtMs.toInt() : newest,
+  );
+
+  /// A copy of [row] kept against an export of [exportedAtMs]. Always a change, also of a row that
+  /// has that mark already ([madeHere]): the same bytes would be no edit, and a removal on another
+  /// device would win over the decision to keep without a word.
+  static T kept<T extends GeneratedMessage>(T row, int exportedAtMs) {
+    final next = row.deepCopy();
+    _setKept(next, max(exportedAtMs, keptAsOf(row) + 1));
+    return next;
+  }
+
+  static void _setKept(GeneratedMessage row, int exportedAtMs) =>
+      row.setField(row.info_.byName['keptAsOfMs']!.tagNumber, Int64(exportedAtMs));
 
   /// The one settings record. It is created, edited, never deleted.
   static final _settingsRules = _Rules<Settings>(
@@ -493,14 +581,31 @@ final class PrudentLocalStore {
 /// consumed in ADR-114), which keeps the whole earlier version, so the author is never taken from
 /// the other device than the time beside it.
 ///
-/// Two policies are not same-intent times: an envelope entry's place in the history keeps the later
-/// of two numbers (ADR-141), and a correction's count of the repairs that kept it the larger
-/// (ADR-148). Nobody chose either, so there is nothing to ask a person.
+/// Four policies are not same-intent times: an envelope entry's place in the history keeps the later
+/// of two numbers (ADR-141), a correction's count of the repairs that kept it the larger (ADR-148),
+/// an imported record's count of those made from it the larger, and the mark of a row kept against a
+/// newer export the later (ADR-198). Nobody chose any of them, so there is nothing to ask a person.
 abstract final class StorePolicies {
   /// `Record.kept_by_repairs`: a correction kept by repairs on two devices keeps the larger count.
   /// The policy settles two counts only; a delete that has not seen a count is still a conflict.
   static final Map<int, ZenMergePolicy> records = {
     _tag(Record(), 'keptByRepairs'): ZenMergePolicy.latest,
+    // Two devices that import one row again may have seen different numbers of moves (ADR-198).
+    _tag(Record(), 'rekeyedBefore'): ZenMergePolicy.latest,
+    ..._kept(Record()),
+  };
+
+  // `kept_as_of_ms` (ADR-198): a row kept against two exports on two devices was kept against the
+  // newer of them.
+  static final Map<int, ZenMergePolicy> accounts = _kept(Account());
+  static final Map<int, ZenMergePolicy> accountCurrencies = _kept(AccountCurrency());
+  static final Map<int, ZenMergePolicy> categories = _kept(Category());
+  static final Map<int, ZenMergePolicy> transfers = _kept(Transfer());
+  static final Map<int, ZenMergePolicy> budgets = _kept(Budget());
+  static final Map<int, ZenMergePolicy> plans = _kept(Plan());
+
+  static Map<int, ZenMergePolicy> _kept(GeneratedMessage row) => {
+    _tag(row, 'keptAsOfMs'): ZenMergePolicy.latest,
   };
 
   /// `Goal.status_changed_at_ms`: completing (or archiving) one goal on two devices keeps the first
@@ -513,6 +618,7 @@ abstract final class StorePolicies {
   /// `OccurrenceState.reminder_read_at_ms`: a reminder read on two devices keeps the first moment.
   static final Map<int, ZenMergePolicy> occurrences = {
     _tag(OccurrenceState(), 'reminderReadAtMs'): ZenMergePolicy.earliest,
+    ..._kept(OccurrenceState()),
   };
 
   /// `BudgetCarryOverReset.revocation`: a reset revoked on two devices keeps the first revocation,
@@ -648,13 +754,27 @@ final class StoreBatch {
   /// A carry-over reset as the server's export holds it, **revoked or not**: the one place a reset
   /// is written with its revocation already in it, because a move copies a history that happened
   /// elsewhere (ADR-123). Written once, never edited, like [PrudentLocalStore.addBudgetReset].
-  void addMovedBudgetReset(BudgetCarryOverReset value, {WriteExpect<BudgetCarryOverReset>? expect}) =>
-      _put(
-        _store.budgetResets,
-        value,
-        _Rules<BudgetCarryOverReset>(id: PrudentLocalStore._randomId, writeOnce: true),
-        expect,
-      );
+  void addMovedBudgetReset(
+    BudgetCarryOverReset value, {
+    WriteExpect<BudgetCarryOverReset>? expect,
+  }) => _put(
+    _store.budgetResets,
+    value,
+    _Rules<BudgetCarryOverReset>(id: PrudentLocalStore._randomId, writeOnce: true),
+    expect,
+  );
+
+  // ADR-198: a move writes the list of its rows with them, and the person's answer about rows a
+  // newer export no longer has removes them as one.
+
+  void addMovedRows(MovedRows value, {WriteExpect<MovedRows>? expect}) =>
+      _put(_store.movedRows, value, PrudentLocalStore._movedRowsRules, expect);
+
+  void deleteCategory(String id, {WriteExpect<Category>? expect}) =>
+      _delete(_store.categories, id, expect);
+
+  void deleteBudget(String id, {WriteExpect<Budget>? expect}) =>
+      _delete(_store.budgets, id, expect);
 
   void putGoal(Goal value, {WriteExpect<Goal>? expect}) =>
       _put(_store.goals, value, PrudentLocalStore._goalRules, expect);

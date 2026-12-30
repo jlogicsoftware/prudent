@@ -774,6 +774,36 @@ void main() {
       }
     });
 
+    test('a record deleted on the server between two exports is not brought back in silence', () async {
+      final devices = await TwoDevices.create();
+      addTearDown(devices.dispose);
+      final b = ExportBuilder();
+      final wallet = b.account('Wallet', {'PLN': 10000});
+      final deleted = b.record(wallet, 'PLN', -1000);
+      final older = b.build();
+      // The server's answer after the record was deleted there: no trace of it, and the balance
+      // without it.
+      final newer = older.deepCopy()
+        ..exportedAtMs = older.exportedAtMs + 86400000
+        ..records.removeWhere((r) => r.id == deleted.id);
+      newer.accounts.single.balances.single.amountMinor = Int64(10000);
+      moved(await MoveIn(devices.laptop.store).run(older));
+      moved(await MoveIn(devices.phone.store).run(newer));
+      await devices.sync();
+      for (final device in devices.both) {
+        final accounts = ok(await Ledger(device.store).listAccounts()).value.accounts;
+        final balance = accounts.single.balances.single.amountMinor.toInt();
+        final asked =
+            ok(device.store.records.conflicts()).isNotEmpty ||
+            ok(device.integrity().evaluate()).isNotEmpty;
+        expect(
+          balance == 10000 || asked,
+          isTrue,
+          reason: '${device.name} shows $balance and asks nothing',
+        );
+      }
+    });
+
     test('the same export moved in on both is one copy after they sync', () async {
       final devices = await TwoDevices.create();
       addTearDown(devices.dispose);

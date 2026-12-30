@@ -123,7 +123,8 @@ final class PlanLedger {
           recurrence: request.hasRecurrence() ? request.recurrence : null,
           reminder: request.hasReminder() ? request.reminder : null,
         );
-        final batch = StoreBatch(store)..putPlan(plan, expect: _asRead(current, _noPlan));
+        final batch = StoreBatch(store)
+          ..putPlan(PrudentLocalStore.carryKept(current, plan), expect: _asRead(current, _noPlan));
         final before = _rule(current);
         final after = _rule(plan);
         if (before != after) {
@@ -279,7 +280,10 @@ final class PlanLedger {
     // as the server's second confirmation is), and the plan it was decided against, expected
     // unchanged, so a plan a sync deleted or edited in between refuses the whole.
     final batch = StoreBatch(store)
-      ..putRecord(record, expect: _asRead(null, _noOccurrence, changed: _alreadyConfirmed))
+      ..putRecord(
+        store.madeHere(record),
+        expect: _asRead(null, _noOccurrence, changed: _alreadyConfirmed),
+      )
       ..putPlan(plan, expect: _asRead(plan, _noOccurrence));
     if (occurrence.state case final state?) {
       batch.putOccurrenceState(state, expect: _asRead(state, _changed));
@@ -561,6 +565,8 @@ final class PlanLedger {
     final readAt = readAtMs ?? current?.reminderReadAtMs.toInt() ?? 0;
     if (isSkipped) next.skipped = true;
     if (readAt != 0) next.reminderReadAtMs = Int64(readAt);
+    // A skip made now is this person's, whatever an earlier export said of the date (ADR-198).
+    if (isSkipped && !(current?.skipped ?? false)) store.madeHere(next);
     final isDefault = !isSkipped && readAt == 0;
     if (isDefault && occurrence.fromRule) {
       if (current != null) {

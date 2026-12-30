@@ -167,12 +167,14 @@ abstract final class Repairs {
       IntegrityAction.withText(
         'recreate_account',
         (name) => store.putAccount(
-          Account(
-            id: id,
-            name: name.trim(),
-            active: true,
-            includeInTotal: true,
-            includeInOverview: true,
+          store.madeHere(
+            Account(
+              id: id,
+              name: name.trim(),
+              active: true,
+              includeInTotal: true,
+              includeInOverview: true,
+            ),
           ),
           // Only while something still names it: another device may have deleted what did, and an
           // account nothing needs would be one more to look after.
@@ -187,7 +189,7 @@ abstract final class Repairs {
       IntegrityAction.withText(
         'recreate_category',
         (title) => store.putCategory(
-          Category(id: id, title: title.trim()),
+          store.madeHere(Category(id: id, title: title.trim())),
           expect: (current) => categoryNamed(store, id)
               ? WriteExpects.asRead<Category>(null, changed: () => issueGone)(current)
               : issueGone,
@@ -207,12 +209,14 @@ abstract final class Repairs {
     return IntegrityAction.now(
       'add_currency',
       () => store.putAccountCurrency(
-        AccountCurrency(
-          id: DerivedIds.accountCurrency(accountId, currency),
-          accountId: accountId,
-          currency: currency,
-          openingMinor: Int64.ZERO,
-          position: position,
+        store.madeHere(
+          AccountCurrency(
+            id: DerivedIds.accountCurrency(accountId, currency),
+            accountId: accountId,
+            currency: currency,
+            openingMinor: Int64.ZERO,
+            position: position,
+          ),
         ),
         // Another device may have added the currency meanwhile, with an opening of its own, or
         // deleted the account: giving a currency to an account that is not there breaks it again.

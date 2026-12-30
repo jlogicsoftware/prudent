@@ -36,6 +36,7 @@ class Account extends $pb.GeneratedMessage {
     $core.String? accountNumber,
     $core.String? clearedAccountNumber,
     $core.Iterable<$core.String>? clearedWhileHeldBy,
+    $fixnum.Int64? keptAsOfMs,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -50,6 +51,7 @@ class Account extends $pb.GeneratedMessage {
       result.clearedAccountNumber = clearedAccountNumber;
     if (clearedWhileHeldBy != null)
       result.clearedWhileHeldBy.addAll(clearedWhileHeldBy);
+    if (keptAsOfMs != null) result.keptAsOfMs = keptAsOfMs;
     return result;
   }
 
@@ -78,6 +80,7 @@ class Account extends $pb.GeneratedMessage {
     ..aOS(8, _omitFieldNames ? '' : 'accountNumber')
     ..aOS(9, _omitFieldNames ? '' : 'clearedAccountNumber')
     ..pPS(10, _omitFieldNames ? '' : 'clearedWhileHeldBy')
+    ..aInt64(11, _omitFieldNames ? '' : 'keptAsOfMs')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -187,6 +190,16 @@ class Account extends $pb.GeneratedMessage {
 
   @$pb.TagNumber(10)
   $pb.PbList<$core.String> get clearedWhileHeldBy => $_getList(9);
+
+  /// ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  @$pb.TagNumber(11)
+  $fixnum.Int64 get keptAsOfMs => $_getI64(10);
+  @$pb.TagNumber(11)
+  set keptAsOfMs($fixnum.Int64 value) => $_setInt64(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasKeptAsOfMs() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearKeptAsOfMs() => $_clearField(11);
 }
 
 /// Collection `account_currencies`, id H("account_currency", account_id, currency): one record per
@@ -198,6 +211,7 @@ class AccountCurrency extends $pb.GeneratedMessage {
     $core.String? currency,
     $fixnum.Int64? openingMinor,
     $core.int? position,
+    $fixnum.Int64? keptAsOfMs,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -205,6 +219,7 @@ class AccountCurrency extends $pb.GeneratedMessage {
     if (currency != null) result.currency = currency;
     if (openingMinor != null) result.openingMinor = openingMinor;
     if (position != null) result.position = position;
+    if (keptAsOfMs != null) result.keptAsOfMs = keptAsOfMs;
     return result;
   }
 
@@ -227,6 +242,7 @@ class AccountCurrency extends $pb.GeneratedMessage {
     ..aOS(3, _omitFieldNames ? '' : 'currency')
     ..aInt64(4, _omitFieldNames ? '' : 'openingMinor')
     ..aI(5, _omitFieldNames ? '' : 'position')
+    ..aInt64(6, _omitFieldNames ? '' : 'keptAsOfMs')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -293,6 +309,16 @@ class AccountCurrency extends $pb.GeneratedMessage {
   $core.bool hasPosition() => $_has(4);
   @$pb.TagNumber(5)
   void clearPosition() => $_clearField(5);
+
+  /// ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  @$pb.TagNumber(6)
+  $fixnum.Int64 get keptAsOfMs => $_getI64(5);
+  @$pb.TagNumber(6)
+  set keptAsOfMs($fixnum.Int64 value) => $_setInt64(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasKeptAsOfMs() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearKeptAsOfMs() => $_clearField(6);
 }
 
 /// Collection `categories`, a random id or H("starter", key).
@@ -305,6 +331,7 @@ class Category extends $pb.GeneratedMessage {
     $core.int? colorArgb,
     $core.bool? archived,
     CategoryDirection? kind,
+    $fixnum.Int64? keptAsOfMs,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -314,6 +341,7 @@ class Category extends $pb.GeneratedMessage {
     if (colorArgb != null) result.colorArgb = colorArgb;
     if (archived != null) result.archived = archived;
     if (kind != null) result.kind = kind;
+    if (keptAsOfMs != null) result.keptAsOfMs = keptAsOfMs;
     return result;
   }
 
@@ -339,6 +367,7 @@ class Category extends $pb.GeneratedMessage {
     ..aOB(6, _omitFieldNames ? '' : 'archived')
     ..aE<CategoryDirection>(7, _omitFieldNames ? '' : 'kind',
         enumValues: CategoryDirection.values)
+    ..aInt64(8, _omitFieldNames ? '' : 'keptAsOfMs')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -421,6 +450,16 @@ class Category extends $pb.GeneratedMessage {
   $core.bool hasKind() => $_has(6);
   @$pb.TagNumber(7)
   void clearKind() => $_clearField(7);
+
+  /// ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  @$pb.TagNumber(8)
+  $fixnum.Int64 get keptAsOfMs => $_getI64(7);
+  @$pb.TagNumber(8)
+  set keptAsOfMs($fixnum.Int64 value) => $_setInt64(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasKeptAsOfMs() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearKeptAsOfMs() => $_clearField(8);
 }
 
 /// Where money is and how much of it: one field, so an account, a currency and an amount from two
@@ -751,6 +790,9 @@ class Record extends $pb.GeneratedMessage {
     PlanLink? planLink,
     ImportKey? importKey,
     $fixnum.Int64? keptByRepairs,
+    $fixnum.Int64? keptAsOfMs,
+    $core.String? rekeyedFrom,
+    $fixnum.Int64? rekeyedBefore,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -764,6 +806,9 @@ class Record extends $pb.GeneratedMessage {
     if (planLink != null) result.planLink = planLink;
     if (importKey != null) result.importKey = importKey;
     if (keptByRepairs != null) result.keptByRepairs = keptByRepairs;
+    if (keptAsOfMs != null) result.keptAsOfMs = keptAsOfMs;
+    if (rekeyedFrom != null) result.rekeyedFrom = rekeyedFrom;
+    if (rekeyedBefore != null) result.rekeyedBefore = rekeyedBefore;
     return result;
   }
 
@@ -796,6 +841,9 @@ class Record extends $pb.GeneratedMessage {
     ..aOM<ImportKey>(10, _omitFieldNames ? '' : 'importKey',
         subBuilder: ImportKey.create)
     ..aInt64(11, _omitFieldNames ? '' : 'keptByRepairs')
+    ..aInt64(12, _omitFieldNames ? '' : 'keptAsOfMs')
+    ..aOS(13, _omitFieldNames ? '' : 'rekeyedFrom')
+    ..aInt64(14, _omitFieldNames ? '' : 'rekeyedBefore')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -929,11 +977,48 @@ class Record extends $pb.GeneratedMessage {
   $core.bool hasKeptByRepairs() => $_has(10);
   @$pb.TagNumber(11)
   void clearKeptByRepairs() => $_clearField(11);
+
+  /// ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  @$pb.TagNumber(12)
+  $fixnum.Int64 get keptAsOfMs => $_getI64(11);
+  @$pb.TagNumber(12)
+  set keptAsOfMs($fixnum.Int64 value) => $_setInt64(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasKeptAsOfMs() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearKeptAsOfMs() => $_clearField(12);
+
+  /// Local-only, not on the wire, immutable: the id this record had before its account was changed. A
+  /// record a statement import wrote has an id derived from that account, so it gets a new one, and
+  /// only this says that the row a move brought is still here (`MovedRows`).
+  @$pb.TagNumber(13)
+  $core.String get rekeyedFrom => $_getSZ(12);
+  @$pb.TagNumber(13)
+  set rekeyedFrom($core.String value) => $_setString(12, value);
+  @$pb.TagNumber(13)
+  $core.bool hasRekeyedFrom() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearRekeyedFrom() => $_clearField(13);
+
+  /// On an imported record only, local-only, not on the wire: how many records had been made from this
+  /// id by changing its account (`rekeyed_from`) when an import wrote it, so 0 for a row imported once.
+  /// The next one's id counts on from here (`DerivedIds.rekeyed`), also when one of them was deleted
+  /// after that import: its id would otherwise be given to another payment, and two payments would
+  /// merge into one.
+  /// ZenMergePolicy.latest. Field number pinned by merge_table_test.
+  @$pb.TagNumber(14)
+  $fixnum.Int64 get rekeyedBefore => $_getI64(13);
+  @$pb.TagNumber(14)
+  set rekeyedBefore($fixnum.Int64 value) => $_setInt64(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasRekeyedBefore() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearRekeyedBefore() => $_clearField(14);
 }
 
-/// Collection `transfers`: ONE immutable record holding both legs, so a leg can never arrive alone
-/// (ADR-102). Amounts are positive, as the request carries them; the wire's two leg Records are
-/// produced on read, the source leg negative.
+/// Collection `transfers`: ONE record holding both legs, so a leg can never arrive alone (ADR-102).
+/// Never edited, but for `kept_as_of_ms`. Amounts are positive, as the request carries them; the
+/// wire's two leg Records are produced on read, the source leg negative.
 class Transfer extends $pb.GeneratedMessage {
   factory Transfer({
     $core.String? id,
@@ -941,6 +1026,7 @@ class Transfer extends $pb.GeneratedMessage {
     $core.String? date,
     Posting? source,
     Posting? destination,
+    $fixnum.Int64? keptAsOfMs,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -948,6 +1034,7 @@ class Transfer extends $pb.GeneratedMessage {
     if (date != null) result.date = date;
     if (source != null) result.source = source;
     if (destination != null) result.destination = destination;
+    if (keptAsOfMs != null) result.keptAsOfMs = keptAsOfMs;
     return result;
   }
 
@@ -972,6 +1059,7 @@ class Transfer extends $pb.GeneratedMessage {
         subBuilder: Posting.create)
     ..aOM<Posting>(5, _omitFieldNames ? '' : 'destination',
         subBuilder: Posting.create)
+    ..aInt64(6, _omitFieldNames ? '' : 'keptAsOfMs')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1040,6 +1128,16 @@ class Transfer extends $pb.GeneratedMessage {
   void clearDestination() => $_clearField(5);
   @$pb.TagNumber(5)
   Posting ensureDestination() => $_ensure(4);
+
+  /// ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  @$pb.TagNumber(6)
+  $fixnum.Int64 get keptAsOfMs => $_getI64(5);
+  @$pb.TagNumber(6)
+  set keptAsOfMs($fixnum.Int64 value) => $_setInt64(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasKeptAsOfMs() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearKeptAsOfMs() => $_clearField(6);
 }
 
 /// Collection `budgets`, id H("budget", category_id, month, currency).
@@ -1050,6 +1148,7 @@ class Budget extends $pb.GeneratedMessage {
     $core.String? month,
     $core.String? currency,
     $fixnum.Int64? amountMinor,
+    $fixnum.Int64? keptAsOfMs,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -1057,6 +1156,7 @@ class Budget extends $pb.GeneratedMessage {
     if (month != null) result.month = month;
     if (currency != null) result.currency = currency;
     if (amountMinor != null) result.amountMinor = amountMinor;
+    if (keptAsOfMs != null) result.keptAsOfMs = keptAsOfMs;
     return result;
   }
 
@@ -1079,6 +1179,7 @@ class Budget extends $pb.GeneratedMessage {
     ..aOS(3, _omitFieldNames ? '' : 'month')
     ..aOS(4, _omitFieldNames ? '' : 'currency')
     ..aInt64(5, _omitFieldNames ? '' : 'amountMinor')
+    ..aInt64(6, _omitFieldNames ? '' : 'keptAsOfMs')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1143,6 +1244,16 @@ class Budget extends $pb.GeneratedMessage {
   $core.bool hasAmountMinor() => $_has(4);
   @$pb.TagNumber(5)
   void clearAmountMinor() => $_clearField(5);
+
+  /// ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  @$pb.TagNumber(6)
+  $fixnum.Int64 get keptAsOfMs => $_getI64(5);
+  @$pb.TagNumber(6)
+  set keptAsOfMs($fixnum.Int64 value) => $_setInt64(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasKeptAsOfMs() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearKeptAsOfMs() => $_clearField(6);
 }
 
 /// Who revoked a carry-over reset, and when. One field: the time without its author is half an
@@ -1910,6 +2021,7 @@ class Plan extends $pb.GeneratedMessage {
     $core.String? note,
     Schedule? schedule,
     ReminderSetting? reminder,
+    $fixnum.Int64? keptAsOfMs,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -1920,6 +2032,7 @@ class Plan extends $pb.GeneratedMessage {
     if (note != null) result.note = note;
     if (schedule != null) result.schedule = schedule;
     if (reminder != null) result.reminder = reminder;
+    if (keptAsOfMs != null) result.keptAsOfMs = keptAsOfMs;
     return result;
   }
 
@@ -1948,6 +2061,7 @@ class Plan extends $pb.GeneratedMessage {
         subBuilder: Schedule.create)
     ..aOM<ReminderSetting>(8, _omitFieldNames ? '' : 'reminder',
         subBuilder: ReminderSetting.create)
+    ..aInt64(9, _omitFieldNames ? '' : 'keptAsOfMs')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2045,6 +2159,16 @@ class Plan extends $pb.GeneratedMessage {
   void clearReminder() => $_clearField(8);
   @$pb.TagNumber(8)
   ReminderSetting ensureReminder() => $_ensure(7);
+
+  /// ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  @$pb.TagNumber(9)
+  $fixnum.Int64 get keptAsOfMs => $_getI64(8);
+  @$pb.TagNumber(9)
+  set keptAsOfMs($fixnum.Int64 value) => $_setInt64(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasKeptAsOfMs() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearKeptAsOfMs() => $_clearField(9);
 }
 
 /// Collection `occurrences`, id H("occurrence", plan_id, date); stored only when it differs from the
@@ -2057,6 +2181,7 @@ class OccurrenceState extends $pb.GeneratedMessage {
     $core.String? occurrenceDate,
     $core.bool? skipped,
     $fixnum.Int64? reminderReadAtMs,
+    $fixnum.Int64? keptAsOfMs,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -2064,6 +2189,7 @@ class OccurrenceState extends $pb.GeneratedMessage {
     if (occurrenceDate != null) result.occurrenceDate = occurrenceDate;
     if (skipped != null) result.skipped = skipped;
     if (reminderReadAtMs != null) result.reminderReadAtMs = reminderReadAtMs;
+    if (keptAsOfMs != null) result.keptAsOfMs = keptAsOfMs;
     return result;
   }
 
@@ -2086,6 +2212,7 @@ class OccurrenceState extends $pb.GeneratedMessage {
     ..aOS(3, _omitFieldNames ? '' : 'occurrenceDate')
     ..aOB(4, _omitFieldNames ? '' : 'skipped')
     ..aInt64(5, _omitFieldNames ? '' : 'reminderReadAtMs')
+    ..aInt64(6, _omitFieldNames ? '' : 'keptAsOfMs')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2153,6 +2280,16 @@ class OccurrenceState extends $pb.GeneratedMessage {
   $core.bool hasReminderReadAtMs() => $_has(4);
   @$pb.TagNumber(5)
   void clearReminderReadAtMs() => $_clearField(5);
+
+  /// ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  @$pb.TagNumber(6)
+  $fixnum.Int64 get keptAsOfMs => $_getI64(5);
+  @$pb.TagNumber(6)
+  set keptAsOfMs($fixnum.Int64 value) => $_setInt64(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasKeptAsOfMs() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearKeptAsOfMs() => $_clearField(6);
 }
 
 /// Collection `settings`, the one record with id "settings".
@@ -2233,6 +2370,231 @@ class Settings extends $pb.GeneratedMessage {
   $core.bool hasDefaultAccountId() => $_has(2);
   @$pb.TagNumber(3)
   void clearDefaultAccountId() => $_clearField(3);
+}
+
+/// The ids of one collection's rows, 16 bytes each (an id is 32 hex characters), sorted.
+class MovedRowSet extends $pb.GeneratedMessage {
+  factory MovedRowSet({
+    $core.String? collection,
+    $core.List<$core.int>? ids,
+  }) {
+    final result = create();
+    if (collection != null) result.collection = collection;
+    if (ids != null) result.ids = ids;
+    return result;
+  }
+
+  MovedRowSet._();
+
+  factory MovedRowSet.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory MovedRowSet.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'MovedRowSet',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'prudent_local.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'collection')
+    ..a<$core.List<$core.int>>(
+        2, _omitFieldNames ? '' : 'ids', $pb.PbFieldType.OY)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MovedRowSet clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MovedRowSet copyWith(void Function(MovedRowSet) updates) =>
+      super.copyWith((message) => updates(message as MovedRowSet))
+          as MovedRowSet;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static MovedRowSet create() => MovedRowSet._();
+  @$core.override
+  MovedRowSet createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static MovedRowSet getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<MovedRowSet>(create);
+  static MovedRowSet? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get collection => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set collection($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasCollection() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearCollection() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.List<$core.int> get ids => $_getN(1);
+  @$pb.TagNumber(2)
+  set ids($core.List<$core.int> value) => $_setBytes(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasIds() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearIds() => $_clearField(2);
+}
+
+/// Collection `moved_rows`, id H("moved_rows", move, part): which rows one move from an export wrote
+/// (ADR-198). Two devices that each move in an export of one history cannot tell, once they sync, a
+/// row the server deleted between the exports from one only the first device has; two of these lists
+/// can. Written once with the move, never edited or deleted. `move` is H("move", exported_at_ms, the
+/// content), so one export moved in on two devices writes the same list.
+///
+/// Only a server export has one. Prudent Local's own data copy can be made from a device that left the
+/// server long ago, so its time does not say how much of the server's history it knows.
+///
+/// A list is cut into parts, because a sync service limits the size of one record; nothing is read
+/// from a list until all its parts are here.
+///
+/// KEPT ROWS. A person who keeps a row that a newer export no longer has gives that row the export's
+/// time (`kept_as_of_ms`), and so does writing a row that was not there: the question is not asked
+/// again for that export, and, because it is an edit of the row itself, a device that removes the row
+/// without having seen it meets a delete-against-edit conflict instead of silently winning.
+class MovedRows extends $pb.GeneratedMessage {
+  factory MovedRows({
+    $core.String? id,
+    $core.String? move,
+    $fixnum.Int64? exportedAtMs,
+    $core.int? part,
+    $core.int? parts,
+    $core.Iterable<MovedRowSet>? rows,
+    $core.String? owner,
+    $core.List<$core.int>? recordSources,
+  }) {
+    final result = create();
+    if (id != null) result.id = id;
+    if (move != null) result.move = move;
+    if (exportedAtMs != null) result.exportedAtMs = exportedAtMs;
+    if (part != null) result.part = part;
+    if (parts != null) result.parts = parts;
+    if (rows != null) result.rows.addAll(rows);
+    if (owner != null) result.owner = owner;
+    if (recordSources != null) result.recordSources = recordSources;
+    return result;
+  }
+
+  MovedRows._();
+
+  factory MovedRows.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory MovedRows.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'MovedRows',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'prudent_local.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'move')
+    ..aInt64(3, _omitFieldNames ? '' : 'exportedAtMs')
+    ..aI(4, _omitFieldNames ? '' : 'part')
+    ..aI(5, _omitFieldNames ? '' : 'parts')
+    ..pPM<MovedRowSet>(6, _omitFieldNames ? '' : 'rows',
+        subBuilder: MovedRowSet.create)
+    ..aOS(7, _omitFieldNames ? '' : 'owner')
+    ..a<$core.List<$core.int>>(
+        8, _omitFieldNames ? '' : 'recordSources', $pb.PbFieldType.OY)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MovedRows clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MovedRows copyWith(void Function(MovedRows) updates) =>
+      super.copyWith((message) => updates(message as MovedRows)) as MovedRows;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static MovedRows create() => MovedRows._();
+  @$core.override
+  MovedRows createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static MovedRows getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<MovedRows>(create);
+  static MovedRows? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get move => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set move($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasMove() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMove() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get exportedAtMs => $_getI64(2);
+  @$pb.TagNumber(3)
+  set exportedAtMs($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasExportedAtMs() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearExportedAtMs() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.int get part => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set part($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasPart() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearPart() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get parts => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set parts($core.int value) => $_setSignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasParts() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearParts() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $pb.PbList<MovedRowSet> get rows => $_getList(5);
+
+  /// Whose export it was: H("export_owner", the server profile's creation time or its address). Only
+  /// lists of one owner are compared.
+  @$pb.TagNumber(7)
+  $core.String get owner => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set owner($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasOwner() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearOwner() => $_clearField(7);
+
+  /// For each record of `rows` whose id was derived here (a confirmation, an imported record): its id
+  /// and then the one it had in the export, 16 bytes each. A record that lost its plan or its
+  /// statement key on the server is moved in under another id than before, and only this says that the
+  /// two are one.
+  @$pb.TagNumber(8)
+  $core.List<$core.int> get recordSources => $_getN(7);
+  @$pb.TagNumber(8)
+  set recordSources($core.List<$core.int> value) => $_setBytes(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasRecordSources() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearRecordSources() => $_clearField(8);
 }
 
 const $core.bool _omitFieldNames =

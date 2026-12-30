@@ -21,6 +21,7 @@ import '../recorded_order.dart';
 import '../wire_mapper.dart';
 import '../write_expect.dart';
 import 'move_in_refusal.dart';
+import 'moved_row_list.dart';
 
 /// Moving a person's data from the server into an empty Prudent Local store, once, by the privacy
 /// export file (unit 10b; ADR-103 decides it, ADR-123 records how it is built).
@@ -39,6 +40,9 @@ import 'move_in_refusal.dart';
 /// - **A transfer's two legs become one record** (ADR-102). A leg without its partner is refused.
 /// - **The envelope history keeps its order** (ADR-141): the export lists it newest recorded first,
 ///   and each entry is numbered accordingly.
+/// - **The rows written are listed** (ADR-198), so that when another device moves in a newer export of
+///   the same history, a row deleted on the server in between is asked about after they sync
+///   (`MovedRowsGoneCheck`) instead of coming back in silence.
 /// - **Statement keys survive** (ADR-110): an imported record carries its key and the id derived from
 ///   it, so a statement imported before the move is recognised as already imported after it.
 /// - **Refused whole unless every balance matches to the cent** after the import, computed by the
@@ -178,6 +182,7 @@ final class MoveIn {
       store.plans,
       store.occurrences,
       store.settings,
+      store.movedRows,
       store.importSessions,
     ];
     for (final collection in collections) {
@@ -297,6 +302,9 @@ final class MoveInPlan {
   final List<GoalAllocation> allocations = [];
   late final Settings settings;
 
+  /// The list of the rows above, in parts (ADR-198). Empty for Prudent Local's own data copy.
+  late final List<MovedRows> movedRows;
+
   /// Builds and checks the plan for [export].
   static MoveInPlan of(wire.DataExport export, {@visibleForTesting MoveInFault? fault}) {
     try {
@@ -352,6 +360,9 @@ final class MoveInPlan {
     }
     for (final v in allocations) {
       batch.addGoalAllocation(v, expect: absent());
+    }
+    for (final v in movedRows) {
+      batch.addMovedRows(v, expect: absent());
     }
   }
 
@@ -570,6 +581,7 @@ final class _Planner {
     }
 
     final records = <String, Record>{};
+    final sources = <String, String>{}; // id derived here → id in the export
     final confirmed = <String>{}; // server occurrence ids a record confirms
     final corrections = <String>[];
     for (final MapEntry(key: id, value: value) in plain.entries) {
@@ -637,6 +649,7 @@ final class _Planner {
         throw MoveInRefusal(MoveInRule.duplicateId, {'collection': 'records', 'id': id});
       }
       records[record.id] = record;
+      if (record.id != id) sources[record.id] = id;
       if (value.isCorrection) corrections.add(record.id);
     }
     for (final MapEntry(key: id, value: (_, _, status)) in occurrences.entries) {
@@ -645,6 +658,7 @@ final class _Planner {
       }
     }
     _fillCorrections(records, transfers, currencies, corrections);
+    _linkRekeyed(records);
 
     // ── Budgets, resets, goals, allocations, settings ─────────────────────────────────────────
     final budgets = <String, Budget>{};
@@ -836,7 +850,48 @@ final class _Planner {
     out.goals.addAll(sorted(goals.values));
     out.allocations.addAll(sorted(allocations.values));
     out.settings = settings;
+    final rows = {
+      for (final rows in <List<GeneratedMessage>>[
+        out.accounts,
+        out.accountCurrencies,
+        out.categories,
+        out.records,
+        out.transfers,
+        out.plans,
+        out.occurrences,
+        out.budgets,
+        out.goals,
+      ])
+        if (rows.isNotEmpty)
+          MovedRowList.collectionOf(rows.first): [for (final v in rows) v.getField(1) as String],
+    };
+    // Only the server writes a profile. Prudent Local's own copy says when it was made, not how much
+    // of the server's history it knows, so it is not compared with anything (ADR-198).
+    final profile = export.profile;
+    final since = profile.createdAtMs.toInt();
+    out.movedRows = profile.email.isEmpty
+        ? const []
+        : MovedRowList.write(
+            export.exportedAtMs.toInt(),
+            DerivedIds.exportOwner(since > 0 ? '$since' : profile.email),
+            rows,
+            recordSources: sources,
+          );
     return out;
+  }
+
+  /// Prudent Local's own copy holds a record made by changing an imported one's account under the id
+  /// derived for it, but the wire does not say what it was made from. The ids do, wherever the
+  /// imported row is in the copy too (ADR-198). A server export has no such record.
+  static void _linkRekeyed(Map<String, Record> records) {
+    for (final record in records.values) {
+      if (!record.hasImportKey()) continue;
+      final made = DerivedIds.lastRekeyed(record.id, records.containsKey);
+      if (made > 0) record.rekeyedBefore = Int64(made);
+      for (var n = 1; n <= made; n++) {
+        records[DerivedIds.rekeyed(record.id, n)]?.rekeyedFrom = record.id;
+      }
+    }
   }
 
   /// A correction's intent (ADR-102 D7), which the export does not carry: the balance it saw is

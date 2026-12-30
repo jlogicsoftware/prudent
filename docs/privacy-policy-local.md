@@ -38,6 +38,7 @@ Everything Prudent Local knows, in the app's own data directory:[^boot]
 | Whether the notification permission was already refused | One flag in the app's preferences[^notify] |
 | Whether you have started or hidden the "Getting started" guide | One word in the app's preferences, on this device only[^guide] |
 | This device's name: the computer's or phone's host name (for example "my-laptop"), or the operating system's name if it has none | Inside the encrypted store, written into **every record** this device saves, and so **synced to and shown on your other devices** when two devices disagree about a record. It travels encrypted like the rest: the sync service cannot read it[^devicename] |
+| After you move a server account in: when the copy was made, a digest that tells one server account from another, and the internal ids of what it brought in | Inside the encrypted store, and synced to your other devices like the ledger[^movedrows] |
 
 **Where the store key is kept**, by platform:[^key]
 
@@ -216,6 +217,7 @@ It leaves out:
 - the dates of a plan that nobody decided anything about, which the app works out from the plan's
   schedule each time and never stores (a ledger rebuilt from the copy works them out again);
 - an import you have not finished (its rows never leave the device);
+- what "Move my data in" keeps to compare two copies (below);
 - the device names written into records (above), and any disagreement between devices that has not
   been settled: a disputed record is copied as this device shows it;
 - balances, budget summaries, goal progress and analytics, which are calculated from the rest.
@@ -234,7 +236,10 @@ unless every account balance matches to the cent. It reads the file you pick and
 on the server: your server account stays until you erase it there, and the file stays where it was
 (it is not encrypted; delete it when you are done). The
 [temporary copy](#temporary-copies-the-file-dialogs-make) an iPhone, iPad or Android makes to hand it
-over is deleted once it has been read.[^movein] **Not verified:** no real export and
+over is deleted once it has been read.[^movein] The move also keeps, in the same encrypted store,
+when the copy was made, a digest that tells one server account from another, and the internal ids of
+what it brought in, so that your devices can ask about something you deleted on the server between
+two copies.[^movedrows] **Not verified:** no real export and
 no device has been tried.
 
 ## Erasing it
@@ -381,6 +386,7 @@ server-connected app's policy are separate on purpose (ADR-128).*
 [^shared]: ADR-100 T25; `securityPeopleNote` in `local_en.arb`; jZen ADR-065.
 [^forgot]: ADR-100 T4; jZen ADR-078 (the owner check needs a passcode or biometric set), ADR-081 and ADR-086 (`zen_ui_lock` resolves no Windows owner check); ADR-127; `securityForgetAlone` in `local_en.arb`.
 [^devkeychain]: jZen ADR-087 (status: proposed; `zenIsDevBuild`; "can be in a backup"); ADR-127 (`task build:local:runners:release` passes `ZEN_ENV=prd`).
+[^movedrows]: ADR-198 (`MovedRows` in `local/prudent_local_store/proto/prudent_local/v1/store.proto`). The digest is made from the time the server account was created, or from its address when the copy has no such time (`DerivedIds.exportOwner`).
 [^pickercopies]: ADR-138 (`PickerCopies`, `packages/prudent_ui/lib/privacy/picker_copies_io.dart`: which directories, and that a file outside the app's own is never deleted; `picker_copies_test`, `statement_picker_test`, Local's `picker_copies_test`); `file_selector_ios` 0.5.3+7 (a document picker with `asCopy: true`); `file_selector_android` 0.5.2+11 (`FileUtils.getPathFromCopyOfFileFromUri`, into the cache directory); `file_picker_darwin` 2.5.2, which the lock file holds and which deletes its own export (`file_picker_lock_test`; jZenDev/jZen#287).
 [^dataprotection]: ADR-100 T1 ("iOS adds Data Protection `complete`"); ADR-137 (before every open, nothing opened on iOS without it, `data_protection_test`); `local/prudent_local_client/lib/core/protect_store_directory.dart`; jZen's `ZenDataProtection.protectDirectory` (`client/zen_store_cloudkit/lib/src/zen_data_protection.dart`, and its Swift half for what is set). What the class does when the device locks is Apple's, and no test here shows it.
 [^unit12]: Plan unit 12 (items 1–3, 6, 7) and ADR-121 ("Not verified").

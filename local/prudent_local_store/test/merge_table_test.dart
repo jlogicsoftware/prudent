@@ -569,37 +569,54 @@ void main() {
       }
     });
 
-    test('a correction counted as kept a different number of times on two devices keeps the larger, '
-        'with no question', () async {
-      final ledger = await Fixtures.ledger(devices.laptop);
-      final correction = Device.ok(
-        await devices.laptop.store.putRecord(
-          Fixtures.record(devices.laptop.store, accountId: ledger.account.id, amount: 300)
-            ..correction = CorrectionIntent(targetMinor: Int64(10300)),
-        ),
-      );
-      await devices.sync();
-      Future<void> keep(Device on, int times) async {
-        for (var i = 0; i < times; i++) {
-          final read = Device.ok(on.store.records.get(correction.id));
-          Device.ok(await on.store.putRecord(read.deepCopy()..keptByRepairs += 1));
+    test(
+      'a correction counted as kept a different number of times on two devices keeps the larger, '
+      'with no question',
+      () async {
+        final ledger = await Fixtures.ledger(devices.laptop);
+        final correction = Device.ok(
+          await devices.laptop.store.putRecord(
+            Fixtures.record(devices.laptop.store, accountId: ledger.account.id, amount: 300)
+              ..correction = CorrectionIntent(targetMinor: Int64(10300)),
+          ),
+        );
+        await devices.sync();
+        Future<void> keep(Device on, int times) async {
+          for (var i = 0; i < times; i++) {
+            final read = Device.ok(on.store.records.get(correction.id));
+            Device.ok(await on.store.putRecord(read.deepCopy()..keptByRepairs += 1));
+          }
         }
-      }
 
-      await keep(devices.laptop, 1);
-      await keep(devices.phone, 2);
-      await devices.sync();
-      for (final device in devices.both) {
-        expect(Device.ok(device.store.records.conflicts()), isEmpty);
-        expect(Device.ok(device.store.records.get(correction.id)).keptByRepairs.toInt(), 2);
-      }
-    });
+        await keep(devices.laptop, 1);
+        await keep(devices.phone, 2);
+        await devices.sync();
+        for (final device in devices.both) {
+          expect(Device.ok(device.store.records.conflicts()), isEmpty);
+          expect(Device.ok(device.store.records.get(correction.id)).keptByRepairs.toInt(), 2);
+        }
+      },
+    );
 
     test('the policies are declared on exactly those fields', () {
-      expect(StorePolicies.records, {tagOf(Record(), 'keptByRepairs'): ZenMergePolicy.latest});
+      Map<int, ZenMergePolicy> kept(GeneratedMessage row) => {
+        tagOf(row, 'keptAsOfMs'): ZenMergePolicy.latest,
+      };
+      expect(StorePolicies.records, {
+        tagOf(Record(), 'keptByRepairs'): ZenMergePolicy.latest,
+        tagOf(Record(), 'rekeyedBefore'): ZenMergePolicy.latest,
+        ...kept(Record()),
+      });
+      expect(StorePolicies.accounts, kept(Account()));
+      expect(StorePolicies.accountCurrencies, kept(AccountCurrency()));
+      expect(StorePolicies.categories, kept(Category()));
+      expect(StorePolicies.transfers, kept(Transfer()));
+      expect(StorePolicies.budgets, kept(Budget()));
+      expect(StorePolicies.plans, kept(Plan()));
       expect(StorePolicies.goals, {tagOf(Goal(), 'statusChangedAtMs'): ZenMergePolicy.earliest});
       expect(StorePolicies.occurrences, {
         tagOf(OccurrenceState(), 'reminderReadAtMs'): ZenMergePolicy.earliest,
+        ...kept(OccurrenceState()),
       });
       expect(StorePolicies.budgetResets, {
         tagOf(BudgetCarryOverReset(), 'revocation'): ZenMergePolicy.earliestBy(
@@ -616,6 +633,16 @@ void main() {
       expect(tagOf(Revocation(), 'atMs'), 2);
       expect(tagOf(GoalAllocation(), 'recordedOrder'), 11);
       expect(tagOf(Record(), 'keptByRepairs'), 11);
+      expect(tagOf(Account(), 'keptAsOfMs'), 11);
+      expect(tagOf(AccountCurrency(), 'keptAsOfMs'), 6);
+      expect(tagOf(Category(), 'keptAsOfMs'), 8);
+      expect(tagOf(Record(), 'keptAsOfMs'), 12);
+      expect(tagOf(Record(), 'rekeyedFrom'), 13);
+      expect(tagOf(Record(), 'rekeyedBefore'), 14);
+      expect(tagOf(Transfer(), 'keptAsOfMs'), 6);
+      expect(tagOf(Budget(), 'keptAsOfMs'), 6);
+      expect(tagOf(Plan(), 'keptAsOfMs'), 9);
+      expect(tagOf(OccurrenceState(), 'keptAsOfMs'), 6);
     });
   });
 

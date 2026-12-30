@@ -73,6 +73,52 @@ abstract final class DerivedIds {
   static String transferLeg(String transferId, {required bool source}) =>
       _derive('transfer_leg', [_id(transferId), source ? 'source' : 'destination']);
 
+  /// One move from an export (ADR-198): the export's own time and a [digest] of the rows it wrote, so
+  /// the same export moved in on two devices is the same move.
+  static String move(int exportedAtMs, String digest) {
+    if (digest.isEmpty) throw ArgumentError.value(digest, 'digest', 'is empty');
+    return _derive('move', ['$exportedAtMs', digest]);
+  }
+
+  /// The record an imported record becomes when its account is changed: two devices that both move it
+  /// write one record, and two different accounts are a conflict on it. A statement can be imported
+  /// again after that and moved again, which is another payment: the [nth] record made from
+  /// [recordId] has an id of its own, derived from the one before.
+  static String rekeyed(String recordId, [int nth = 1]) {
+    if (nth < 1) throw ArgumentError.value(nth, 'nth', 'counts from 1');
+    var id = recordId;
+    for (var i = 0; i < nth; i++) {
+      id = _derive('rekeyed', [id]);
+    }
+    return id;
+  }
+
+  /// The highest n for which a record with the id [rekeyed] of [recordId] [exists]; 0 for none. Found
+  /// by the ids and not by `Record.rekeyed_from`, which a restored data copy can lack. The search
+  /// starts after [from] and ends when three ids in a row are free: records made in between can have
+  /// been deleted.
+  static int lastRekeyed(String recordId, bool Function(String id) exists, {int from = 0}) {
+    var id = recordId;
+    var last = from;
+    for (var n = 1; n <= last + 3; n++) {
+      id = rekeyed(id);
+      if (n > last && exists(id)) last = n;
+    }
+    return last;
+  }
+
+  /// Whose export a list came from (ADR-198), from what the server's profile says of the account.
+  static String exportOwner(String identity) {
+    if (identity.isEmpty) throw ArgumentError.value(identity, 'identity', 'is empty');
+    return _derive('export_owner', [identity]);
+  }
+
+  /// Part [part] (from 1) of the list of rows that [move] wrote.
+  static String movedRows(String move, int part) {
+    if (part < 1) throw ArgumentError.value(part, 'part', 'starts at 1');
+    return _derive('moved_rows', [_id(move), '$part']);
+  }
+
   static String _derive(String kind, List<String> components) {
     final bytes = BytesBuilder(copy: false)
       ..add(_field(_domain))

@@ -50,17 +50,27 @@ ZenIssue _issue(
   PrudentLocalStore store,
   LocalLocalizations t,
 ) {
-  final (title, description) = _words(issue.code, t);
+  final names = _sampleNames(issue, store, t);
+  final (title, description) = _words(issue, names, t);
+  // Said for every copy whose amount differs, also one the names leave out.
+  final note = issue.facts.containsKey('amounts_differ')
+      ? '\n\n${t.movedCopyAmountsNote}'
+      : '';
   return ZenIssue(
     id: issue.id,
     title: title,
-    description: description,
-    actions: [for (final action in issue.actions) _action(action, store, t)],
+    description: '$description$note',
+    actions: [
+      for (final action in issue.actions)
+        _action(action, names, note, store, t),
+    ],
   );
 }
 
 ZenIssueAction _action(
   IntegrityAction action,
+  String names,
+  String note,
   PrudentLocalStore store,
   LocalLocalizations t,
 ) {
@@ -84,15 +94,22 @@ ZenIssueAction _action(
   return ZenIssueAction(
     label: _label(action.code, t),
     run: run,
-    confirmation: repairConfirmation(action.code, t),
+    confirmation: repairConfirmation(action.code, t, names: names, note: note),
   );
 }
 
 /// What is asked before a repair the person cannot take back (jZenDev/jZen#350): each of these
 /// removes something. The other plain repairs only add or switch something that can be changed
 /// again, and run when pressed. A repair that asks for a choice or a text has a step of its own.
+/// [names] is what a repair of several items removes, as the issue names them, and [note] what the
+/// issue adds about them.
 @visibleForTesting
-ZenIssueConfirmation? repairConfirmation(String code, LocalLocalizations t) {
+ZenIssueConfirmation? repairConfirmation(
+  String code,
+  LocalLocalizations t, {
+  String names = '',
+  String note = '',
+}) {
   ZenIssueConfirmation delete(String title, String message) =>
       ZenIssueConfirmation(
         title: title,
@@ -117,6 +134,14 @@ ZenIssueConfirmation? repairConfirmation(String code, LocalLocalizations t) {
       t.confirmDeleteCurrencyTitle,
       t.confirmDeleteCurrencyBody,
     ),
+    'remove_moved_rows' => delete(
+      t.confirmRemoveMovedRowsTitle,
+      _oneStop(t.confirmRemoveMovedRowsBody(names)),
+    ),
+    'remove_moved_copies' => delete(
+      t.confirmRemoveMovedCopiesTitle,
+      '${_oneStop(t.confirmRemoveMovedCopiesBody(names))}$note',
+    ),
     'forget_account_number' => ZenIssueConfirmation(
       title: t.confirmForgetNumberTitle,
       message: t.confirmForgetNumberBody,
@@ -137,6 +162,7 @@ ZenResult<Object?> _worded(ZenResult<Object?> result, LocalLocalizations t) {
       IntegrityRefusals.unsettled => t.repairUnsettled,
       IntegrityRefusals.entriesMissing => t.repairEntriesMissing,
       IntegrityRefusals.paymentUnsettled => t.repairPaymentUnsettled,
+      IntegrityRefusals.stillUsed => t.repairStillUsed,
       _ => null,
     };
     if (words != null) {
@@ -182,8 +208,65 @@ String _nameOf(PrudentLocalStore store, String id, LocalLocalizations t) {
           : t.choiceMadeElsewhere,
     );
   }
+  if (store.transfers.get(id).dataOrNull case final transfer?) {
+    return '${transfer.title}, ${transfer.date}';
+  }
+  if (store.plans.get(id).dataOrNull case final plan?) return plan.title;
+  if (store.budgets.get(id).dataOrNull case final budget?) {
+    final category = _nameOf(store, budget.categoryId, t);
+    return '$category, ${budget.month}, ${budget.currency}';
+  }
+  if (store.accountCurrencies.get(id).dataOrNull case final held?) {
+    return '${_nameOf(store, held.accountId, t)}, ${held.currency}';
+  }
+  if (store.occurrences.get(id).dataOrNull case final occurrence?) {
+    final plan = _nameOf(store, occurrence.planId, t);
+    return '$plan, ${occurrence.occurrenceDate}';
+  }
   return id;
 }
+
+/// The items an issue about several of them names, `Rent, 2026-10-01; Old`: the store samples the
+/// first few, and "…" says there are more. Empty for an issue that samples none. A second copy whose
+/// amount is not that of the newer record (`twins`) is named with both.
+String _sampleNames(
+  IntegrityIssue issue,
+  PrudentLocalStore store,
+  LocalLocalizations t,
+) {
+  final sample = issue.facts['sample'];
+  if (sample == null) return '';
+  final ids = sample.split(',');
+  final twins = issue.facts['twins']?.split(',');
+  final more = ids.length < int.parse(issue.facts['count'] ?? '0');
+  return [
+    for (final (i, id) in ids.indexed) _copyName(store, id, twins?[i], t),
+    if (more) '…',
+  ].join('; ');
+}
+
+String _copyName(
+  PrudentLocalStore store,
+  String id,
+  String? twin,
+  LocalLocalizations t,
+) {
+  final name = _nameOf(store, id, t);
+  final older = store.records.get(id).dataOrNull?.posting;
+  final newer = twin == null
+      ? null
+      : store.records.get(twin).dataOrNull?.posting;
+  if (older == null || newer == null) return name;
+  String amount(Posting p) =>
+      '${formatMinorUnits(p.amountMinor)} ${p.currency}';
+  return amount(older) == amount(newer)
+      ? name
+      : t.movedCopyAmounts(name, amount(older), amount(newer));
+}
+
+/// [text] without the full stop that follows the "…" of a cut list of names ([_sampleNames]): the
+/// sentences end the list with one, which is right only when the list is whole.
+String _oneStop(String text) => text.replaceFirst('; ….', '; …');
 
 /// A moment as the person's own clock reads it, `2026-11-05 14:30`: the dates beside it are ISO too.
 String _stamp(Int64 epochMs) {
@@ -218,12 +301,19 @@ String _label(String code, LocalLocalizations t) => switch (code) {
   'restore_account_number' => t.actionRestoreAccountNumber,
   'forget_account_number' => t.actionForgetAccountNumber,
   'revoke_reset' => t.actionRevokeOneReset,
+  'remove_moved_rows' => t.actionRemoveMovedRows,
+  'remove_moved_copies' => t.actionRemoveMovedCopies,
+  'keep_moved_rows' => t.actionKeepMovedRows,
   _ => t.actionUnknown(code, ''),
 };
 
 /// The title and the description of an issue, by its code. A code this build has no words for (a
 /// check a later unit adds) is still shown, named by its code, with its actions.
-(String, String) _words(String code, LocalLocalizations t) => switch (code) {
+(String, String) _words(
+  IntegrityIssue issue,
+  String names,
+  LocalLocalizations t,
+) => switch (issue.code) {
   'reference.record_account_missing' => (
     t.issueRecordAccountMissing,
     t.issueRecordAccountMissingBody,
@@ -309,7 +399,15 @@ String _label(String code, LocalLocalizations t) => switch (code) {
     t.issueGoalEntriesMissing,
     t.issueGoalEntriesMissingBody,
   ),
-  _ => (t.issueUnknown(code), t.issueUnknownBody),
+  'move_in.rows_gone' => (
+    t.issueMovedRowsGone,
+    _oneStop(t.issueMovedRowsGoneBody(issue.facts['count'] ?? '', names)),
+  ),
+  'move_in.rows_twice' => (
+    t.issueMovedRowsTwice,
+    _oneStop(t.issueMovedRowsTwiceBody(issue.facts['count'] ?? '', names)),
+  ),
+  _ => (t.issueUnknown(issue.code), t.issueUnknownBody),
 };
 
 /// Every issue code this build has words for; a test holds it to the checks the runner has.
@@ -336,4 +434,6 @@ const Set<String> wordedIssueCodes = {
   'occurrence.skipped_and_paid',
   'goal.repairs_made_apart',
   'goal.entries_missing',
+  'move_in.rows_gone',
+  'move_in.rows_twice',
 };

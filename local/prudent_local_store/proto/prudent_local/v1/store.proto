@@ -52,6 +52,8 @@ message Account {
   // this account differently are asked.
   string cleared_account_number = 9;
   repeated string cleared_while_held_by = 10;
+  // ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  int64 kept_as_of_ms = 11;
 }
 
 // Collection `account_currencies`, id H("account_currency", account_id, currency): one record per
@@ -63,6 +65,8 @@ message AccountCurrency {
   int64 opening_minor = 4;
   // Display order only; equal positions are ordered by currency code.
   int32 position = 5;
+  // ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  int64 kept_as_of_ms = 6;
 }
 
 enum CategoryDirection {
@@ -80,6 +84,8 @@ message Category {
   uint32 color_argb = 5;
   bool archived = 6;
   CategoryDirection kind = 7;
+  // ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  int64 kept_as_of_ms = 8;
 }
 
 // Where money is and how much of it: one field, so an account, a currency and an amount from two
@@ -144,17 +150,32 @@ message Record {
   // devices that each keep what the other removes are asked instead of losing both.
   // ZenMergePolicy.latest: counts made apart keep the larger. Field number pinned by merge_table_test.
   int64 kept_by_repairs = 11;
+  // ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  int64 kept_as_of_ms = 12;
+  // Local-only, not on the wire, immutable: the id this record had before its account was changed. A
+  // record a statement import wrote has an id derived from that account, so it gets a new one, and
+  // only this says that the row a move brought is still here (`MovedRows`).
+  string rekeyed_from = 13;
+  // On an imported record only, local-only, not on the wire: how many records had been made from this
+  // id by changing its account (`rekeyed_from`) when an import wrote it, so 0 for a row imported once.
+  // The next one's id counts on from here (`DerivedIds.rekeyed`), also when one of them was deleted
+  // after that import: its id would otherwise be given to another payment, and two payments would
+  // merge into one.
+  // ZenMergePolicy.latest. Field number pinned by merge_table_test.
+  int64 rekeyed_before = 14;
 }
 
-// Collection `transfers`: ONE immutable record holding both legs, so a leg can never arrive alone
-// (ADR-102). Amounts are positive, as the request carries them; the wire's two leg Records are
-// produced on read, the source leg negative.
+// Collection `transfers`: ONE record holding both legs, so a leg can never arrive alone (ADR-102).
+// Never edited, but for `kept_as_of_ms`. Amounts are positive, as the request carries them; the
+// wire's two leg Records are produced on read, the source leg negative.
 message Transfer {
   string id = 1;
   string title = 2;
   string date = 3;
   Posting source = 4;
   Posting destination = 5;
+  // ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  int64 kept_as_of_ms = 6;
 }
 
 // Collection `budgets`, id H("budget", category_id, month, currency).
@@ -164,6 +185,8 @@ message Budget {
   string month = 3;        // immutable (part of the id), YYYY-MM
   string currency = 4;     // immutable (part of the id)
   int64 amount_minor = 5;
+  // ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  int64 kept_as_of_ms = 6;
 }
 
 // Who revoked a carry-over reset, and when. One field: the time without its author is half an
@@ -284,6 +307,8 @@ message Plan {
   optional string note = 6;
   Schedule schedule = 7;
   ReminderSetting reminder = 8;
+  // ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  int64 kept_as_of_ms = 9;
 }
 
 // Collection `occurrences`, id H("occurrence", plan_id, date); stored only when it differs from the
@@ -297,6 +322,8 @@ message OccurrenceState {
   // ZenMergePolicy.earliest: read on two devices keeps the first moment. Clearing it (unread) on one
   // device against a read on another stays a question. Field number pinned by store_policies_test.
   int64 reminder_read_at_ms = 5;
+  // ZenMergePolicy.latest, see "Kept rows" at `MovedRows`. Field number pinned by merge_table_test.
+  int64 kept_as_of_ms = 6;
 }
 
 // Collection `settings`, the one record with id "settings".
@@ -305,4 +332,43 @@ message Settings {
   string main_currency = 2;
   // Moved here from Account.is_default (ADR-102): one field, so "one default" is structural.
   optional string default_account_id = 3;
+}
+
+// The ids of one collection's rows, 16 bytes each (an id is 32 hex characters), sorted.
+message MovedRowSet {
+  string collection = 1;
+  bytes ids = 2;
+}
+
+// Collection `moved_rows`, id H("moved_rows", move, part): which rows one move from an export wrote
+// (ADR-198). Two devices that each move in an export of one history cannot tell, once they sync, a
+// row the server deleted between the exports from one only the first device has; two of these lists
+// can. Written once with the move, never edited or deleted. `move` is H("move", exported_at_ms, the
+// content), so one export moved in on two devices writes the same list.
+//
+// Only a server export has one. Prudent Local's own data copy can be made from a device that left the
+// server long ago, so its time does not say how much of the server's history it knows.
+//
+// A list is cut into parts, because a sync service limits the size of one record; nothing is read
+// from a list until all its parts are here.
+//
+// KEPT ROWS. A person who keeps a row that a newer export no longer has gives that row the export's
+// time (`kept_as_of_ms`), and so does writing a row that was not there: the question is not asked
+// again for that export, and, because it is an edit of the row itself, a device that removes the row
+// without having seen it meets a delete-against-edit conflict instead of silently winning.
+message MovedRows {
+  string id = 1;
+  string move = 2;
+  int64 exported_at_ms = 3;  // the export's own time, not the move's
+  int32 part = 4;            // from 1
+  int32 parts = 5;
+  repeated MovedRowSet rows = 6;
+  // Whose export it was: H("export_owner", the server profile's creation time or its address). Only
+  // lists of one owner are compared.
+  string owner = 7;
+  // For each record of `rows` whose id was derived here (a confirmation, an imported record): its id
+  // and then the one it had in the export, 16 bytes each. A record that lost its plan or its
+  // statement key on the server is moved in under another id than before, and only this says that the
+  // two are one.
+  bytes record_sources = 8;
 }

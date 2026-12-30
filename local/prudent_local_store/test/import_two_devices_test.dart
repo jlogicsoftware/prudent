@@ -18,6 +18,7 @@ import 'package:prudent_local_store/prudent_local_store.dart';
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/imports.pb.dart' as wire;
+import 'package:prudent_proto/generated/prudent/v1/records.pb.dart' as wire;
 import 'package:test/test.dart';
 
 import 'support/imports.dart' hide ok;
@@ -125,6 +126,122 @@ void main() {
     expect(records(devices.laptop).keys.toSet(), records(devices.phone).keys.toSet());
     expect(await balance(laptop), Erste.baseNet);
     expect(await balance(phone), Erste.baseNet);
+  });
+
+  test('a row imported after a move is marked as made here, so no older export names it', () async {
+    final list = MovedRowList.write(now, DerivedIds.exportOwner('me'), const {}).single;
+    Device.ok(await laptop.store.writeAll(StoreBatch(laptop.store)..addMovedRows(list)));
+    final session = await laptop.previewed(erste, expense: food, income: income);
+    await laptop.commit(session.id, 5);
+    expect(records(devices.laptop).values.map(PrudentLocalStore.keptAsOf), List.filled(5, now));
+  });
+
+  // A row moved to another account, whose statement is then imported again, is there twice on
+  // purpose: the moved record and the row. Moving the row too makes a second record (ADR-198).
+  group('a row imported again after its record was moved, and moved too,', () {
+    late String other;
+    late String first;
+
+    Future<String> move(Importer on, String id, {int? amount}) async {
+      final r = Device.ok(on.store.records.get(id));
+      final moved = await on.ledger.updateRecord(
+        id,
+        wire.UpdateRecordRequest(
+          title: r.title,
+          amountMinor: Int64(amount ?? r.posting.amountMinor.toInt()),
+          currency: 'PLN',
+          date: r.date,
+          accountId: other,
+          categoryId: r.categoryId,
+        ),
+      );
+      return Device.ok(moved).id;
+    }
+
+    String row() =>
+        records(devices.laptop).values
+            .singleWhere((r) => r.hasImportKey() && r.posting.amountMinor == Int64(-710))
+            .id;
+
+    Future<int> inOther(Importer on) async =>
+        Device.ok(await on.ledger.accountBalances(other)).minor['PLN']!;
+
+    setUp(() async {
+      other = Device.ok(
+        await laptop.ledger.createAccount(
+          wire.CreateAccountRequest(
+            name: 'Other',
+            type: wire.AccountType.ACCOUNT_TYPE_CASH,
+            isActive: true,
+            balances: [wire.CurrencyBalance(currency: 'PLN', amountMinor: Int64.ZERO)],
+          ),
+        ),
+      ).value.id;
+      final session = await laptop.previewed(erste, expense: food, income: income);
+      await laptop.commit(session.id, 5);
+      first = await move(laptop, row());
+      final again = await laptop.previewed(erste, expense: food, income: income);
+      expect((again.acceptedRows, again.duplicateRows), (1, 4));
+      await laptop.commit(again.id, 1);
+      await devices.sync();
+      expect(await inOther(phone), -710);
+    });
+
+    test('on two devices offline is one record', () async {
+      final id = row();
+      expect(await move(laptop, id), await move(phone, id));
+      await devices.sync();
+      for (final (on, device) in [(laptop, devices.laptop), (phone, devices.phone)]) {
+        expect(await inOther(on), -1420);
+        expect(Device.ok(device.store.records.conflicts()), isEmpty);
+      }
+    });
+
+    test('never takes the id of the moved record, also after that one was deleted', () async {
+      final id = row();
+      Device.ok(await laptop.ledger.deleteRecord(first));
+      expect(await move(laptop, id), isNot(first));
+      final edited = Device.ok(phone.store.records.get(first)).deepCopy();
+      Device.ok(await phone.store.putRecord(edited..posting.amountMinor = Int64(-1500)));
+      await devices.sync();
+      for (final on in [laptop, phone]) {
+        final conflict = Device.ok(on.store.records.conflicts()).single;
+        expect((conflict.id, conflict.isDeleteConflict), (first, true));
+      }
+      final conflict = Device.ok(laptop.store.records.conflicts()).single;
+      final kept = conflict.sides.map((s) => s.value).nonNulls.first;
+      Device.ok(await laptop.store.records.resolve(first, kept));
+      await devices.sync();
+      expect(await inOther(laptop), -2210);
+      expect(await inOther(phone), -2210);
+    });
+
+    test('is moved to an id of its own when nothing says what the first was made from', () async {
+      // As after a restored copy that held the moved record alone: `rekeyed_from` is not in it.
+      final id = row();
+      final store = laptop.store;
+      final bare = Device.ok(store.records.get(first)).deepCopy()..clearRekeyedFrom();
+      Device.ok(await store.deleteRecord(first));
+      Device.ok(await store.deleteRecord(id));
+      Device.ok(await store.putRecord(bare));
+      final again = await laptop.previewed(erste, expense: food, income: income);
+      await laptop.commit(again.id, 1);
+      expect(Device.ok(store.records.get(id)).rekeyedBefore, Int64(1));
+      expect(await move(laptop, id), DerivedIds.rekeyed(id, 2));
+      expect(await inOther(laptop), -1420);
+    });
+
+    test('on a device that still has the record the other deleted, is one record', () async {
+      final id = row();
+      Device.ok(await laptop.ledger.deleteRecord(first));
+      await move(laptop, id);
+      await move(phone, id);
+      await devices.sync();
+      for (final on in [laptop, phone]) {
+        expect(await inOther(on), -710);
+        expect(Device.ok(on.store.records.conflicts()), isEmpty);
+      }
+    });
   });
 
   test(

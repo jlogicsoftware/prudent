@@ -10,6 +10,7 @@ import 'package:prudent_local_client/repository/local_data_export.dart';
 import 'package:prudent_local_store/prudent_local_store.dart'
     show
         DerivedIds,
+        ImportKey,
         IntegrityRunner,
         MoveIn,
         MoveInRefused,
@@ -17,7 +18,11 @@ import 'package:prudent_local_store/prudent_local_store.dart'
         MovedIn,
         OccurrenceState,
         PlanLedger,
-        PrudentLocalStore;
+        Posting,
+        PrudentLocalStore,
+        Record;
+import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart'
+    show AccountType, CreateAccountRequest, CurrencyBalance;
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/privacy.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart'
@@ -111,6 +116,62 @@ void main() {
       copy.records.singleWhere((r) => r.hasPlanOccurrenceId()).planOccurrenceId,
       occurrence(plan, '2026-11-12'),
     );
+  });
+
+  test('an imported payment moved, imported again and restored can be moved too (ADR-198)', () async {
+    final books = await openBooks(devices.phone.ledger);
+    Future<String> account(LocalSession on, String name) async => ok(
+      await on.ledger.createAccount(
+        CreateAccountRequest(
+          name: name,
+          type: AccountType.ACCOUNT_TYPE_CASH,
+          isActive: true,
+          balances: [CurrencyBalance(currency: 'PLN')],
+        ),
+      ),
+    ).value.id;
+    final other = await account(devices.phone, 'Other');
+    Future<String> move(LocalSession on, String id) async => ok(
+      await on.ledger.updateRecord(
+        id,
+        UpdateRecordRequest(
+          title: 'Bread',
+          amountMinor: Int64(-710),
+          currency: 'PLN',
+          date: '2026-11-10',
+          accountId: other,
+          categoryId: books.category,
+        ),
+      ),
+    ).id;
+
+    final key = ImportKey(fingerprint: 'v1:${'a' * 64}', occurrence: 1);
+    final row = Record(
+      id: DerivedIds.imported(books.account, key.fingerprint, 1),
+      title: 'Bread',
+      posting: Posting(
+        accountId: books.account,
+        currency: 'PLN',
+        amountMinor: Int64(-710),
+      ),
+      date: '2026-11-10',
+      categoryId: books.category,
+      importKey: key,
+    );
+    ok(await devices.phone.prudent.putRecord(row.deepCopy()));
+    final first = await move(devices.phone, row.id);
+    ok(await devices.phone.prudent.putRecord(row.deepCopy()..rekeyedBefore = Int64(1)));
+
+    final file = utf8.encode(jsonEncode((await copyOfPhone()).toProto3Json()));
+    final result = await MoveIn(devices.laptop.prudent).run(MoveIn.read(file));
+    expect(result, isA<MovedIn>());
+    final records = devices.laptop.prudent.records;
+    expect(ok(records.get(first)).rekeyedFrom, row.id);
+    expect(ok(records.get(row.id)).rekeyedBefore, Int64(1));
+
+    // Also when the first is deleted before the second is moved: two payments, two ids.
+    ok(await devices.laptop.ledger.deleteRecord(first));
+    expect(await move(devices.laptop, row.id), DerivedIds.rekeyed(row.id, 2));
   });
 
   test('a copy with no decided date lists no occurrence and no read mark', () async {
