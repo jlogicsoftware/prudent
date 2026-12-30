@@ -13,6 +13,33 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-195 — A bad migration is repaired forward or by restoring a dump; upgrades are proven from two old schemas
+
+**Date:** 2026-12-29. **Status:** accepted. **Addresses:** jlogicsoftware/prudent#44. **Relates to:** ADR-014, ADR-068, ADR-139, ADR-173.
+
+### Decision
+
+- **Migrations only go forward.** Prudent writes no down migration. The ways back are another migration, or a dump taken before the bad one; the procedure is `docs/persistent-environment.md` section 6. Taking dumps automatically stays jlogicsoftware/prudent#47.
+- **Two schemas are the proven starting points of an upgrade:** the first one (`20260817090000`) and the one the persistent environment was created with (`20261009090000`, the newest migration in git on 2026-10-22). `PocDataMigrationTest` runs every later migration, one at a time, over synthetic data, and after each compares every old value and every balance with literal amounts. `PocDataReadTest` starts today's application on the second and reads the result through the API.
+- **A third starting point guards only what comes next:** the newest schema of today (`20261208091932`), with imported records and their keys, a bank number, category kinds and import sessions, which the other two cannot hold. No migration follows it yet, so it proves nothing about the past.
+- **A migration that is meant to change old data declares it in that test, in the same commit**, at its own version and as literal values; the class's Javadoc says how. A balance that has to change needs an ADR.
+- **A migration that adds a column to a table holding data states in that test what the old rows get.** The test fails on a column it does not know, unless the table is empty at that starting point; the third one has rows in every Prudent table, but jZen's own tables other than `users` can be empty.
+- **A database created before 2026-08-30 is not supported.** Flyway refuses it, and that is wanted (below).
+
+### What this supersedes, and why
+
+- Nothing is reversed. ADR-014 changed what a stored balance means without saying what happens to databases that already held one → **completed.** *Why:* `prudent_account_balance.amount_minor` was answered as the balance from `f7cf71b` (2026-08-17) until `4743cb4` (2026-08-18), and is the opening amount since; nothing converted it. The first persistent database is of 2026-10-22, so no deployed one held the old meaning. A local one could, and is refused: `f66da76` (2026-08-30) edited a comment in the first migration, which changed its checksum.
+
+### Consequence
+
+- **An old schema cannot be built with a Flyway target alone.** Flyway runs repeatables under a target too, and `R__prudent_row_level_security` names tables that later migrations create, so it fails on a schema older than `20261114090000`. The test skips the missing tables. A deploy has no target and is not affected. jZen's ADR-100 forbids such a repeatable for itself; Prudent's is unchanged here.
+- **A restore needs one right taken back by hand.** The restored `flyway_schema_history` gets the default rights of `zen_runtime`; jZen's `R__identity_application_role` revokes them, but does not run again. Of all rights on tables, sequences and functions it was the only difference. The procedure revokes it in the restore's own transaction.
+- **A restore undoes erasures made after the dump**, so the procedure repeats them, and a dump keeps an erased person's data until it is deleted.
+- **Verified:** the server suite, 1387 tests, 0 failures, ten of them new. The new tests were seen to fail on eight planted migrations (an opening amount moved by one cent, a changed row with equal balances, a wrong default, an undeclared column; for the third starting point, changed import keys, a lost bank number, deleted import rows, a dropped column), each named by version. The failure of a plain target at `20261009090000` was seen, and that `20261114090000` works. A dump, an upgrade, the older build's refusal, two restores and the refusal of damaged dumps were rehearsed in local containers of Supabase's Postgres image.
+- **Not verified:** no copy of the real database was tested, and nothing was run on Supabase or the deployed service. How to stop the service, and the repeated erasure, were not tried. The tests connect as the owner, so they do not notice a lost row-level policy (`PrudentRowLevelSecurityTest` does); nor do they compare constraints and triggers, so a migration that drops one passes them.
+
+---
+
 ## ADR-194 — CI has no macOS job; Prudent Local's Apple builds are run on a Mac
 
 **Date:** 2026-12-28. **Status:** accepted. **Supersedes in part:** ADR-124 (its `macos-runner`). **Decided by:** the owner.
