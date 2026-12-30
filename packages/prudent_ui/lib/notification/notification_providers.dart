@@ -40,7 +40,8 @@ final reminderNotificationClockProvider = Provider<DateTime Function()>((ref) =>
 ///
 /// It is listened to by the signed-in shell, so it runs each time the signed-in shell is built —
 /// a sign-in, a launch with a saved session, and the first launch after an app update, which is
-/// when what an older version scheduled is replaced — and is dropped on sign-out. It runs again
+/// when what an older version scheduled is replaced — and is dropped on sign-out, when the
+/// server-connected app also cancels what was scheduled (`PersonScope`, ADR-197). It runs again
 /// whenever [reminderScheduleRevisionProvider] changes: an occurrence skipped, restored or
 /// confirmed, a plan edited or deleted, a confirming record removed. Every pass computes the whole
 /// wanted set from what the server says now and reconciles to it, so a pass never needs to know what
@@ -78,4 +79,4 @@ final reminderNotificationSyncProvider = FutureProvider.autoDispose<ReminderNoti
     locale: locale.toLanguageTag(),
   );
   return ref.read(reminderNotificationSchedulerProvider).reconcile(notifications);
-});
+}, dependencies: [prudentRepositoryProvider]);

@@ -5,6 +5,7 @@ import 'package:zen_ui_navigation/zen_ui_navigation.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
+import 'auth/person_scope.dart';
 import 'l10n/pl_identity_delegate.dart';
 import 'package:prudent_ui/l10n/pl_navigation_delegate.dart';
 import 'package:prudent_ui/l10n/pl_widgets_delegate.dart';
@@ -47,6 +48,8 @@ class PrudentApp extends ConsumerWidget {
       supportedLocales: [for (final tag in prudentSupportedLocales) Locale(tag)],
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
+      // Above the Navigator, so that every route reads the signed-in person's own data (ADR-197).
+      builder: (_, child) => PersonScope(child: child!),
       home: const ZenAuthLinkListener(child: AppRoot()),
     );
   }

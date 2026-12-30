@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zen_core/zen_core.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/budgets.pb.dart';
+import '../drop_read.dart';
 import '../providers.dart';
 
 /// The four things a person can do to a budget: set one, remove one, reset a category's
@@ -77,11 +78,14 @@ class BudgetActions {
       final result = await write();
       result.fold((_) => null, (error) => throw error);
     } finally {
-      _ref.invalidate(budgetSummaryProvider);
-      _ref.invalidate(budgetsProvider);
-      _ref.invalidate(budgetResetsProvider);
+      _ref.dropRead(budgetSummaryProvider);
+      _ref.dropRead(budgetsProvider);
+      _ref.dropRead(budgetResetsProvider);
     }
   }
 }
 
-final budgetActionsProvider = Provider<BudgetActions>(BudgetActions.new);
+final budgetActionsProvider = Provider<BudgetActions>(
+  BudgetActions.new,
+  dependencies: [prudentRepositoryProvider],
+);

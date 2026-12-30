@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/imports.pb.dart';
+import '../drop_read.dart';
 import '../providers.dart';
 import 'import_result.dart';
 import 'import_review.dart';
@@ -19,7 +20,7 @@ final openImportSessionsProvider = FutureProvider.autoDispose<List<ImportSession
           s.state == ImportSessionState.IMPORT_SESSION_STATE_PREVIEWED)
         s,
   ];
-});
+}, dependencies: [prudentRepositoryProvider]);
 
 /// Uploads a statement and opens a session (the parse phase). The bytes go to the server once and
 /// are not kept here; the answer is a session id the review screen loads by.
@@ -42,12 +43,15 @@ class ImportStarter {
             ),
           ),
     );
-    _ref.invalidate(openImportSessionsProvider);
+    _ref.dropRead(openImportSessionsProvider);
     return session;
   }
 }
 
-final importStarterProvider = Provider<ImportStarter>(ImportStarter.new);
+final importStarterProvider = Provider<ImportStarter>(
+  ImportStarter.new,
+  dependencies: [prudentRepositoryProvider],
+);
 
 /// One import session under review: the session, its held rows, and the decisions made on them.
 ///
@@ -143,6 +147,7 @@ class ImportReviewNotifier extends AsyncNotifier<ImportReview> {
               CommitImportSessionRequest(confirmedAcceptedRows: confirmed),
             ),
       );
+      if (!ref.mounted) return;
       state = AsyncData(ImportReview(session: session, rows: const []));
       _invalidateLedgerFigures();
     });
@@ -153,8 +158,9 @@ class ImportReviewNotifier extends AsyncNotifier<ImportReview> {
     final session = unwrapImportResult(
       await ref.read(prudentRepositoryProvider).discardImportSession(sessionId),
     );
+    if (!ref.mounted) return;
     state = AsyncData(ImportReview(session: session, rows: const []));
-    ref.invalidate(openImportSessionsProvider);
+    ref.dropRead(openImportSessionsProvider);
   });
 
   /// Runs a request that ends the session, keeping this notifier alive until it has answered. The
@@ -172,13 +178,13 @@ class ImportReviewNotifier extends AsyncNotifier<ImportReview> {
   void _invalidateLedgerFigures() {
     // Records were written to one account: its balance, the lists, the budgets, the analytics and the
     // free money for goals all moved. Same set an account's deletion with its records refreshes.
-    ref.invalidate(accountsProvider);
-    ref.invalidate(recordsProvider);
-    ref.invalidate(budgetSummaryProvider);
-    ref.invalidate(spendByCategoryProvider);
-    ref.invalidate(spendByPeriodProvider);
-    ref.invalidate(goalFreeMoneyProvider);
-    ref.invalidate(openImportSessionsProvider);
+    ref.dropRead(accountsProvider);
+    ref.dropRead(recordsProvider);
+    ref.dropRead(budgetSummaryProvider);
+    ref.dropRead(spendByCategoryProvider);
+    ref.dropRead(spendByPeriodProvider);
+    ref.dropRead(goalFreeMoneyProvider);
+    ref.dropRead(openImportSessionsProvider);
   }
 }
 
@@ -189,6 +195,7 @@ final importReviewProvider = AsyncNotifierProvider.autoDispose
     .family<ImportReviewNotifier, ImportReview, String>(
       ImportReviewNotifier.new,
       retry: _never,
+      dependencies: [prudentRepositoryProvider],
     );
 
 Duration? _never(int retryCount, Object error) => null;

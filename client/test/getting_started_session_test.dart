@@ -188,8 +188,6 @@ void main() {
     await container.read(identitySessionStoreProvider.notifier).logout();
     await tester.pumpAndSettle();
     haveAccounts = true;
-    // The app keeps the list alice read; bob's own is what this test is about.
-    container.invalidate(accountsProvider);
     await signIn(tester, container, 'bob');
     answer.complete();
     await saved;
