@@ -37,6 +37,7 @@ export 'src/integrity/checks/entries_missing_check.dart';
 export 'src/integrity/checks/envelope_below_zero_check.dart';
 export 'src/integrity/checks/held_currency_check.dart';
 export 'src/integrity/checks/live_reset_slot_check.dart';
+export 'src/integrity/checks/moved_and_kept_check.dart';
 export 'src/integrity/checks/moved_rows_gone_check.dart';
 export 'src/integrity/checks/occurrence_skipped_and_paid_check.dart';
 export 'src/integrity/checks/repairs_made_apart_check.dart';
