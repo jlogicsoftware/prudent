@@ -156,11 +156,18 @@ message Record {
   // record a statement import wrote has an id derived from that account, so it gets a new one, and
   // only this says that the row a move brought is still here (`MovedRows`).
   string rekeyed_from = 13;
+  // On an imported record only, local-only, not on the wire: how many records had been made from this
+  // id by changing its account (`rekeyed_from`) when an import wrote it, so 0 for a row imported once.
+  // The next one's id counts on from here (`DerivedIds.rekeyed`), also when one of them was deleted
+  // after that import: its id would otherwise be given to another payment, and two payments would
+  // merge into one.
+  // ZenMergePolicy.latest. Field number pinned by merge_table_test.
+  int64 rekeyed_before = 14;
 }
 
-// Collection `transfers`: ONE immutable record holding both legs, so a leg can never arrive alone
-// (ADR-102). Amounts are positive, as the request carries them; the wire's two leg Records are
-// produced on read, the source leg negative.
+// Collection `transfers`: ONE record holding both legs, so a leg can never arrive alone (ADR-102).
+// Never edited, but for `kept_as_of_ms`. Amounts are positive, as the request carries them; the
+// wire's two leg Records are produced on read, the source leg negative.
 message Transfer {
   string id = 1;
   string title = 2;
@@ -346,9 +353,9 @@ message MovedRowSet {
 // from a list until all its parts are here.
 //
 // KEPT ROWS. A person who keeps a row that a newer export no longer has gives that row the export's
-// time (`kept_as_of_ms`), and so does writing a row that was not there: the question is not asked again for that export, and, because it is an edit
-// of the row itself, a device that removes the row without having seen it meets a
-// delete-against-edit conflict instead of silently winning.
+// time (`kept_as_of_ms`), and so does writing a row that was not there: the question is not asked
+// again for that export, and, because it is an edit of the row itself, a device that removes the row
+// without having seen it meets a delete-against-edit conflict instead of silently winning.
 message MovedRows {
   string id = 1;
   string move = 2;

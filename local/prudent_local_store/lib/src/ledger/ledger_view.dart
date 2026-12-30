@@ -234,6 +234,9 @@ final class LedgerView {
     for (final side in goalConflicts[id]?.sides ?? const <ZenConflictSide<Goal>>[]) ?side.value,
   ];
 
+  /// Whether a record with [id] exists on any device's side: shown, or one side of a conflict.
+  bool recordExists(String id) => records.containsKey(id) || recordConflicts.containsKey(id);
+
   /// Whether a plan with [id] exists on any device's side: shown, or one side of a conflict.
   bool planExists(String id) => plans.containsKey(id) || planConflicts.containsKey(id);
 

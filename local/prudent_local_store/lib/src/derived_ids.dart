@@ -81,8 +81,31 @@ abstract final class DerivedIds {
   }
 
   /// The record an imported record becomes when its account is changed: two devices that both move it
-  /// write one record, and two different accounts are a conflict on it.
-  static String rekeyed(String recordId) => _derive('rekeyed', [recordId]);
+  /// write one record, and two different accounts are a conflict on it. A statement can be imported
+  /// again after that and moved again, which is another payment: the [nth] record made from
+  /// [recordId] has an id of its own, derived from the one before.
+  static String rekeyed(String recordId, [int nth = 1]) {
+    if (nth < 1) throw ArgumentError.value(nth, 'nth', 'counts from 1');
+    var id = recordId;
+    for (var i = 0; i < nth; i++) {
+      id = _derive('rekeyed', [id]);
+    }
+    return id;
+  }
+
+  /// The highest n for which a record with the id [rekeyed] of [recordId] [exists]; 0 for none. Found
+  /// by the ids and not by `Record.rekeyed_from`, which a restored data copy can lack. The search
+  /// starts after [from] and ends when three ids in a row are free: records made in between can have
+  /// been deleted.
+  static int lastRekeyed(String recordId, bool Function(String id) exists, {int from = 0}) {
+    var id = recordId;
+    var last = from;
+    for (var n = 1; n <= last + 3; n++) {
+      id = rekeyed(id);
+      if (n > last && exists(id)) last = n;
+    }
+    return last;
+  }
 
   /// Whose export a list came from (ADR-198), from what the server's profile says of the account.
   static String exportOwner(String identity) {

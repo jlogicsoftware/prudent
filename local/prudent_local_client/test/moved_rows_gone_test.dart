@@ -160,11 +160,15 @@ void main() {
     final (app, devices) = await openIssues(tester, _deletedOnTheServer);
     final store = devices.phone.prudent;
     await app.tapText(l.issueMovedRowsGone);
-    expect(find.text(l.issueMovedRowsGoneBody('7', names)), findsOneWidget);
+    // No full stop after the "…" that ends a cut list.
+    String cut(String text) => text.replaceFirst('….', '…');
+    final body = cut(l.issueMovedRowsGoneBody('7', names));
+    expect(body, contains('2026-11-04; … If you deleted them'));
+    expect(find.text(body), findsOneWidget);
 
     await press(app, l.actionRemoveMovedRows);
     expect(find.text(l.confirmRemoveMovedRowsTitle), findsOneWidget);
-    expect(find.text(l.confirmRemoveMovedRowsBody(names)), findsOneWidget);
+    expect(find.text(cut(l.confirmRemoveMovedRowsBody(names))), findsOneWidget);
     await app.tapText(s.cancelButton);
     expect(store.accounts.list().dataOrNull, hasLength(2));
 
@@ -212,6 +216,51 @@ void main() {
   });
 
   for (final tag in ['en', 'uk', 'pl']) {
+    testWidgets('a second copy with another amount shows both in $tag', (
+      tester,
+    ) async {
+      final locale = Locale(tag);
+      final l = lookupLocalLocalizations(locale);
+      final s = tag == 'pl'
+          ? PlStoreLocalizations()
+          : lookupStoreLocalizations(locale);
+      final devices = await twoDevices(tester);
+      await tester.runAsync(() async {
+        await _movedOnTheServer(devices);
+        final store = devices.phone.prudent;
+        final copy = store.records.list().dataOrNull!.singleWhere(
+          (r) => r.hasImportKey(),
+        );
+        ok(
+          await store.putRecord(
+            copy.deepCopy()..posting.amountMinor = Int64(-1100),
+          ),
+        );
+      });
+      final app = await LocalAppHarness.pump(
+        tester,
+        devices.phone,
+        locale: locale,
+      );
+      await app.tapText(s.reviewButton);
+      await app.tapText(l.issueMovedRowsTwice);
+      final name = l.movedCopyAmounts(
+        'Bread 1, 2026-11-01',
+        '-11.00 PLN',
+        '-1.00 PLN',
+      );
+      final note = '\n\n${l.movedCopyAmountsNote}';
+      expect(
+        find.text('${l.issueMovedRowsTwiceBody('1', name)}$note'),
+        findsOneWidget,
+      );
+      await press(app, l.actionRemoveMovedCopies);
+      expect(
+        find.text('${l.confirmRemoveMovedCopiesBody(name)}$note'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets(
       'kept here and deleted elsewhere is a conflict in $tag that says '
       'which export the item was checked against',

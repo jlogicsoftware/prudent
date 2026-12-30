@@ -395,7 +395,7 @@ final class PrudentLocalStore {
       }
       return _randomId(v);
     },
-    immutable: const ['correction', 'planLink', 'importKey', 'rekeyedFrom'],
+    immutable: const ['correction', 'planLink', 'importKey', 'rekeyedFrom', 'rekeyedBefore'],
     onUpdate: (current, next) =>
         current.hasCorrection() &&
             !_onlyKeptOnceMore(current, next) &&
@@ -581,15 +581,17 @@ final class PrudentLocalStore {
 /// consumed in ADR-114), which keeps the whole earlier version, so the author is never taken from
 /// the other device than the time beside it.
 ///
-/// Three policies are not same-intent times: an envelope entry's place in the history keeps the later
+/// Four policies are not same-intent times: an envelope entry's place in the history keeps the later
 /// of two numbers (ADR-141), a correction's count of the repairs that kept it the larger (ADR-148),
-/// and the mark of a row kept against a newer export the later (ADR-198). Nobody chose any of them,
-/// so there is nothing to ask a person.
+/// an imported record's count of those made from it the larger, and the mark of a row kept against a
+/// newer export the later (ADR-198). Nobody chose any of them, so there is nothing to ask a person.
 abstract final class StorePolicies {
   /// `Record.kept_by_repairs`: a correction kept by repairs on two devices keeps the larger count.
   /// The policy settles two counts only; a delete that has not seen a count is still a conflict.
   static final Map<int, ZenMergePolicy> records = {
     _tag(Record(), 'keptByRepairs'): ZenMergePolicy.latest,
+    // Two devices that import one row again may have seen different numbers of moves (ADR-198).
+    _tag(Record(), 'rekeyedBefore'): ZenMergePolicy.latest,
     ..._kept(Record()),
   };
 

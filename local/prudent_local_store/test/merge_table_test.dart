@@ -569,31 +569,34 @@ void main() {
       }
     });
 
-    test('a correction counted as kept a different number of times on two devices keeps the larger, '
-        'with no question', () async {
-      final ledger = await Fixtures.ledger(devices.laptop);
-      final correction = Device.ok(
-        await devices.laptop.store.putRecord(
-          Fixtures.record(devices.laptop.store, accountId: ledger.account.id, amount: 300)
-            ..correction = CorrectionIntent(targetMinor: Int64(10300)),
-        ),
-      );
-      await devices.sync();
-      Future<void> keep(Device on, int times) async {
-        for (var i = 0; i < times; i++) {
-          final read = Device.ok(on.store.records.get(correction.id));
-          Device.ok(await on.store.putRecord(read.deepCopy()..keptByRepairs += 1));
+    test(
+      'a correction counted as kept a different number of times on two devices keeps the larger, '
+      'with no question',
+      () async {
+        final ledger = await Fixtures.ledger(devices.laptop);
+        final correction = Device.ok(
+          await devices.laptop.store.putRecord(
+            Fixtures.record(devices.laptop.store, accountId: ledger.account.id, amount: 300)
+              ..correction = CorrectionIntent(targetMinor: Int64(10300)),
+          ),
+        );
+        await devices.sync();
+        Future<void> keep(Device on, int times) async {
+          for (var i = 0; i < times; i++) {
+            final read = Device.ok(on.store.records.get(correction.id));
+            Device.ok(await on.store.putRecord(read.deepCopy()..keptByRepairs += 1));
+          }
         }
-      }
 
-      await keep(devices.laptop, 1);
-      await keep(devices.phone, 2);
-      await devices.sync();
-      for (final device in devices.both) {
-        expect(Device.ok(device.store.records.conflicts()), isEmpty);
-        expect(Device.ok(device.store.records.get(correction.id)).keptByRepairs.toInt(), 2);
-      }
-    });
+        await keep(devices.laptop, 1);
+        await keep(devices.phone, 2);
+        await devices.sync();
+        for (final device in devices.both) {
+          expect(Device.ok(device.store.records.conflicts()), isEmpty);
+          expect(Device.ok(device.store.records.get(correction.id)).keptByRepairs.toInt(), 2);
+        }
+      },
+    );
 
     test('the policies are declared on exactly those fields', () {
       Map<int, ZenMergePolicy> kept(GeneratedMessage row) => {
@@ -601,6 +604,7 @@ void main() {
       };
       expect(StorePolicies.records, {
         tagOf(Record(), 'keptByRepairs'): ZenMergePolicy.latest,
+        tagOf(Record(), 'rekeyedBefore'): ZenMergePolicy.latest,
         ...kept(Record()),
       });
       expect(StorePolicies.accounts, kept(Account()));
@@ -634,6 +638,7 @@ void main() {
       expect(tagOf(Category(), 'keptAsOfMs'), 8);
       expect(tagOf(Record(), 'keptAsOfMs'), 12);
       expect(tagOf(Record(), 'rekeyedFrom'), 13);
+      expect(tagOf(Record(), 'rekeyedBefore'), 14);
       expect(tagOf(Transfer(), 'keptAsOfMs'), 6);
       expect(tagOf(Budget(), 'keptAsOfMs'), 6);
       expect(tagOf(Plan(), 'keptAsOfMs'), 9);

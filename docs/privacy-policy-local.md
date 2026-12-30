@@ -37,6 +37,7 @@ Everything Prudent Local knows, in the app's own data directory:[^boot]
 | Reminder notifications the app has scheduled | With the operating system. Their text has the plan's title and no amount, and a title can show on a lock screen[^notify] |
 | Whether the notification permission was already refused | One flag in the app's preferences[^notify] |
 | This device's name: the computer's or phone's host name (for example "my-laptop"), or the operating system's name if it has none | Inside the encrypted store, written into **every record** this device saves, and so **synced to and shown on your other devices** when two devices disagree about a record. It travels encrypted like the rest: the sync service cannot read it[^devicename] |
+| After you move a server account in: when the copy was made, a digest that tells one server account from another, and the internal ids of what it brought in | Inside the encrypted store, and synced to your other devices like the ledger[^movedrows] |
 
 **Where the store key is kept**, by platform:[^key]
 
@@ -215,6 +216,7 @@ It leaves out:
 - the dates of a plan that nobody decided anything about, which the app works out from the plan's
   schedule each time and never stores (a ledger rebuilt from the copy works them out again);
 - an import you have not finished (its rows never leave the device);
+- what "Move my data in" keeps to compare two copies (below);
 - the device names written into records (above), and any disagreement between devices that has not
   been settled: a disputed record is copied as this device shows it;
 - balances, budget summaries, goal progress and analytics, which are calculated from the rest.

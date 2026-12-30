@@ -24,16 +24,20 @@ import '../store_snapshot.dart';
 /// - **Only exports of one server account are compared** ([MovedRowList.owner]), by the server's own
 ///   time. Prudent Local's data copy has no list, because its time does not say how much of the
 ///   server's history it knows.
-/// - **Only complete lists are compared**, and a list never changes, so a sync that is half done can
-///   show too few rows, never a row wrongly.
+/// - **Only complete lists are compared**, and a list never changes, so a row the newest export has is
+///   never named. A list can be here before its rows: until the newer form of a record arrives, its
+///   older form reads as a deleted row and not as a copy.
 /// - **What goes with a row is named with it**: the currencies of an account and the states of a plan,
 ///   those added on a device included. Kept or removed, they are answered for together.
-/// - **A row in conflict is left to its conflict**, and so are its account and everything on that
-///   account: kept without the disputed row, they could lose it to a removal elsewhere.
+/// - **A row in conflict is left to its conflict**, and so is every account, plan and category that
+///   any side of it names, with everything on that account or plan: whichever side the person
+///   chooses, what it names must still be there.
 /// - **A record that two exports have under two ids is here twice**, not deleted: a payment whose plan
 ///   was deleted, an imported record moved to another account. The older form is a copy while the
 ///   newer one is here; that is an issue of its own, whose one answer is to remove the copy, because
 ///   keeping both counts the money twice. Once the newer form is gone the older is an ordinary row.
+///   An id means what the newest list that has it says: a statement imported again on the server puts
+///   another record under the id the moved one had, and that is no copy.
 final class MovedRowsGoneCheck implements IntegrityCheck {
   const MovedRowsGoneCheck();
 
@@ -52,6 +56,12 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
           if (gone.rows.where((r) => r.kind == kind).length case final n when n > 0)
             kind.collection: '$n',
         'sample': gone.rows.take(sampleSize).map((r) => r.id).join(','),
+        // The app shows both amounts where they differ: removing the older form loses its own.
+        if (gone.copies) ...{
+          'twins': gone.rows.take(sampleSize).map((r) => r.twin!.id).join(','),
+          if (gone.rows.where((r) => r.amountDiffers).length case final n when n > 0)
+            'amounts_differ': '$n',
+        },
       };
       final remove = IntegrityAction.now(
         gone.copies ? 'remove_moved_copies' : 'remove_moved_rows',
@@ -82,13 +92,14 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
     for (final list in MovedRowList.read(snapshot.movedRows.values)) {
       (byOwner[list.owner] ??= []).add(list);
     }
-    final disputed = <_Kind, Set<String>>{};
-    bool settled(_Kind kind, String id) =>
-        !(disputed[kind] ??= _disputed(kind.of(store))).contains(id);
-    final rekeyed = {
-      for (final record in snapshot.records.values)
-        if (record.rekeyedFrom.isNotEmpty) record.rekeyedFrom: record,
-    };
+    final conflicts = <_Kind, Map<String, List<GeneratedMessage>>>{};
+    Map<String, List<GeneratedMessage>> disputed(_Kind kind) =>
+        conflicts[kind] ??= _disputed(kind.of(store));
+    // Several, when a record was moved, imported again and moved again.
+    final rekeyed = <String, List<Record>>{};
+    for (final record in snapshot.records.values) {
+      if (record.rekeyedFrom.isNotEmpty) (rekeyed[record.rekeyedFrom] ??= []).add(record);
+    }
     final out = <_Gone>[];
     for (final lists in byOwner.values) {
       final latest = lists.map((l) => l.exportedAtMs).reduce((a, b) => a > b ? a : b);
@@ -96,7 +107,7 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
       if (older.isEmpty) continue;
       final newest = lists.where((l) => l.exportedAtMs == latest).toList()
         ..sort((a, b) => a.move.compareTo(b.move));
-      final (:copies, forms: twofold) = _copies(lists, snapshot, rekeyed, settled);
+      final (:copies, forms: twofold) = _copies(lists, snapshot, rekeyed, disputed);
       var gone = <_Row>[];
       for (final kind in _Kind.values) {
         final live = kind.live(snapshot);
@@ -104,12 +115,12 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
         for (final id in listed.toList()..sort()) {
           if (newest.any((l) => l.rows[kind.collection]?.contains(id) ?? false)) continue;
           if (kind == _Kind.records && twofold.contains(id)) continue;
-          final row = live[id] ?? (kind == _Kind.records ? rekeyed[id] : null);
-          if (row == null) continue;
-          // A state that skips nothing holds at most a read mark, which is not worth a question.
-          if (row is OccurrenceState && !row.skipped) continue;
-          if (PrudentLocalStore.keptAsOf(row) >= latest) continue;
-          gone.add(_Row(kind, row.getField(1) as String, row));
+          for (final row in [?live[id], if (kind == _Kind.records) ...?rekeyed[id]]) {
+            // A state that skips nothing holds at most a read mark, which is not worth a question.
+            if (row is OccurrenceState && !row.skipped) continue;
+            if (PrudentLocalStore.keptAsOf(row) >= latest) continue;
+            gone.add(_Row(kind, row.getField(1) as String, row));
+          }
         }
       }
       final named = {for (final row in gone) row.id};
@@ -120,7 +131,7 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
         for (final o in snapshot.occurrences.values)
           if (named.contains(o.planId) && !named.contains(o.id)) _Row(_Kind.occurrences, o.id, o),
       ]);
-      gone = _withoutDisputed(gone, snapshot, settled);
+      gone = _withoutDisputed(gone, disputed, store);
       // Copies first: one of them can be all that still uses an account the other issue names.
       if (copies.isNotEmpty) out.add(_Gone(newest.first, copies, copies: true));
       if (gone.isNotEmpty) out.add(_Gone(newest.first, gone, copies: false));
@@ -134,21 +145,29 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
   static ({List<_Row> copies, Set<String> forms}) _copies(
     List<MovedRowList> lists,
     StoreSnapshot snapshot,
-    Map<String, Record> rekeyed,
-    bool Function(_Kind kind, String id) settled,
+    Map<String, List<Record>> rekeyed,
+    Map<String, List<GeneratedMessage>> Function(_Kind kind) disputed,
   ) {
     // Id in the export → each id it was moved in under → the time of the newest list that has it. Only
     // a record some list gave an id of its own can have two.
     final forms = <String, Map<String, int>>{};
+    // Whose id a derived one is now: the source the newest list that has it gives.
+    final owners = <String, ({int at, String source})>{};
     for (final list in lists) {
-      for (final source in list.recordSources.values) {
+      for (final MapEntry(key: id, value: source) in list.recordSources.entries) {
         forms[source] ??= {};
+        final known = owners[id];
+        if (known == null || known.at < list.exportedAtMs) {
+          owners[id] = (at: list.exportedAtMs, source: source);
+        }
       }
     }
     if (forms.isEmpty) return (copies: const [], forms: const {});
     for (final list in lists) {
       for (final id in list.rows['records'] ?? const <String>{}) {
-        final times = forms[list.sourceOf(id)];
+        final source = list.sourceOf(id);
+        if ((owners[id]?.source ?? source) != source) continue;
+        final times = forms[source];
         if (times != null) times[id] = max(times[id] ?? 0, list.exportedAtMs);
       }
     }
@@ -158,42 +177,44 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
       if (times.length < 2) continue;
       final live = [
         for (final MapEntry(key: id, value: at) in times.entries)
-          if (snapshot.records[id] ?? rekeyed[id] case final record?) (at: at, record: record),
+          for (final record in [?snapshot.records[id], ...?rekeyed[id]]) (at: at, record: record),
       ]..sort((a, b) => b.at.compareTo(a.at));
       final calm =
-          times.keys.every((id) => settled(_Kind.records, id)) &&
-          live.every((form) => settled(_Kind.records, form.record.id));
-      if (calm && live.length < 2) continue;
+          !times.keys.any(disputed(_Kind.records).containsKey) &&
+          !live.any((form) => disputed(_Kind.records).containsKey(form.record.id));
+      final older = live.where((form) => form.at < live.first.at);
+      if (calm && older.isEmpty) continue;
       twofold.addAll(times.keys);
       if (!calm) continue;
-      for (final form in live.skip(1)) {
-        if (form.at == live.first.at) continue;
+      for (final form in older) {
         copies.add(_Row(_Kind.records, form.record.id, form.record, twin: live.first.record));
       }
     }
-    copies.sort((a, b) => a.id.compareTo(b.id));
+    // Those whose amount would be lost first: the issue names only the first few.
+    copies.sort(
+      (a, b) =>
+          a.amountDiffers == b.amountDiffers ? a.id.compareTo(b.id) : (a.amountDiffers ? -1 : 1),
+    );
     return (copies: copies, forms: twofold);
   }
 
-  /// [gone] without what is in conflict and without the accounts and plans a row in conflict belongs
-  /// to, with everything on them.
+  /// [gone] without what is in conflict and without the accounts, plans and categories any side of a
+  /// conflict is on, belongs to or is filed under (the default account of the settings too), with
+  /// everything on those accounts and plans.
   static List<_Row> _withoutDisputed(
     List<_Row> gone,
-    StoreSnapshot snapshot,
-    bool Function(_Kind kind, String id) settled,
+    Map<String, List<GeneratedMessage>> Function(_Kind kind) disputed,
+    PrudentLocalStore store,
   ) {
+    if (gone.isEmpty) return gone;
     final held = <String>{
-      for (final row in gone)
-        if (!settled(row.kind, row.id)) row.id,
-      for (final kind in const [
-        _Kind.records,
-        _Kind.transfers,
-        _Kind.plans,
-        _Kind.accountCurrencies,
-        _Kind.occurrences,
-      ])
-        for (final MapEntry(key: id, value: row) in kind.live(snapshot).entries)
-          if (!settled(kind, id)) ..._parents(row),
+      for (final kind in _Kind.values)
+        for (final MapEntry(key: id, value: sides) in disputed(kind).entries) ...[
+          id,
+          for (final side in sides) ...[..._parents(side), ?_categoryOf(side)],
+        ],
+      for (final side in _disputed(store.settings).values.expand((sides) => sides))
+        (side as Settings).defaultAccountId,
     };
     return _spread(gone, held, (_) => const {});
   }
@@ -230,28 +251,48 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
 
   /// What [row] is a part of: the accounts and account currencies its money is on, or its plan.
   static Iterable<String> _parents(GeneratedMessage row) => switch (row) {
-    Record(:final posting) || Plan(:final posting) => _posted([posting]),
-    Transfer(:final source, :final destination) => _posted([source, destination]),
     AccountCurrency(:final accountId) => [accountId],
     OccurrenceState(:final planId) => [planId],
+    _ => [
+      for (final p in _postings(row)) ...[
+        p.accountId,
+        DerivedIds.accountCurrency(p.accountId, p.currency),
+      ],
+    ],
+  };
+
+  static List<Posting> _postings(GeneratedMessage row) => switch (row) {
+    Record(:final posting) || Plan(:final posting) => [posting],
+    Transfer(:final source, :final destination) => [source, destination],
     _ => const [],
   };
 
-  static Iterable<String> _posted(List<Posting> postings) => [
-    for (final p in postings) ...[p.accountId, DerivedIds.accountCurrency(p.accountId, p.currency)],
-  ];
+  /// The category [row] is filed under.
+  static String? _categoryOf(GeneratedMessage row) => switch (row) {
+    Record() => row.hasCategoryId() ? row.categoryId : null,
+    Plan(:final categoryId) ||
+    Budget(:final categoryId) ||
+    BudgetCarryOverReset(:final categoryId) => categoryId,
+    _ => null,
+  };
 
-  static Set<String> _disputed(ZenCollection<GeneratedMessage> collection) =>
-      switch (collection.conflicts()) {
-        ZenSuccess(:final data) => {for (final conflict in data) conflict.id},
-        // The snapshot has just read this collection, so this is not reached; nothing is offered
-        // about a collection that cannot be read.
-        ZenFailure(:final error) => throw StateError('conflicts of ${collection.name}: $error'),
-      };
+  /// Each record of [collection] in conflict, with every value a side of it holds. What the store
+  /// shows is one of them, so reading only that would miss what the person may yet choose.
+  static Map<String, List<GeneratedMessage>> _disputed(
+    ZenCollection<GeneratedMessage> collection,
+  ) => switch (collection.conflicts()) {
+    ZenSuccess(:final data) => {
+      for (final conflict in data) conflict.id: [for (final side in conflict.sides) ?side.value],
+    },
+    // The snapshot has just read this collection, so this is not reached; nothing is offered
+    // about a collection that cannot be read.
+    ZenFailure(:final error) => throw StateError('conflicts of ${collection.name}: $error'),
+  };
 
   /// Deletes the rows of [gone] as one write, and the default-account setting that names one. An
   /// account, a currency or a category that something not in [gone] still uses stays, as the ledger
-  /// refuses to delete one, with everything on it ([_spread]), and stays in the issue; refused when nothing else is left to remove.
+  /// refuses to delete one, with everything on it ([_spread]), and stays in the issue; refused when
+  /// nothing else is left to remove.
   static Future<ZenResult<Object?>> _remove(PrudentLocalStore store, _Gone gone) {
     final StoreSnapshot snapshot;
     switch (StoreSnapshot.read(store)) {
@@ -260,11 +301,11 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
       case ZenFailure(:final error):
         return Future.value(ZenResult.err(error));
     }
-    final rows = _spread(gone.rows, const {}, (leaving) => _used(snapshot, leaving));
+    final rows = _spread(gone.rows, const {}, (leaving) => _used(snapshot, store, leaving));
     if (rows.isEmpty) return Future.value(ZenResult.err(IntegrityRefusals.stillUsedError));
     final batch = StoreBatch(store);
     _each(rows, gone, store, (row, expect) => row.kind.delete(batch, row.id, expect), (now) {
-      return _used(now, rows).isEmpty ? null : _issueGone();
+      return _used(now, store, rows).isEmpty ? null : _issueGone();
     });
     // The form that stays is edited in the same write, so that deleting it on another device that has
     // not seen this is a conflict and not the loss of both (the pattern of ADR-148).
@@ -351,40 +392,34 @@ final class MovedRowsGoneCheck implements IntegrityCheck {
         for (final row in g.rows) row.id,
   };
 
-  /// The accounts, account currencies and categories of [rows] that something outside [rows] uses. An
+  /// The accounts, account currencies and categories of [rows] that something outside [rows] uses,
+  /// on any side of a conflict, as the ledger's own deletes read it (`LedgerView.recordValues`). An
   /// account in use keeps all its currencies.
-  static Set<String> _used(StoreSnapshot now, List<_Row> rows) {
+  static Set<String> _used(StoreSnapshot now, PrudentLocalStore store, List<_Row> rows) {
     final leaving = {for (final row in rows) row.id};
     final accounts = <String>{};
     final used = <String>{};
-    for (final r in now.records.values) {
-      if (leaving.contains(r.id)) continue;
-      accounts.add(r.posting.accountId);
-      used.add(DerivedIds.accountCurrency(r.posting.accountId, r.posting.currency));
-      if (r.hasCategoryId()) used.add(r.categoryId);
-    }
-    for (final t in now.transfers.values) {
-      if (leaving.contains(t.id)) continue;
-      for (final p in [t.source, t.destination]) {
-        accounts.add(p.accountId);
-        used.add(DerivedIds.accountCurrency(p.accountId, p.currency));
+    for (final (shown, collection)
+        in <(Map<String, GeneratedMessage>, ZenCollection<GeneratedMessage>)>[
+          (now.records, store.records),
+          (now.transfers, store.transfers),
+          (now.plans, store.plans),
+          (now.accountCurrencies, store.accountCurrencies),
+          (now.budgets, store.budgets),
+          (now.budgetResets, store.budgetResets),
+        ]) {
+      for (final row in [
+        ...shown.values,
+        for (final sides in _disputed(collection).values) ...sides,
+      ]) {
+        if (leaving.contains(row.getField(1))) continue;
+        for (final p in _postings(row)) {
+          accounts.add(p.accountId);
+          used.add(DerivedIds.accountCurrency(p.accountId, p.currency));
+        }
+        if (row is AccountCurrency) accounts.add(row.accountId);
+        if (_categoryOf(row) case final category?) used.add(category);
       }
-    }
-    for (final p in now.plans.values) {
-      if (leaving.contains(p.id)) continue;
-      accounts.add(p.posting.accountId);
-      used
-        ..add(DerivedIds.accountCurrency(p.posting.accountId, p.posting.currency))
-        ..add(p.categoryId);
-    }
-    for (final c in now.accountCurrencies.values) {
-      if (!leaving.contains(c.id)) accounts.add(c.accountId);
-    }
-    for (final b in now.budgets.values) {
-      if (!leaving.contains(b.id)) used.add(b.categoryId);
-    }
-    for (final r in now.budgetResets.values) {
-      used.add(r.categoryId);
     }
     return {
       for (final row in rows)
@@ -421,6 +456,12 @@ final class _Row {
 
   /// The newer form of this record, when this is a copy.
   final Record? twin;
+
+  /// Whether the newer form has another amount or currency than this copy.
+  bool get amountDiffers {
+    final (older, newer) = ((value as Record).posting, twin!.posting);
+    return older.amountMinor != newer.amountMinor || older.currency != newer.currency;
+  }
 }
 
 /// The collections a server row can disappear from, in the order the issue names them. Goals,

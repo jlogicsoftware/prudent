@@ -792,6 +792,7 @@ class Record extends $pb.GeneratedMessage {
     $fixnum.Int64? keptByRepairs,
     $fixnum.Int64? keptAsOfMs,
     $core.String? rekeyedFrom,
+    $fixnum.Int64? rekeyedBefore,
   }) {
     final result = create();
     if (id != null) result.id = id;
@@ -807,6 +808,7 @@ class Record extends $pb.GeneratedMessage {
     if (keptByRepairs != null) result.keptByRepairs = keptByRepairs;
     if (keptAsOfMs != null) result.keptAsOfMs = keptAsOfMs;
     if (rekeyedFrom != null) result.rekeyedFrom = rekeyedFrom;
+    if (rekeyedBefore != null) result.rekeyedBefore = rekeyedBefore;
     return result;
   }
 
@@ -841,6 +843,7 @@ class Record extends $pb.GeneratedMessage {
     ..aInt64(11, _omitFieldNames ? '' : 'keptByRepairs')
     ..aInt64(12, _omitFieldNames ? '' : 'keptAsOfMs')
     ..aOS(13, _omitFieldNames ? '' : 'rekeyedFrom')
+    ..aInt64(14, _omitFieldNames ? '' : 'rekeyedBefore')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -996,11 +999,26 @@ class Record extends $pb.GeneratedMessage {
   $core.bool hasRekeyedFrom() => $_has(12);
   @$pb.TagNumber(13)
   void clearRekeyedFrom() => $_clearField(13);
+
+  /// On an imported record only, local-only, not on the wire: how many records had been made from this
+  /// id by changing its account (`rekeyed_from`) when an import wrote it, so 0 for a row imported once.
+  /// The next one's id counts on from here (`DerivedIds.rekeyed`), also when one of them was deleted
+  /// after that import: its id would otherwise be given to another payment, and two payments would
+  /// merge into one.
+  /// ZenMergePolicy.latest. Field number pinned by merge_table_test.
+  @$pb.TagNumber(14)
+  $fixnum.Int64 get rekeyedBefore => $_getI64(13);
+  @$pb.TagNumber(14)
+  set rekeyedBefore($fixnum.Int64 value) => $_setInt64(13, value);
+  @$pb.TagNumber(14)
+  $core.bool hasRekeyedBefore() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearRekeyedBefore() => $_clearField(14);
 }
 
-/// Collection `transfers`: ONE immutable record holding both legs, so a leg can never arrive alone
-/// (ADR-102). Amounts are positive, as the request carries them; the wire's two leg Records are
-/// produced on read, the source leg negative.
+/// Collection `transfers`: ONE record holding both legs, so a leg can never arrive alone (ADR-102).
+/// Never edited, but for `kept_as_of_ms`. Amounts are positive, as the request carries them; the
+/// wire's two leg Records are produced on read, the source leg negative.
 class Transfer extends $pb.GeneratedMessage {
   factory Transfer({
     $core.String? id,
@@ -2436,9 +2454,9 @@ class MovedRowSet extends $pb.GeneratedMessage {
 /// from a list until all its parts are here.
 ///
 /// KEPT ROWS. A person who keeps a row that a newer export no longer has gives that row the export's
-/// time (`kept_as_of_ms`), and so does writing a row that was not there: the question is not asked again for that export, and, because it is an edit
-/// of the row itself, a device that removes the row without having seen it meets a
-/// delete-against-edit conflict instead of silently winning.
+/// time (`kept_as_of_ms`), and so does writing a row that was not there: the question is not asked
+/// again for that export, and, because it is an edit of the row itself, a device that removes the row
+/// without having seen it meets a delete-against-edit conflict instead of silently winning.
 class MovedRows extends $pb.GeneratedMessage {
   factory MovedRows({
     $core.String? id,

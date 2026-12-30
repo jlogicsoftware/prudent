@@ -326,6 +326,7 @@ const Record$json = {
     {'1': 'kept_by_repairs', '3': 11, '4': 1, '5': 3, '10': 'keptByRepairs'},
     {'1': 'kept_as_of_ms', '3': 12, '4': 1, '5': 3, '10': 'keptAsOfMs'},
     {'1': 'rekeyed_from', '3': 13, '4': 1, '5': 9, '10': 'rekeyedFrom'},
+    {'1': 'rekeyed_before', '3': 14, '4': 1, '5': 3, '10': 'rekeyedBefore'},
   ],
   '8': [
     {'1': '_category_id'},
@@ -345,7 +346,8 @@ final $typed_data.Uint8List recordDescriptor = $convert.base64Decode(
     'axI6CgppbXBvcnRfa2V5GAogASgLMhsucHJ1ZGVudF9sb2NhbC52MS5JbXBvcnRLZXlSCWltcG'
     '9ydEtleRImCg9rZXB0X2J5X3JlcGFpcnMYCyABKANSDWtlcHRCeVJlcGFpcnMSIQoNa2VwdF9h'
     'c19vZl9tcxgMIAEoA1IKa2VwdEFzT2ZNcxIhCgxyZWtleWVkX2Zyb20YDSABKAlSC3Jla2V5ZW'
-    'RGcm9tQg4KDF9jYXRlZ29yeV9pZEIICgZfcGF5ZWVCBwoFX25vdGU=');
+    'RGcm9tEiUKDnJla2V5ZWRfYmVmb3JlGA4gASgDUg1yZWtleWVkQmVmb3JlQg4KDF9jYXRlZ29y'
+    'eV9pZEIICgZfcGF5ZWVCBwoFX25vdGU=');
 
 @$core.Deprecated('Use transferDescriptor instead')
 const Transfer$json = {

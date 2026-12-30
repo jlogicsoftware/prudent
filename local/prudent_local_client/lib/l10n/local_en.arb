@@ -313,6 +313,21 @@
       }
     }
   },
+  "movedCopyAmounts": "{name} (older copy: {older}, newer: {newer})",
+  "@movedCopyAmounts": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "older": {
+        "type": "String"
+      },
+      "newer": {
+        "type": "String"
+      }
+    }
+  },
+  "movedCopyAmountsNote": "Where the amounts differ, deleting the older copy deletes its amount too. If that amount is the right one, correct the newer record first.",
   "actionRemoveMovedRows": "Delete them",
   "actionKeepMovedRows": "Keep them",
   "actionRemoveMovedCopies": "Delete the older copies",

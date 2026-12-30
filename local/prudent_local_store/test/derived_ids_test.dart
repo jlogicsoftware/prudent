@@ -26,6 +26,13 @@ void main() {
     expect(DerivedIds.move(1794830400000, 'digest'), '71e79f65eb62bcaa9ca743d148ca5122');
     expect(DerivedIds.movedRows(a, 2), '4242e56e74c559927ecb135371dcdb6a');
     expect(DerivedIds.rekeyed('0' * 32), '629e6b42cc6cf96f57b11945e4e13336');
+    expect(DerivedIds.rekeyed('0' * 32, 2), DerivedIds.rekeyed(DerivedIds.rekeyed('0' * 32)));
+    final [first, _, third] = [for (var n = 1; n <= 3; n++) DerivedIds.rekeyed(a, n)];
+    expect(DerivedIds.lastRekeyed(a, {first, third}.contains), 3);
+    expect(DerivedIds.lastRekeyed(a, {first, b}.contains), 1);
+    expect(DerivedIds.lastRekeyed(a, {first}.contains, from: 5), 5);
+    expect(DerivedIds.lastRekeyed(a, {DerivedIds.rekeyed(a, 6)}.contains, from: 5), 6);
+    expect(DerivedIds.lastRekeyed(a, const <String>{}.contains), 0);
     expect(DerivedIds.exportOwner('1780000000000'), 'ed19893ee605087b6979fe19cdff19dc');
     expect(DerivedIds.settings, 'settings');
   });

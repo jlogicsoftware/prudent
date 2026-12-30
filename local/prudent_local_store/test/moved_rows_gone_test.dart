@@ -3,6 +3,8 @@
 import 'package:fixnum/fixnum.dart';
 import 'package:prudent_local_store/prudent_local_store.dart';
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart' as wire;
+import 'package:prudent_proto/generated/prudent/v1/budgets.pb.dart' as wire;
+import 'package:prudent_proto/generated/prudent/v1/categories.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/privacy.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart' as wire;
@@ -62,6 +64,13 @@ Future<void> giveCurrency(Device device, String account, String currency, int mi
     ),
   );
 }
+
+final monthly = wire.Recurrence(
+  frequency: wire.RecurrenceFrequency.RECURRENCE_FREQUENCY_MONTHLY,
+  interval: 1,
+  startDate: '2026-10-01',
+  timeZone: 'Europe/Warsaw',
+);
 
 Future<ZenResult<Object?>> act(Device device, String code, [IntegrityIssue? shown]) =>
     (shown ?? issueOn(device)!).actions.singleWhere((a) => a.code == code).run();
@@ -174,16 +183,19 @@ void main() {
       },
     );
 
-    test('kept or removed on both devices is settled with no question', () async {
-      await oneRecordGone();
-      ok(await act(devices.laptop, 'remove_moved_rows'));
-      ok(await act(devices.phone, 'remove_moved_rows'));
-      await devices.sync();
-      for (final device in devices.all) {
-        expect(ok(device.integrity().evaluate()), isEmpty);
-        expect(conflicts(device), 0);
-      }
-    });
+    for (final (code, left) in [('keep_moved_rows', 8500), ('remove_moved_rows', 9500)]) {
+      test('settled alike on both devices ($code) is asked about no more', () async {
+        final (wallet, _) = await oneRecordGone();
+        ok(await act(devices.laptop, code));
+        ok(await act(devices.phone, code));
+        await devices.sync();
+        for (final device in devices.all) {
+          expect(ok(device.integrity().evaluate()), isEmpty);
+          expect(conflicts(device), 0);
+          expect(await balance(device, wallet), left);
+        }
+      });
+    }
 
     test('edited since the issue was shown is not removed', () async {
       final (_, gone) = await oneRecordGone();
@@ -441,6 +453,243 @@ void main() {
     },
   );
 
+  // The store shows one side of a conflict, the one written last; the person may choose the other. So
+  // both orders are tried, and what either side names must stay.
+  for (final last in ['older', 'newer']) {
+    test(
+      'what only one side of a conflict still uses is not offered; $last moved in last',
+      () async {
+        final wallet = b.account('Wallet', {'PLN': 10000});
+        final old = b.account('Old', {'PLN': 5000});
+        final [food, sport, other] = ['Food', 'Sport', 'Other'].map(b.category).toList();
+        final paid = b.record(old, 'PLN', -700, category: food);
+        final gym = b.plan(old, 'PLN', -5000, sport, '2026-10-01');
+        final older = b.build();
+        final newer = later(older, (e) {
+          e.records.singleWhere((r) => r.id == paid.id)
+            ..accountId = wallet
+            ..categoryId = other;
+          e.plans.singleWhere((p) => p.id == gym)
+            ..accountId = wallet
+            ..categoryId = other;
+          e.accounts.removeWhere((a) => a.id == old);
+          e.accounts.single.balances.single.amountMinor = Int64(9300);
+          e.categories.removeWhere((c) => c.id == food || c.id == sport);
+        });
+        if (last == 'older') await moveIn(devices.phone, newer);
+        await moveIn(devices.laptop, older);
+        if (last == 'newer') await moveIn(devices.phone, newer);
+        await devices.sync();
+        for (final device in devices.all) {
+          expect(conflicts(device), 1);
+          expect(ok(device.store.plans.conflicts()), hasLength(1));
+          expect(issueOn(device), isNull, reason: device.name);
+        }
+      },
+    );
+  }
+
+  for (final last in ['older', 'newer']) {
+    test('an account only one side of the settings names as default is not offered; $last moved in '
+        'last', () async {
+      final wallet = b.account('Wallet', {'PLN': 10000});
+      final old = b.account('Old', {'PLN': 5000}, isDefault: true);
+      final older = b.build();
+      final newer = later(older, (e) {
+        e.accounts.removeWhere((a) => a.id == old);
+        e.accounts.single.isDefault = true;
+      });
+      if (last == 'older') await moveIn(devices.phone, newer);
+      await moveIn(devices.laptop, older);
+      if (last == 'newer') await moveIn(devices.phone, newer);
+      await devices.sync();
+      for (final device in devices.all) {
+        expect(issueOn(device), isNull, reason: device.name);
+      }
+      final settings = devices.laptop.store.settings;
+      final conflict = ok(settings.conflicts()).single;
+      final chosen = conflict.sides
+          .map((s) => s.value!)
+          .firstWhere((s) => s.defaultAccountId == ExportBuilder.local(wallet));
+      ok(await settings.resolve(conflict.id, chosen));
+      expect(issueOn(devices.laptop)!.facts['accounts'], '1');
+    });
+  }
+
+  group('is not removed while it is used:', () {
+    late String wallet;
+    late String old;
+    late String food;
+    setUp(() {
+      wallet = b.account('Wallet', {'PLN': 10000});
+      old = b.account('Old', {'PLN': 5000});
+      food = b.category('Food');
+    });
+
+    Future<void> refused(
+      void Function(wire.DataExport) gone,
+      Future<Object?> Function() use,
+    ) async {
+      final older = b.build();
+      await met(older, later(older, gone));
+      await use();
+      final result = await act(devices.laptop, 'remove_moved_rows');
+      expect(result.errorOrNull?.internalData?['code'], IntegrityRefusals.stillUsed);
+      expect(ok(devices.laptop.store.accounts.list()), hasLength(2));
+      expect(ok(devices.laptop.store.categories.list()), hasLength(1));
+    }
+
+    void noFood(wire.DataExport e) => e.categories.clear();
+    final november = (month: '2026-11', currency: 'PLN');
+
+    test('a category with a budget', () async {
+      await refused(noFood, () async {
+        final ledger = Ledger(devices.laptop.store);
+        return ok(
+          await ledger.setBudget(ExportBuilder.local(food), november.month, november.currency, 1),
+        );
+      });
+    });
+
+    test('a category with a reset', () async {
+      await refused(noFood, () async {
+        final request = wire.ResetBudgetCarryOverRequest(
+          categoryId: ExportBuilder.local(food),
+          month: november.month,
+          currency: november.currency,
+        );
+        return ok(await Ledger(devices.laptop.store).resetBudgetCarryOver(request));
+      });
+    });
+
+    test('a category with a plan', () async {
+      await refused(noFood, () async {
+        final request = wire.CreatePlanRequest(
+          title: 'Gym',
+          amountMinor: Int64(-100),
+          currency: 'PLN',
+          accountId: ExportBuilder.local(wallet),
+          categoryId: ExportBuilder.local(food),
+          recurrence: monthly,
+        );
+        return ok(await PlanLedger(devices.laptop.store).createPlan(request));
+      });
+    });
+
+    test('an account with a transfer', () async {
+      await refused((e) => e.accounts.removeWhere((a) => a.id == old), () async {
+        final request = wire.CreateTransferRequest(
+          fromAmountMinor: Int64(100),
+          fromCurrency: 'PLN',
+          toAmountMinor: Int64(100),
+          toCurrency: 'PLN',
+          date: '2026-10-02',
+          fromAccountId: ExportBuilder.local(wallet),
+          toAccountId: ExportBuilder.local(old),
+        );
+        return ok(await Ledger(devices.laptop.store).createTransfer(request));
+      });
+    });
+  });
+
+  test('every row that was kept can be edited without being asked about again', () async {
+    b.account('Wallet', {'PLN': 10000});
+    final old = b.account('Old', {'PLN': 5000});
+    final food = b.category('Food');
+    b.budget(food, '2026-10', 'PLN', 40000);
+    b.plan(old, 'PLN', -5000, food, '2026-10-01');
+    final older = b.build();
+    await met(
+      older,
+      later(older, (e) {
+        e.accounts.removeWhere((a) => a.id == old);
+        e.categories.clear();
+        e.budgets.clear();
+        e.plans.clear();
+      }),
+    );
+    expect(issueOn(devices.laptop)!.facts['count'], '5');
+    ok(await act(devices.laptop, 'keep_moved_rows'));
+    final ledger = Ledger(devices.laptop.store);
+    final [oldId, foodId] = [old, food].map(ExportBuilder.local).toList();
+    final account = ok(await ledger.getAccount(oldId)).value;
+    ok(
+      await ledger.updateAccount(
+        oldId,
+        wire.UpdateAccountRequest(
+          name: 'Older',
+          type: account.type,
+          isActive: true,
+          includeInTotal: true,
+          includeInOverview: true,
+          balances: [account.balances.single.deepCopy()..amountMinor = Int64(7000)],
+        ),
+      ),
+    );
+    ok(
+      await ledger.updateCategory(
+        foodId,
+        wire.UpdateCategoryRequest(title: 'Meals', iconKey: 'food'),
+      ),
+    );
+    ok(await ledger.setBudget(foodId, '2026-10', 'PLN', 50000));
+    final plans = PlanLedger(devices.laptop.store);
+    final plan = ok(await plans.listPlans()).plans.single;
+    ok(
+      await plans.replacePlan(
+        plan.id,
+        wire.UpdatePlanRequest(
+          title: 'Pool',
+          amountMinor: Int64(-6000),
+          currency: 'PLN',
+          accountId: oldId,
+          categoryId: foodId,
+          recurrence: monthly,
+        ),
+      ),
+    );
+    await devices.sync();
+    for (final device in devices.all) {
+      expect(await balance(device, old), 7000);
+      expect(ok(device.store.plans.list()).single.title, 'Pool');
+      expect(ok(device.integrity().evaluate()), isEmpty, reason: device.name);
+    }
+  });
+
+  test('an account and a category that a repair makes again are not deleted ones', () async {
+    b.account('Wallet', {'PLN': 10000});
+    final old = b.account('Old', {'PLN': 0});
+    final food = b.category('Food');
+    final older = b.build();
+    await met(
+      older,
+      later(older, (e) {
+        e.accounts.removeWhere((a) => a.id == old);
+        e.categories.clear();
+      }),
+    );
+    ok(await act(devices.phone, 'remove_moved_rows'));
+    final store = devices.phone.store;
+    ok(
+      await store.putRecord(
+        Fixtures.record(
+          store,
+          accountId: ExportBuilder.local(old),
+          categoryId: ExportBuilder.local(food),
+        ),
+      ),
+    );
+    for (final code in ['recreate_account', 'recreate_category']) {
+      final repair = [
+        for (final issue in ok(devices.phone.integrity().evaluate())) ...issue.actions,
+      ].firstWhere((a) => a.code == code);
+      ok(await repair.run('Again'));
+    }
+    expect(ok(store.accounts.list()).map((a) => a.name), contains('Again'));
+    expect(ok(store.categories.list()).single.title, 'Again');
+    expect(issueOn(devices.phone), isNull);
+  });
+
   test('a currency given again with nothing in it is asked about, for the older amount '
       'comes back', () async {
     final wallet = b.account('Wallet', {'PLN': 10000, 'EUR': 50000});
@@ -632,6 +881,134 @@ void main() {
         expect(await balance(device, other), -1000, reason: device.name);
         expect(ok(device.store.records.list()), hasLength(1));
         expect(conflicts(device), 0);
+      }
+    });
+
+    test('says so when a copy\'s amount was changed, and names those copies first', () async {
+      final [plain, changed] = [1, 2]
+          .map(
+            (n) => b.imported(
+              wallet,
+              'PLN',
+              -100 * n,
+              category: food,
+              fingerprint: 'v1:${'b' * 64}',
+              occurrence: n,
+            ),
+          )
+          .toList();
+      older = b.build();
+      newer = later(older, (e) {
+        e.recordImportKeys.clear();
+        for (final r in e.records) {
+          r.accountId = other;
+        }
+        for (final a in e.accounts) {
+          a.balances.single.amountMinor = Int64(a.id == wallet ? 10000 : -1300);
+        }
+      });
+      await met(older, newer);
+      expect(twiceOn(devices.phone)!.facts, isNot(contains('amounts_differ')));
+      final copies = ok(devices.laptop.store.records.list())
+          .where((r) => r.posting.accountId == ExportBuilder.local(wallet))
+          .toList();
+      for (final amount in [-200, -1000]) {
+        final copy = copies.singleWhere((r) => r.posting.amountMinor == Int64(amount));
+        final edited = copy.deepCopy()..posting.amountMinor = Int64(amount - 5);
+        ok(await devices.laptop.store.putRecord(edited));
+      }
+      await devices.sync();
+      for (final device in devices.all) {
+        final facts = twiceOn(device)!.facts;
+        expect((facts['count'], facts['amounts_differ']), ('3', '2'));
+        expect(facts['twins']!.split(',').last, ExportBuilder.local(plain.id));
+        expect(facts['twins'], contains(ExportBuilder.local(changed.id)));
+        final sample = facts['sample']!.split(',');
+        expect(ok(device.store.records.get(sample.last)).posting.amountMinor, Int64(-100));
+      }
+    });
+
+    test('and imported again there is not: the newest export has both', () async {
+      final again = newer.deepCopy();
+      final second = row.deepCopy()..id = b.id();
+      again.records.add(second);
+      again.recordImportKeys.add(older.recordImportKeys.single.deepCopy()..recordId = second.id);
+      again.accounts.singleWhere((a) => a.id == wallet).balances.single.amountMinor = Int64(9000);
+      await met(older, again);
+      for (final device in devices.all) {
+        expect(await balance(device, wallet), 9000);
+        expect(await balance(device, other), -1000);
+        expect(ok(device.integrity().evaluate()), isEmpty, reason: device.name);
+      }
+    });
+
+    test('is asked about by neither issue while one of its forms is in conflict', () async {
+      await met(older, newer);
+      for (final device in devices.both) {
+        final form = ok(device.store.records.list())
+            .singleWhere((r) => r.posting.accountId == ExportBuilder.local(wallet));
+        ok(await device.store.putRecord(form.deepCopy()..note = device.name));
+      }
+      await devices.sync();
+      for (final device in devices.all) {
+        expect(conflicts(device), 1);
+        expect(twiceOn(device), isNull, reason: device.name);
+        expect(issueOn(device), isNull, reason: device.name);
+      }
+    });
+
+    test('moved, imported again and moved on two devices offline is two records, not three; '
+        'both are known for what they were', () async {
+      await moveIn(devices.laptop, older);
+      Future<void> exchange() async {
+        for (var i = 0; i < 2; i++) {
+          await devices.laptop.syncNow();
+          await devices.phone.syncNow();
+        }
+      }
+
+      await exchange();
+      final first = ok(devices.laptop.store.records.list()).single;
+      await moveToOther(devices.laptop);
+      // As the import's commit writes it (`import_two_devices_test`): the same key, so the same id.
+      ok(
+        await devices.laptop.store.putRecord(
+          devices.laptop.store.madeHere(first.deepCopy()..rekeyedBefore = Int64(1)),
+        ),
+      );
+      await exchange();
+      await moveToOther(devices.laptop);
+      await moveToOther(devices.phone);
+      await exchange();
+      for (final device in devices.both) {
+        expect(await balance(device, wallet), 10000);
+        expect(await balance(device, other), -2000, reason: device.name);
+        expect(conflicts(device), 0);
+      }
+      final edited = ok(devices.laptop.store.records.list()).first;
+      ok(
+        await Ledger(devices.laptop.store).updateRecord(
+          edited.id,
+          wire.UpdateRecordRequest(
+            title: 'Rolls',
+            amountMinor: Int64(-1000),
+            currency: 'PLN',
+            date: '2026-10-01',
+            accountId: ExportBuilder.local(other),
+            categoryId: ExportBuilder.local(food),
+          ),
+        ),
+      );
+      await moveIn(
+        devices.tablet!,
+        later(older, (e) {
+          drop(e, row.id);
+          e.recordImportKeys.clear();
+        }),
+      );
+      await devices.sync();
+      for (final device in devices.all) {
+        expect(issueOn(device)!.facts['records'], '2', reason: device.name);
       }
     });
 

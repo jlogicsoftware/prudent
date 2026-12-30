@@ -37,7 +37,7 @@ same, to the cent, as the server-connected app computes. The plan is
 | Budgets, carry-over resets, goals and envelopes; plans, occurrences and reminders; analytics | Built (ADR-116, ADR-118 to ADR-120, ADR-122) |
 | Erste statement import with no server | Built (ADR-112, ADR-114) |
 | The app: sync, lock, conflicts and integrity issues, erasure, the data copy | Built; run only as an unsigned macOS debug build by its integration test, with secrets in memory; the real Keychain was reached only to see it refuse an unsigned build (`-34018`), except under `ZEN_ENV=dev` (ADR-121, ADR-127) |
-| Moving a server account in | Built; no real export tried (ADR-123) |
+| Moving a server account in | Built; no real export tried (ADR-123, ADR-198) |
 | Tasks and CI on iOS, macOS, Android, Windows and Linux, with release gates | Built (ADR-124, ADR-126, ADR-127); CI no longer builds iOS and macOS (ADR-194) |
 | Documents | Built (ADR-128) |
 | **Real devices, signing, CloudKit, the Android analytics benchmark (unit 12)** | **Open — NOT VERIFIED** |

@@ -654,6 +654,7 @@ final class _Planner {
       }
     }
     _fillCorrections(records, transfers, currencies, corrections);
+    _linkRekeyed(records);
 
     // ── Budgets, resets, goals, allocations, settings ─────────────────────────────────────────
     final budgets = <String, Budget>{};
@@ -873,6 +874,20 @@ final class _Planner {
             recordSources: sources,
           );
     return out;
+  }
+
+  /// Prudent Local's own copy holds a record made by changing an imported one's account under the id
+  /// derived for it, but the wire does not say what it was made from. The ids do, wherever the
+  /// imported row is in the copy too (ADR-198). A server export has no such record.
+  static void _linkRekeyed(Map<String, Record> records) {
+    for (final record in records.values) {
+      if (!record.hasImportKey()) continue;
+      final made = DerivedIds.lastRekeyed(record.id, records.containsKey);
+      if (made > 0) record.rekeyedBefore = Int64(made);
+      for (var n = 1; n <= made; n++) {
+        records[DerivedIds.rekeyed(record.id, n)]?.rekeyedFrom = record.id;
+      }
+    }
   }
 
   /// A correction's intent (ADR-102 D7), which the export does not carry: the balance it saw is

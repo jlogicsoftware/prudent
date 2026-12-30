@@ -516,47 +516,55 @@ final class Ledger {
   /// (409); the rest is `RecordWriter.apply` against the record as it stands.
   ///
   /// A record moved to another account loses its statement key, as on the server (ADR-091). Here
-  /// its id is derived from that key and its old account, so it becomes a new record with an id derived from the old one,
-  /// written as one with the old one's delete; the answer carries the new id.
-  Future<ZenResult<wire.Record>> updateRecord(String id, wire.UpdateRecordRequest request) =>
-      _run(() async {
-        final view = LedgerView.read(store);
-        final current = _requireEditableRecord(view, id);
-        var record = _applyRecord(
-          view,
-          current,
-          current.id,
-          title: request.title,
-          amountMinor: request.amountMinor.toInt(),
-          date: request.date,
-          categoryId: request.categoryId,
-          accountId: request.accountId,
-          currency: request.currency,
-          payee: request.hasPayee() ? request.payee : null,
-          note: request.hasNote() ? request.note : null,
-        );
-        if (current.hasImportKey() && record.posting.accountId != current.posting.accountId) {
-          // One id per record moved, so the same move on two devices is one record. Taken already when
-          // the statement was imported again after the first move; then this is another payment.
-          final derived = DerivedIds.rekeyed(current.id);
-          final taken =
-              view.records.containsKey(derived) || view.recordConflicts.containsKey(derived);
-          final moved = taken ? store.newId() : derived;
-          record = (record.deepCopy()
-            ..id = moved
-            ..rekeyedFrom = current.id
-            ..clearImportKey());
-          final batch = StoreBatch(store)
-            ..deleteRecord(current.id, expect: _asRead(current, _noRecord))
-            ..putRecord(record, expect: _asRead(null, _noRecord));
-          await _write(store.writeAll(batch), missing: _noRecord);
-          return WireMapper.recordToWire(record);
-        }
-        return _recordWire(
-          view,
-          await _write(store.putRecord(record, expect: _asRead(current, _noRecord))),
-        );
-      });
+  /// its id is derived from that key and its old account, so it becomes a new record with an id
+  /// derived from the old one, written as one with the old one's delete; the answer carries the new
+  /// id.
+  Future<ZenResult<wire.Record>> updateRecord(
+    String id,
+    wire.UpdateRecordRequest request,
+  ) => _run(() async {
+    final view = LedgerView.read(store);
+    final current = _requireEditableRecord(view, id);
+    var record = _applyRecord(
+      view,
+      current,
+      current.id,
+      title: request.title,
+      amountMinor: request.amountMinor.toInt(),
+      date: request.date,
+      categoryId: request.categoryId,
+      accountId: request.accountId,
+      currency: request.currency,
+      payee: request.hasPayee() ? request.payee : null,
+      note: request.hasNote() ? request.note : null,
+    );
+    if (current.hasImportKey() && record.posting.accountId != current.posting.accountId) {
+      // One id per record moved, so the same move on two devices is one record. When the statement
+      // was imported again after a move this is the next one, counted from what the import saw
+      // and not only from what is still here: the id of a record deleted after that import is not
+      // given to this one.
+      final before = DerivedIds.lastRekeyed(
+        current.id,
+        view.recordExists,
+        from: current.rekeyedBefore.toInt(),
+      );
+      final moved = DerivedIds.rekeyed(current.id, before + 1);
+      record = (record.deepCopy()
+        ..id = moved
+        ..rekeyedFrom = current.id
+        ..clearRekeyedBefore()
+        ..clearImportKey());
+      final batch = StoreBatch(store)
+        ..deleteRecord(current.id, expect: _asRead(current, _noRecord))
+        ..putRecord(record, expect: _asRead(null, _noRecord));
+      await _write(store.writeAll(batch), missing: _noRecord);
+      return WireMapper.recordToWire(record);
+    }
+    return _recordWire(
+      view,
+      await _write(store.putRecord(record, expect: _asRead(current, _noRecord))),
+    );
+  });
 
   /// `RecordResource.delete`: a hard delete (row 5.24). A confirmed occurrence reopens by itself,
   /// because completion is derived from the confirming record existing (row 5.26).
@@ -1040,6 +1048,7 @@ final class Ledger {
     if (current != null && current.hasPlanLink()) record.planLink = current.planLink;
     if (current != null && current.hasImportKey()) record.importKey = current.importKey;
     if (current != null && current.rekeyedFrom.isNotEmpty) record.rekeyedFrom = current.rekeyedFrom;
+    if (current != null && current.hasRekeyedBefore()) record.rekeyedBefore = current.rekeyedBefore;
     return PrudentLocalStore.carryKept(current, record);
   }
 

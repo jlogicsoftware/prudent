@@ -210,6 +210,8 @@
   "issueMovedRowsGoneBody": "Na Twoje urządzenia przeniesiono dane z dwóch plików eksportu utworzonych w różnym czasie. Pozycje tylko ze starszego pliku ({count}): {names}. Jeśli usunięto je na serwerze, usuń je także tutaj. To, co jest nadal używane, zostanie.",
   "issueMovedRowsTwice": "Część wpisów przeniesiono dwa razy",
   "issueMovedRowsTwiceBody": "Między dwoma eksportami wpisy zmieniły się na serwerze, więc są tu zarówno stara, jak i nowa wersja, i obie są liczone. Wpisy, których to dotyczy ({count}): {names}. Usuń starsze kopie.",
+  "movedCopyAmounts": "{name} (starsza kopia: {older}, nowsza: {newer})",
+  "movedCopyAmountsNote": "Tam, gdzie kwoty się różnią, razem ze starszą kopią zniknie jej kwota. Jeśli to ona jest prawidłowa, najpierw popraw nowszy wpis.",
   "actionRemoveMovedRows": "Usuń je",
   "actionKeepMovedRows": "Zostaw je",
   "actionRemoveMovedCopies": "Usuń starsze kopie",
