@@ -31,7 +31,10 @@ On the server, for each person:
 
 On your device: your sign-in session, the reminder notifications the app has scheduled (their text
 carries no amount), one flag recording that the notification permission was already asked for, and
-one word recording whether you have started or hidden the "Getting started" guide.
+one word recording whether you have started or hidden the "Getting started" guide. When you
+sign out, or someone else signs in while you are still signed in, the app cancels the reminders it
+had scheduled on that device. If your session ran out while the app was closed, they stay until
+someone signs in.
 
 **What Prudent does not do.** The app has no analytics, no advertising and no tracking, and talks to
 one server and nothing else. Your data is not sold, shared, or sent to anyone other than the
