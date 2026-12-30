@@ -13,6 +13,36 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-197 — What was read for one person lives in a scope of theirs, and goes with it
+
+**Date:** 2026-12-30. **Status:** accepted. **Refines:** ADR-071 (whose erasure invalidated the reads; an ordinary sign-out did nothing). **Issue:** jlogicsoftware/prudent#421.
+
+### Decision
+
+The server-connected app has one provider container for the life of the process, and the session cookie belongs to the device. So whatever belongs to a person is kept apart by construction:
+
+- **`PersonScope`** (`client/lib/auth/person_scope.dart`), above the app's navigator, gives each signed-in person a `ProviderScope` of their own and destroys it when that person changes: at sign-out, when the session is found to be over, and when an email link signs someone else in. A session renewed for the same person keeps its scope.
+- **A provider that holds anything of the person's names `prudentRepositoryProvider` in its `dependencies`**, directly or through another. That is what keeps it in the scope. One that reads the repository without saying so throws in a debug build and in tests; one that only holds a choice (`recordFilterProvider`) does not, and is its author's to remember. The language is the device's (ADR-129) and stays outside.
+- **Each person has a repository and a client of their own** (`serverRepositoryPerPerson`), which sends a request refused with 401 again only when the session it renewed is that person's. `main.dart` provides no repository outside a scope.
+- **After an `await`, a notifier asks `ref.mounted`** before it sets a state or drops a read, and otherwise ends quietly. Inside a provider, `ref.dropRead` replaces `ref.invalidate`, which would demand that everything it drops be declared.
+- **The reminders scheduled on the device are cancelled** when their person leaves, and at a launch that finds nobody signed in: their text names a plan, and the lock screen shows it to whoever holds the device.
+- `AppRoot` closes the open routes and builds the shell anew when one person follows another directly.
+
+### What this supersedes, and why
+
+- **Invalidating the reads** (`invalidateRepositoryReads`, ADR-071) → **not enough for a change of person.** *Why:* Riverpod keeps the previous value through the next load and past a failed one, so the first person's account stayed readable. The erasure and Prudent Local still use it, for one person's own changes.
+- **Clearing a list of providers by hand**, a second fix written at the same time → **not taken.** *Why:* a new provider missing from the list leaks silently. Its client per person was taken, as a check of whose session was renewed rather than a flag set when the person leaves: the device can hold the next session a moment before the app knows it.
+
+### Consequence
+
+- `client/test/person_change_app_test.dart` drives four ways of changing person through the real app root, and `late_answer_test.dart` every write answered after its scope is gone. Each part of the fix was removed in turn and a test failed.
+- **A session the server ends is not noticed by the app:** requests are refused and the person stays on their screens until they log out (jZenDev/jZen#383).
+- **Not covered:** the identity repository's own requests (language, password) share one client and can still be sent again as the next person (jZenDev/jZen#382). A request sent between the moment a link's session reaches the device and the moment the app knows it is answered as the next person's. Two tabs of one browser share a cookie, so signing in as someone else in one leaves the other as it was until it is reloaded.
+- Prudent Local has no accounts to switch between; its providers carry the same `dependencies` and behave as before.
+- Not seen on a device or in a browser, and not deployed.
+
+---
+
 ## ADR-195 — A bad migration is repaired forward or by restoring a dump; upgrades are proven from two old schemas
 
 **Date:** 2026-12-29. **Status:** accepted. **Addresses:** jlogicsoftware/prudent#44. **Relates to:** ADR-014, ADR-068, ADR-139, ADR-173.

@@ -174,6 +174,12 @@ So a form that closes itself after a request uses `popOwnRoute`, and opens a ref
 `password_recovery_app_test.dart` hold it in widget tests; the recovery case has been seen on no device. Both are in the persistent environment's web app since 2026-12-26 (#414, #415),
 where neither has been looked at.
 
+**In the server-connected app everything read for a person lives in a provider scope of theirs (ADR-197, jlogicsoftware/prudent#421).** `PersonScope`
+(`client/lib/auth/person_scope.dart`) destroys it when the person signed in changes, and cancels their scheduled reminders. So a provider that holds
+anything of the person's names `prudentRepositoryProvider` in its `dependencies` (one that only holds a choice does not fail when it forgets), drops
+other reads with `ref.dropRead`, not `ref.invalidate`, and asks `ref.mounted` after an `await`. Each person has a client of their own, which does not send a refused request
+again as someone else (`person_repository.dart`, jZenDev/jZen#382). `client/test/person_change_app_test.dart` and `late_answer_test.dart` hold it; seen on no device or browser, not deployed.
+
 **Writes against one account are serialised (ADR-133, jlogicsoftware/prudent#299).** An account update or delete locks the account row
 (`AccountEntity.findOwnedForUpdate`); anything that writes a record or a plan against an account locks it with
 `AccountEntity.findOwnedForPosting` **before** checking the currency — a new write path of that kind must too, and the lock must be the

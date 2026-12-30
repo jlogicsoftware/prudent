@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/privacy.pb.dart';
+import '../drop_read.dart';
 import '../notification/notification_providers.dart';
 import '../prudent_repository.dart';
 import '../providers.dart';
@@ -53,17 +54,21 @@ class PrivacyActions {
   /// the caches are dropped and the notification pass is reconciled to "nothing wanted", which
   /// cancels every pending one. The sign-out happens whatever the cancel does: the account is gone,
   /// and a failed cancel is reported afterwards, not instead.
+  ///
+  /// If the person has already gone when the server answers — signed out, or replaced by whoever an
+  /// email link signed in — there is nothing left to forget, and the session is not theirs to end.
   Future<void> erase(String confirmEmail) async {
     final result = await _repository.eraseAccount(
       EraseAccountRequest(confirmEmail: confirmEmail),
     );
     result.fold((_) {}, (error) => throw error);
 
-    invalidateRepositoryReads(_ref.invalidate);
+    if (!_ref.mounted) return;
+    invalidateRepositoryReads(_ref.dropRead);
     try {
       await _ref.read(reminderNotificationSchedulerProvider).reconcile(const []);
     } finally {
-      await _ref.read(settingsSessionProvider)?.signOut();
+      if (_ref.mounted) await _ref.read(settingsSessionProvider)?.signOut();
     }
   }
 }
@@ -76,4 +81,7 @@ class ExportFile {
   final Uint8List bytes;
 }
 
-final privacyActionsProvider = Provider<PrivacyActions>(PrivacyActions.new);
+final privacyActionsProvider = Provider<PrivacyActions>(
+  PrivacyActions.new,
+  dependencies: [prudentRepositoryProvider],
+);
