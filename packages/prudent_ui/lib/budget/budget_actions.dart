@@ -79,6 +79,7 @@ class BudgetActions {
       result.fold((_) => null, (error) => throw error);
     } finally {
       _ref.dropRead(budgetSummaryProvider);
+      _ref.dropRead(budgetsProvider);
       _ref.dropRead(budgetResetsProvider);
     }
   }

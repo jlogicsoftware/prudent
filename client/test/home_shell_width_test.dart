@@ -4,6 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prudent_ui/content_width.dart';
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/settings.pb.dart';
+import 'package:prudent_ui/getting_started/getting_started_providers.dart';
+import 'package:prudent_ui/getting_started/getting_started_stage.dart';
+import 'package:prudent_ui/getting_started/getting_started_store.dart';
 import 'package:prudent_ui/home_shell.dart';
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
 import 'package:prudent_ui/notification/notification_providers.dart';
@@ -33,6 +36,10 @@ void main() {
           overrides: [
             accountsProvider.overrideWith(_Accounts.new),
             settingsProvider.overrideWith(_Settings.new),
+            // The plain empty page: what is measured is the shell, not the guide.
+            gettingStartedStoreProvider.overrideWithValue(
+              InMemoryGettingStartedStore(GettingStartedStage.hidden),
+            ),
             reminderNotificationSyncProvider.overrideWith(
               (ref) async => const ReminderNotificationResult(
                 ReminderNotificationOutcome.unsupported,

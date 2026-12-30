@@ -22,7 +22,8 @@ import 'person_repository.dart';
 ///
 /// It sits above the app's `Navigator` (`MaterialApp.builder`), because dialogs, sheets and the pages of
 /// a narrow window are routes of that navigator and read the same providers. The session itself, the
-/// language and the device's own facilities belong to no person and stay in the scope above.
+/// language, the getting-started guide's stage (ADR-196) and the device's own facilities belong to no
+/// person and stay in the scope above.
 ///
 /// The reminders scheduled on the device go too: their text names the person's plans, and it is shown on
 /// the lock screen whoever is signed in. The next sign-in schedules them again.

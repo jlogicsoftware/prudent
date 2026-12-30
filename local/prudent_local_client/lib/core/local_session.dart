@@ -73,6 +73,7 @@ final class LocalSession extends ChangeNotifier {
   ZenFolderChoice? _folder;
   List<int>? _syncKey;
   int _generation = 0;
+  int _timesErased = 0;
   bool _closed = false;
 
   LocalSession._(
@@ -225,6 +226,10 @@ final class LocalSession extends ChangeNotifier {
   /// Changes each time the store is replaced, so whatever was read from the old one is read again.
   int get generation => _generation;
 
+  /// How many times this device's copy was erased since the app started. Not [generation], which also
+  /// grows when an erase failed and the old files were opened again.
+  int get timesErased => _timesErased;
+
   /// Null while sync could not start; [syncProblem] says why.
   ZenSyncTransport? get transport => _transport;
   SyncProblem? get syncProblem => _syncProblem;
@@ -356,6 +361,8 @@ final class LocalSession extends ChangeNotifier {
     await _detach();
     await _store.close();
     final erased = await ZenStore.erase(directory);
+    // Before the reopening, which tells the listeners.
+    if (erased is ZenSuccess) _timesErased++;
     final copies = await _pickerCopies.remove();
     // Reopen either way: after a failed erase what is still there must keep working.
     final reopened = await _reopen();

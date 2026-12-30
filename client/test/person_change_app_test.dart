@@ -15,6 +15,9 @@ import 'package:prudent/auth/identity_settings_session.dart';
 import 'package:prudent/auth/person_repository.dart';
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart';
+import 'package:prudent_ui/getting_started/getting_started_card.dart';
+import 'package:prudent_ui/getting_started/getting_started_providers.dart';
+import 'package:prudent_ui/getting_started/getting_started_stage.dart';
 import 'package:prudent_ui/home_shell.dart';
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
 import 'package:prudent_ui/notification/local_notification_gateway.dart';
@@ -98,6 +101,11 @@ class _Server implements IdentityRepository {
         'accounts': [_account('a', 'Wallet')],
       },
       '/api/v1/records' => {'records': records},
+      '/api/v1/budgets' => {
+        'budgets': [
+          {'categoryId': 'c', 'month': '2026-10', 'currency': 'PLN', 'amountMinor': '100'},
+        ],
+      },
       '/api/v1/plans' => {
         'plans': [
           {
@@ -396,7 +404,7 @@ void main() {
       expect(screens(tester).read(recordFilterProvider), RecordFilter.empty);
       expect(screens(tester).read(plannedCashFlowVisibleProvider), isTrue);
       // The tab too: the next person starts on Overview.
-      expect(find.text(t.overviewEmpty), findsOneWidget);
+      expect(find.byType(GettingStartedCard), findsOneWidget);
     });
 
     testWidgets('a write answered after the person changed reaches nobody, $how', (tester) async {
@@ -417,6 +425,32 @@ void main() {
       expect(screens(tester).read(accountsProvider).value, isEmpty);
       expect(find.text('Late account', skipOffstage: false), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+
+    // The guide's stage is the device's and its ticks are the person's (ADR-196).
+    testWidgets('the next person is guided from the start, not by the last one\'s ticks, $how', (
+      tester,
+    ) async {
+      if (skipWithoutZenPlatform()) return;
+      await startAsAlice(tester);
+      await screens(tester).read(gettingStartedProvider.notifier).beginning()();
+      await pass(tester);
+      final done = find.byWidgetPredicate(
+        (w) => w is Icon && w.semanticLabel == t.gettingStartedDone,
+      );
+      // The account, the budget and the plan.
+      expect(done, findsNWidgets(3));
+
+      final answer = server.held['GET /api/v1/budgets'] = Completer<void>();
+      await change(tester);
+
+      expect(screens(tester).read(gettingStartedProvider), GettingStartedStage.unseen);
+      expect(find.byType(GettingStartedCard), findsOneWidget);
+      expect(done, findsNothing);
+      expect(screens(tester).read(budgetsProvider).value, isNull);
+      answer.complete();
+      await pass(tester);
+      expect(done, findsNothing);
     });
 
     // Sent again, it would be the next person's: the cookie the device holds by then is theirs.
