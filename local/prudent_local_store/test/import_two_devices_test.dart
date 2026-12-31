@@ -136,6 +136,56 @@ void main() {
     expect(records(devices.laptop).values.map(PrudentLocalStore.keptAsOf), List.filled(5, now));
   });
 
+  // The id of an imported record is derived from its row, so importing the statement again after a
+  // delete writes the same record again. The phone has not seen the delete (ADR-201).
+  group('a row deleted and imported again before the other device has synced', () {
+    late String id;
+
+    setUp(() async {
+      final first = await laptop.previewed(erste, expense: food, income: income);
+      await laptop.commit(first.id, 5);
+      id = records(devices.laptop).values
+          .singleWhere((r) => r.posting.amountMinor == Int64(-710))
+          .id;
+      final noted = Device.ok(laptop.store.records.get(id)).deepCopy()..note = 'old';
+      Device.ok(await laptop.store.putRecord(noted));
+      await devices.sync();
+      expect(records(devices.phone)[id]!.note, 'old');
+      Device.ok(await laptop.ledger.deleteRecord(id));
+      final again = await laptop.previewed(erste, expense: food, income: income);
+      expect((await laptop.commit(again.id, 1)).committedWritten, 1);
+    });
+
+    test('does not get its old note back', () async {
+      await devices.sync();
+      for (final (on, device) in [(laptop, devices.laptop), (phone, devices.phone)]) {
+        expect(Device.ok(device.store.records.conflicts()), isEmpty, reason: device.name);
+        expect(records(device)[id]!.hasNote(), isFalse, reason: device.name);
+        expect(await balance(on), Erste.baseNet, reason: device.name);
+      }
+    });
+
+    // The second is a field with a merge policy: `latest` cannot compare a count with an empty side.
+    for (final (what, edit) in <(String, void Function(Record))>[
+      ('note', (r) => r.note = 'new'),
+      ('keptByRepairs', (r) => r.keptByRepairs = Int64(1)),
+    ]) {
+      test('is asked about when the other device set its $what meanwhile', () async {
+        final edited = Device.ok(phone.store.records.get(id)).deepCopy();
+        edit(edited);
+        Device.ok(await phone.store.putRecord(edited));
+        await devices.sync();
+        final field = Record().info_.byName[what]!.tagNumber;
+        for (final (on, device) in [(laptop, devices.laptop), (phone, devices.phone)]) {
+          final conflict = Device.ok(device.store.records.conflicts()).single;
+          expect((conflict.id, conflict.isDeleteConflict), (id, false), reason: device.name);
+          expect(conflict.fields, {field}, reason: device.name);
+          expect(await balance(on), Erste.baseNet, reason: device.name);
+        }
+      });
+    }
+  });
+
   // A row moved to another account, whose statement is then imported again, is there twice on
   // purpose: the moved record and the row. Moving the row too makes a second record (ADR-198).
   group('a row imported again after its record was moved, and moved too,', () {

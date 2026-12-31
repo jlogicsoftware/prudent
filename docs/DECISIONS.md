@@ -13,6 +13,32 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-201 — A deleted record written again does not get its old values back (jZen `47e010f`)
+
+**Date:** 2026-12-31. **Status:** accepted. **Relates to:** ADR-102, ADR-114, ADR-148, ADR-198, ADR-200, jZen ADR-102, jZen ADR-103. **Decided by:** the owner (consuming the fix).
+
+### Decision
+
+- **`JZEN_REF` is `47e010f`** in `ci.yml` and `audit.yml`, for two changes in `zen_store`; jZen's third commit since `4ee76a4` touches only its own workflows.
+- **jZen #388 (jZenDev/jZen#390).** A record deleted and written again holds its empty fields as empty. Before it, a value the delete had seen came back from a device that had not synced yet, with no conflict. In Prudent a deleted id is written again where it is derived (a statement imported again, a currency added to an account again, an occurrence skipped or read again) and by the repairs that make a deleted account or category again.
+- **jZen #389.** A merge policy chooses among the stored values each time a record is read, and no longer folds them into one when they merge. Prudent declares policies on eleven collections (`StorePolicies`), all in `PrudentLocalStore`'s constructor, before anything is read, as the new rule asks. No policy changes.
+
+### What this supersedes, and why
+
+- **ADR-200, "A value from before a delete still returns when the row is written again without it before the devices sync (… not consumed yet)"** → **covered.** *Why:* the fix is consumed.
+- **`StorePolicies`, "Nobody chose any of them, so there is nothing to ask a person"** (ADR-148, ADR-198) → **narrowed.** *Why:* `latest` and `earliest` cannot read an empty side, and a delete followed by a new write, or a delete conflict settled by keeping the record, now leaves one. Against a value set without seeing the delete it is a conflict (jZenDev/jZen#392). A field cleared by an ordinary edit already was one.
+
+### Consequence
+
+- **Values that came back in silence no longer do.** A currency dropped and added again at zero opened with its old amount on every device, once one that had not synced sent it back; a skip taken back returned once the reminder was marked read. An account or category made again by a repair keeps only its new name: its old kind, bank number, icon, colour or description used to return from a device that had not synced.
+- **More is asked.** An empty field of a record written again is a question against a value another device set without seeing the delete, and after two deletes made apart against a value written after the other one. An opening amount in dispute is left out of its balance, which says so (ADR-113).
+- **Some of these questions nobody's choice explains.** A reminder marked unread and read again on one device, while another skipped the date, disputes the skip: that date leaves every list, which name its plan, and cannot be confirmed until it is answered. `kept_by_repairs`, `rekeyed_before` and `kept_as_of_ms` can be disputed too; no figure reads them, but the record refuses edits and deletes meanwhile. The conflict page has no wording for `rekeyed_before` or for an occurrence's skip and read time and shows their technical names. Answering "not set" for `rekeyed_before` gives up its protection (ADR-198): the id of a deleted record can be given again.
+- **A shown time or count can go back after a sync,** when the value behind it was replaced on another device: a reminder marked unread and read again there, for example.
+- **Not repaired:** a record written again before this change. A device on an older build still brings old values back and folds what it merges, until it is updated.
+- **Verified** against jZen `47e010f`: the suites of `prudent_local_store`, `prudent_local_client`, `client` and `prudent_ui`; the three new cases of `import_two_devices_test` and `written_again_test`, all of which fail on `4ee76a4`. **Not tried:** a device, CloudKit, and two devices on different builds.
+
+---
+
 ## ADR-200 — A move writes an empty field as empty, so a field the server cleared between two exports is asked about
 
 **Date:** 2026-12-31. **Status:** accepted. **Relates to:** ADR-102, ADR-111, ADR-113, ADR-115, ADR-123, ADR-198. **Decided by:** the owner (the change in jZen, over a workaround in Prudent).
