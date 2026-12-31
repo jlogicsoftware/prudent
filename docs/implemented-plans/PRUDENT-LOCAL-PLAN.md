@@ -65,7 +65,7 @@ All PRs are in `jlogicsoftware/prudent`. Each was derived from `git log origin/m
 | 10a | Export carries import keys; save to a file | built | #257 (server, desktop, web); #263 (iOS, Android) | ADR-110, ADR-117 |
 | 8a | Erste parser and fingerprints | built | #259 | ADR-112 |
 | 5 | Ledger | built | #260 | ADR-113 |
-| 8b | Import sessions, duplicates, commit | built | #262 | ADR-114 |
+| 8b | Import sessions, duplicates, commit | built | #262; a moved record that stands twice #428 | ADR-114, ADR-199 |
 | (jZen bump) | Store precondition and presence (`expect`) | built | #264 | ADR-115 |
 | 6a | Budgets, resets, goals, envelopes | built | #267; repairs #268; fix #271 | ADR-116, ADR-120 |
 | 6b | Plans, occurrences, reminders | built | #266; every write's `expect` #270 | ADR-119, ADR-122 |
@@ -404,6 +404,7 @@ PIN, a lost device.
    catalogs have been read whole by a native speaker.
 9. **The native file picker and a real Erste export** for import and for moving data in: a real statement (none may be committed, ADR-088), the picker on
    macOS, Windows, Linux and Android, a real privacy export (ADR-110, ADR-123); amounts of 1000 or more and the wording of an outgoing own-account transfer were never seen.
+   Import one statement again after changing the account of one of its records, and see that the conflicts and issues screen asks which of the two to delete (ADR-199).
 10. **Move-in at scale and on a syncing device** (ADR-123, not verified): an export of tens of thousands of records moved in as one `writeAll`, and a move into a device that is already syncing with peers that hold nothing. Also two real exports of different dates, each moved in on its own device before they sync (ADR-198).
 11. **The macOS integration test is not run by CI** (`.github/workflows/ci.yml` has no entry for it); it was run by hand (ADR-121) and asserts the Keychain refusal of an unsigned build (a non-release `ZEN_ENV=dev` build excepted, ADR-127), so a signed non-dev run is owed.
 12. **Performance of the write path**: building a 50 000-record ledger record by record is quadratic (379 s in batches of 500 on a Mac, ADR-118); an

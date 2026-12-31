@@ -36,7 +36,7 @@ same, to the cent, as the server-connected app computes. The plan is
 | Shared screens (`packages/prudent_ui`), the rules ported and held to the server (golden vectors, the parity suite) | Built (ADR-107, ADR-108) |
 | The ledger on jZen's store: accounts, records, transfers, corrections, settings | Built (ADR-111, ADR-113) |
 | Budgets, carry-over resets, goals and envelopes; plans, occurrences and reminders; analytics | Built (ADR-116, ADR-118 to ADR-120, ADR-122) |
-| Erste statement import with no server | Built (ADR-112, ADR-114) |
+| Erste statement import with no server | Built (ADR-112, ADR-114, ADR-199) |
 | The app: sync, lock, conflicts and integrity issues, erasure, the data copy | Built; run only as an unsigned macOS debug build by its integration test, with secrets in memory; the real Keychain was reached only to see it refuse an unsigned build (`-34018`), except under `ZEN_ENV=dev` (ADR-121, ADR-127) |
 | Moving a server account in | Built; no real export tried (ADR-123, ADR-198) |
 | Tasks and CI on iOS, macOS, Android, Windows and Linux, with release gates | Built (ADR-124, ADR-126, ADR-127); CI no longer builds iOS and macOS (ADR-194) |
