@@ -82,8 +82,9 @@ abstract final class DerivedIds {
 
   /// The record an imported record becomes when its account is changed: two devices that both move it
   /// write one record, and two different accounts are a conflict on it. A statement can be imported
-  /// again after that and moved again, which is another payment: the [nth] record made from
-  /// [recordId] has an id of its own, derived from the one before.
+  /// again after that and moved again, which is another record: the [nth] one made from [recordId]
+  /// has an id of its own, derived from the one before, and `MovedAndKeptCheck` (ADR-199) asks which
+  /// to delete.
   static String rekeyed(String recordId, [int nth = 1]) {
     if (nth < 1) throw ArgumentError.value(nth, 'nth', 'counts from 1');
     var id = recordId;

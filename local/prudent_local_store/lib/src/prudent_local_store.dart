@@ -582,7 +582,7 @@ final class PrudentLocalStore {
 /// the other device than the time beside it.
 ///
 /// Four policies are not same-intent times: an envelope entry's place in the history keeps the later
-/// of two numbers (ADR-141), a correction's count of the repairs that kept it the larger (ADR-148),
+/// of two numbers (ADR-141), a record's count of the repairs that kept it the larger (ADR-148),
 /// an imported record's count of those made from it the larger, and the mark of a row kept against a
 /// newer export the later (ADR-198). Nobody chose any of them, so there is nothing to ask a person.
 abstract final class StorePolicies {

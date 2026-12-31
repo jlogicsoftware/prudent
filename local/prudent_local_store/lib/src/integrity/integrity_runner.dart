@@ -14,6 +14,7 @@ import 'checks/envelope_below_zero_check.dart';
 import 'checks/held_currency_check.dart';
 import 'checks/repairs_made_apart_check.dart';
 import 'checks/live_reset_slot_check.dart';
+import 'checks/moved_and_kept_check.dart';
 import 'checks/moved_rows_gone_check.dart';
 import 'checks/occurrence_skipped_and_paid_check.dart';
 import 'integrity_issue.dart';
@@ -58,9 +59,10 @@ final class IntegrityRunner {
     const LiveResetSlotCheck(),
   ]);
 
-  /// The ledger's checks (unit 5, ADR-113).
+  /// The ledger's checks (unit 5, ADR-113; [MovedAndKeptCheck], ADR-199).
   static final List<IntegrityCheck> ledgerChecks = List.unmodifiable(<IntegrityCheck>[
     const CorrectionIntentCheck(),
+    const MovedAndKeptCheck(),
   ]);
 
   /// The checks of budgets and goals (unit 6a). The third of its rules a merge can break — two live
