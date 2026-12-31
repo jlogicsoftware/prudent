@@ -278,7 +278,7 @@ If time is short, the order of value is: 1.1, 2.1 with 2.2, 4.1, 5.1, 1.3, 1.4, 
 - **Findings:** A1 to A4, S4, A10, L2 to L6, L8, L11, C2, D8, D9, D15.
   **Branch:** `docs/sec-0-2-jzen-issues`. **Needs:** O1, 0.5.
 - **Change:** one issue per unit 6.1 to 6.16, as `konter-dev`, in English, each with: the files
-  and lines of the Appendix B card **re-read at `9aa2fba`**, the scenario, why it matters to
+  and lines of the Appendix B card **re-read at the pinned `JZEN_REF`**, the scenario, why it matters to
   Prudent, and the acceptance test of stage 6's table. One row per issue in the table of
   `docs/jzen/README.md`. The issue numbers go into the table of stage 6.
 - **Build:** `claude-opus-5-6` (an upstream issue that misstates the path costs a round trip with
@@ -349,12 +349,12 @@ If time is short, the order of value is: 1.1, 2.1 with 2.2, 4.1, 5.1, 1.3, 1.4, 
 ### 0.5 Put the jZen checkout on the pin
 
 - **Needs:** O14.
-- **Change:** in `../jZen`: `git checkout --detach 9aa2fba7aefc7323481d4c15e65933d14d6cac88`,
+- **Change:** in `../jZen`: `git checkout --detach` at the `JZEN_REF` of `.github/workflows/ci.yml`,
   then `(cd ../jZen/server && ./mvnw -B install -DskipTests)`. The untracked
   `.agents/skills/finish-pr/` there is the owner's and is left alone. This is the one step of the
   plan that changes the sibling checkout's state; it writes no file there.
 - **Who:** the owner, or a session told to in those words.
-- **Done when:** `task zen:info` reports `9aa2fba` and a clean tree, and `task deploy:check-jzen`
+- **Done when:** `task zen:info` reports that revision and a clean tree, and `task deploy:check-jzen`
   is green.
 
 ---

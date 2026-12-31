@@ -222,24 +222,48 @@ void main() {
     expect(ok(await Ledger(devices.phone.store).listAccounts()).disputedInTotal, isEmpty);
   });
 
-  test('nor is one that each device keeps out of the total for its own reason', () async {
-    b.account('Savings', {'PLN': 500000});
-    final older = b.build()..accounts.single.includeInTotal = false;
+  void flags(wire.DataExport export, {required bool active, required bool inTotal}) =>
+      export.accounts.single
+        ..isActive = active
+        ..includeInTotal = inTotal;
+
+  // The account shown is put together field by field, so it can match no side of the conflict.
+  test('an account shown as counted though no side counts it is named', () async {
+    final savings = b.account('Savings', {'PLN': 500000});
+    final older = b.build();
+    flags(older, active: true, inTotal: false);
     await moveIn(devices.laptop, older);
-    await moveIn(
-      devices.phone,
-      later(
-        older,
-        (e) => e.accounts.single
-          ..isActive = false
-          ..includeInTotal = true,
-      ),
-    );
+    await moveIn(devices.phone, later(older, (e) => flags(e, active: false, inTotal: true)));
+    final id = ExportBuilder.local(savings);
+    for (final active in [false, true]) {
+      final account = ok(devices.laptop.store.accounts.get(id));
+      ok(await devices.laptop.store.putAccount(account.deepCopy()..active = active));
+    }
     await devices.sync();
-    expect(conflicts(devices.phone.store), {
-      'accounts': {'active', 'includeInTotal'},
-    });
-    expect(ok(await Ledger(devices.phone.store).listAccounts()).disputedInTotal, isEmpty);
+    for (final device in devices.both) {
+      final shown = ok(device.store.accounts.get(id));
+      expect((shown.active, shown.includeInTotal), (true, true));
+      expect(ok(await Ledger(device.store).listAccounts()).disputedInTotal, {id});
+    }
+  });
+
+  // Two devices' equal answers merge under one author, so no side holds the laptop's own answer.
+  test('an account one of three devices counts is named though no side counts it', () async {
+    final three = await TwoDevices.create(withTablet: true);
+    addTearDown(three.dispose);
+    final savings = b.account('Savings', {'PLN': 500000});
+    final first = b.build();
+    final second = later(first, (e) => flags(e, active: false, inTotal: true));
+    final third = later(second, (e) => flags(e, active: false, inTotal: false));
+    await moveIn(three.laptop, first);
+    await moveIn(three.phone, second);
+    await moveIn(three.tablet!, third);
+    await three.sync();
+    for (final device in three.all) {
+      expect(ok(await Ledger(device.store).listAccounts()).disputedInTotal, {
+        ExportBuilder.local(savings),
+      }, reason: device.name);
+    }
   });
 
   test('a reminder that is off is spelled as the ledger spells it', () async {

@@ -66,8 +66,8 @@ final class Settled<T> {
 @immutable
 final class SettledAccountList extends Settled<wire.ListAccountsResponse> {
   /// The accounts two devices disagree about counting in the total: `active`, `include_in_total` or
-  /// the account's existence is in conflict, and one answer puts it in the total and another does
-  /// not. Its own balances can be settled all the same, so it is not in [unsettled] for this.
+  /// the account's existence is in conflict, and the total may depend on the answer. Its own
+  /// balances can be settled all the same, so it is not in [unsettled] for this.
   final Set<String> disputedInTotal;
 
   const SettledAccountList(super.value, super.unsettled, this.disputedInTotal);
@@ -272,16 +272,21 @@ final class LedgerView {
   static bool disputes<T>(ZenConflict<T>? conflict, Set<int> tags) =>
       conflict != null && (conflict.isDeleteConflict || conflict.fields.any(tags.contains));
 
-  /// See [SettledAccountList.disputedInTotal]: some sides of the conflict put the account in the
-  /// total and some do not. A side that deletes it does not.
+  static final int _activeTag = Account().info_.byName['active']!.tagNumber;
+  static final int _inTotalTag = Account().info_.byName['includeInTotal']!.tagNumber;
+
+  /// See [SettledAccountList.disputedInTotal]. An account may count when each flag is on or itself
+  /// disputed. The conflict's sides are not compared: the shown account is put together field by
+  /// field and can match no side, and jZen fills a side's missing answer with another device's
+  /// (jZenDev/jZen#391, ADR-200). So an account that no answer counts can be named.
   Set<String> get disputedInTotal => {
     for (final conflict in accountConflicts.values)
-      if ({
-            for (final side in conflict.sides)
-              (side.value?.active ?? false) && (side.value?.includeInTotal ?? false),
-          }.length >
-          1)
-        conflict.id,
+      if (accounts[conflict.id] ?? conflict.sides.map((side) => side.value).nonNulls.firstOrNull
+          case final account?)
+        if (disputes(conflict, {_activeTag, _inTotalTag}) &&
+            (account.active || conflict.fields.contains(_activeTag)) &&
+            (account.includeInTotal || conflict.fields.contains(_inTotalTag)))
+          conflict.id,
   };
 
   /// The account currencies of [accountId], in display order (position, then code).

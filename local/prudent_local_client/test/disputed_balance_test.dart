@@ -5,11 +5,13 @@
 // Two real devices sync a disputed amount (each edits one record's amount offline), and the app on
 // the phone is driven through its real screens: the overview's totals and account, the accounts page
 // and the correction form each carry the words.
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:protobuf/protobuf.dart';
 import 'package:prudent_local_store/prudent_local_store.dart'
-    show PrudentLocalStore;
+    show PlanLedger, PrudentLocalStore;
+import 'package:prudent_proto/generated/prudent/v1/plans.pb.dart' as wire;
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
 
 import 'support/ledger_setup.dart';
@@ -96,6 +98,27 @@ void main() {
           name: 'Savings',
           openingMinor: 500000,
         );
+        // Rent of 123.45 is expected on Savings, inside the days the overview shows.
+        ok(
+          await PlanLedger(devices.laptop.prudent).createPlan(
+            wire.CreatePlanRequest(
+              title: 'Rent',
+              amountMinor: Int64(-12345),
+              currency: 'PLN',
+              accountId: savings.account,
+              categoryId: savings.category,
+              recurrence: wire.Recurrence(
+                frequency: wire.RecurrenceFrequency.RECURRENCE_FREQUENCY_ONCE,
+                startDate: DateTime.now()
+                    .toUtc()
+                    .add(const Duration(days: 3))
+                    .toIso8601String()
+                    .substring(0, 10),
+                timeZone: 'UTC',
+              ),
+            ),
+          ),
+        );
         await devices.sync();
         Future<void> counted(PrudentLocalStore store, bool value) async {
           final account = ok(store.accounts.get(savings.account));
@@ -121,8 +144,10 @@ void main() {
           lookupPrudentLocalizations(const Locale('en'))
               .unsettledBalanceNote(1),
         ),
-        findsOneWidget,
+        findsNWidgets(2),
+        reason: 'above the totals and above the planned cash flow',
       );
+      expect(find.textContaining('123.45'), findsNothing);
       expect(find.text('100.00 PLN'), findsWidgets);
       expect(find.textContaining('5100.00'), findsNothing);
       expect(find.textContaining('5,100.00'), findsNothing);
