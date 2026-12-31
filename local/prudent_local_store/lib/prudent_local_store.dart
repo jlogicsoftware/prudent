@@ -46,7 +46,7 @@ export 'src/integrity/integrity_runner.dart';
 export 'src/integrity/store_snapshot.dart';
 export 'src/ledger/ledger.dart';
 export 'src/ledger/ledger_errors.dart';
-export 'src/ledger/ledger_view.dart' show AccountBalances, Settled;
+export 'src/ledger/ledger_view.dart' show AccountBalances, Settled, SettledAccountList;
 export 'src/ledger/plan_ledger.dart';
 export 'src/ledger/record_query.dart';
 export 'src/move_in/move_in.dart'

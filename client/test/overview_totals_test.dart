@@ -26,6 +26,23 @@ CurrencyBalance _balance(String currency, int amountMinor) =>
     CurrencyBalance(currency: currency, amountMinor: Int64(amountMinor));
 
 void main() {
+  test('an account the devices disagree about counts in no total and is one entry left out', () {
+    final accounts = [
+      _account(name: 'wallet', balances: [_balance('PLN', 10000)]),
+      _account(name: 'savings', balances: [_balance('PLN', 500000)]),
+      _account(name: 'off', includeInTotal: false, balances: [_balance('PLN', 7)]),
+    ];
+    const disputed = {'savings', 'off'};
+    expect(totalsByCurrency(accounts, null, disputed: disputed), {'PLN': Int64(10000)});
+    expect(
+      unsettledInTotals(accounts, {
+        'wallet': ['r1'],
+        'savings': ['r2'],
+      }, disputed: disputed),
+      3,
+    );
+  });
+
   group('totalsByCurrency', () {
     test('sums balances across accounts in the same currency', () {
       final accounts = [

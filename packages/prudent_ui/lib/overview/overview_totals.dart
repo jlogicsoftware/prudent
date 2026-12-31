@@ -9,12 +9,19 @@ import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
 /// single "total balance" figure — the result is a `Map`, one entry per currency actually held by
 /// a total-eligible account, ordered with [mainCurrency] first when it is one of them.
 ///
+/// An account in [disputed] counts in no total: the devices disagree about whether it should
+/// (ADR-200), and the flags shown are only the later device's.
+///
 /// A pure function, kept apart from the widget, so the flag combinations (inactive, excluded from
 /// total, excluded from overview) are testable without pumping a screen.
-Map<String, Int64> totalsByCurrency(List<Account> accounts, String? mainCurrency) {
+Map<String, Int64> totalsByCurrency(
+  List<Account> accounts,
+  String? mainCurrency, {
+  Set<String> disputed = const {},
+}) {
   final totals = <String, Int64>{};
   for (final account in accounts) {
-    if (!account.isActive || !account.includeInTotal) continue;
+    if (!account.isActive || !account.includeInTotal || disputed.contains(account.id)) continue;
     for (final balance in account.balances) {
       totals.update(balance.currency, (sum) => sum + balance.amountMinor, ifAbsent: () => balance.amountMinor);
     }
@@ -35,8 +42,15 @@ List<Account> accountsForOverview(List<Account> accounts) =>
 
 /// How many entries the totals leave out while two devices disagree about them (ADR-113): every
 /// distinct record, transfer or opening left out of an account that [totalsByCurrency] sums. A
-/// transfer between two such accounts is one entry, not two.
-int unsettledInTotals(List<Account> accounts, Map<String, List<String>> unsettled) => {
+/// transfer between two such accounts is one entry, not two. An account in [disputed] is one entry
+/// itself, whatever its flags show.
+int unsettledInTotals(
+  List<Account> accounts,
+  Map<String, List<String>> unsettled, {
+  Set<String> disputed = const {},
+}) => {
+  ...disputed,
   for (final account in accounts)
-    if (account.isActive && account.includeInTotal) ...?unsettled[account.id],
+    if (account.isActive && account.includeInTotal && !disputed.contains(account.id))
+      ...?unsettled[account.id],
 }.length;

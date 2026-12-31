@@ -43,6 +43,8 @@ import 'moved_row_list.dart';
 /// - **The rows written are listed** (ADR-198), so that when another device moves in a newer export of
 ///   the same history, a row deleted on the server in between is asked about after they sync
 ///   (`MovedRowsGoneCheck`) instead of coming back in silence.
+/// - **An empty field is written as empty** ([StorePolicies.clearedByServer]), so a note or an opening
+///   amount the server cleared between two exports is a conflict and does not come back in silence.
 /// - **Statement keys survive** (ADR-110): an imported record carries its key and the id derived from
 ///   it, so a statement imported before the move is recognised as already imported after it.
 /// - **Refused whole unless every balance matches to the cent** after the import, computed by the
@@ -149,7 +151,7 @@ final class MoveIn {
       final failure = _anythingHeld(store);
       if (failure != null) throw failure;
       final plan = MoveInPlan.of(export, fault: fault);
-      final batch = StoreBatch(store);
+      final batch = StoreBatch.moved(store);
       plan._addTo(batch, (_) => _anythingHeld(store)?._asError());
       final written = await store.writeAll(batch);
       if (written case ZenFailure(:final error)) {
@@ -447,12 +449,17 @@ final class _Planner {
           'reminder',
         );
       }
-      plans[id] = WireMapper.planFromWire(
+      final plan = WireMapper.planFromWire(
         value.deepCopy()
           ..id = id
           ..accountId = account
           ..categoryId = category,
       );
+      // The server always writes a reminder; `PlanLedger` leaves its defaults unset. One spelling, or
+      // a reminder that is off would be a conflict with a Local copy of the same plan (ADR-200).
+      if (plan.reminder.leadDays == ReminderLeadTimes.defaultDays) plan.reminder.clearLeadDays();
+      if (!plan.reminder.enabled && !plan.reminder.hasLeadDays()) plan.clearReminder();
+      plans[id] = plan;
     }
     // Server occurrence id → (plan, date, status), every one of them, so a confirmation can be
     // remapped and a skip stored.

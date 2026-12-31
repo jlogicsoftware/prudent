@@ -71,7 +71,7 @@ All PRs are in `jlogicsoftware/prudent`. Each was derived from `git log origin/m
 | 6b | Plans, occurrences, reminders | built | #266; every write's `expect` #270 | ADR-119, ADR-122 |
 | 7 | Analytics | built (Android bound **not met**, unit 12) | #265 | ADR-118 |
 | 9 | `prudent_local_client` | built; macOS only | #269 | ADR-121 |
-| 10b | Moving data in | built; no real export | #273 | ADR-123, ADR-198 |
+| 10b | Moving data in | built; no real export | #273 | ADR-123, ADR-198, ADR-200 |
 | 11 | Taskfile and CI, five platforms | built; PR checks green at final head `9dd59cc`; main's push run at `f858dbf` was red on a two-device test-harness flaw (no money defect), fixed by #281 (ADR-126), green from `8447f8f` | #272 | ADR-124, ADR-125 |
 | **12** | **Real devices (release gate)** | **NOT VERIFIED, not started** | none | none |
 | 13 | Documents (this close-out) | built: plan moved, status and follow-ups (#279); the Local privacy statement, README, roadmap, architecture, `docs/jzen/README.md` and `CLAUDE.md` (#287) | #279, #287 | ADR-128 |
@@ -405,7 +405,7 @@ PIN, a lost device.
 9. **The native file picker and a real Erste export** for import and for moving data in: a real statement (none may be committed, ADR-088), the picker on
    macOS, Windows, Linux and Android, a real privacy export (ADR-110, ADR-123); amounts of 1000 or more and the wording of an outgoing own-account transfer were never seen.
    Import one statement again after changing the account of one of its records, and see that the conflicts and issues screen asks which of the two to delete (ADR-199).
-10. **Move-in at scale and on a syncing device** (ADR-123, not verified): an export of tens of thousands of records moved in as one `writeAll`, and a move into a device that is already syncing with peers that hold nothing. Also two real exports of different dates, each moved in on its own device before they sync (ADR-198).
+10. **Move-in at scale and on a syncing device** (ADR-123, not verified): an export of tens of thousands of records moved in as one `writeAll`, and a move into a device that is already syncing with peers that hold nothing. Also two real exports of different dates, each moved in on its own device before they sync (ADR-198, ADR-200).
 11. **The macOS integration test is not run by CI** (`.github/workflows/ci.yml` has no entry for it); it was run by hand (ADR-121) and asserts the Keychain refusal of an unsigned build (a non-release `ZEN_ENV=dev` build excepted, ADR-127), so a signed non-dev run is owed.
 12. **Performance of the write path**: building a 50 000-record ledger record by record is quadratic (379 s in batches of 500 on a Mac, ADR-118); an
     import of years of history and a first sync on a phone are where that shows, and have not been measured on a device.

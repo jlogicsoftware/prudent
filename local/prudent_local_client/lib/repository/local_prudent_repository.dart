@@ -139,7 +139,11 @@ final class LocalPrudentRepository implements PrudentRepository {
   Future<ZenResult<SettledAccounts>> listAccounts() async =>
       switch (await ledger().listAccounts()) {
         ZenSuccess(:final data) => ZenResult.ok(
-          SettledAccounts(data.value.accounts, data.unsettled),
+          SettledAccounts(
+            data.value.accounts,
+            data.unsettled,
+            data.disputedInTotal,
+          ),
         ),
         ZenFailure(:final error) => ZenResult.err(error),
       };

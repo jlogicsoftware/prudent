@@ -279,11 +279,16 @@ class AccountsNotifier extends AsyncNotifier<List<Account>> {
   /// [unsettledBalancesProvider], which is in this library.
   Map<String, List<String>> _unsettled = const {};
 
+  /// The accounts no total counts yet (ADR-200), from the same answer; read through
+  /// [disputedInTotalProvider].
+  Set<String> _disputedInTotal = const {};
+
   @override
   Future<List<Account>> build() async {
     final result = await _repository.listAccounts();
     final answer = result.fold((settled) => settled, (error) => throw error);
     _unsettled = answer.unsettled;
+    _disputedInTotal = answer.disputedInTotal;
     return answer.accounts;
   }
 
@@ -345,6 +350,13 @@ final accountsProvider = AsyncNotifierProvider<AccountsNotifier, List<Account>>(
 final unsettledBalancesProvider = Provider<Map<String, List<String>>>((ref) {
   ref.watch(accountsProvider);
   return ref.read(accountsProvider.notifier)._unsettled;
+}, dependencies: [accountsProvider]);
+
+/// The accounts the devices disagree about counting in a total (ADR-200), read with
+/// [accountsProvider]. A total leaves them out and says so.
+final disputedInTotalProvider = Provider<Set<String>>((ref) {
+  ref.watch(accountsProvider);
+  return ref.read(accountsProvider.notifier)._disputedInTotal;
 }, dependencies: [accountsProvider]);
 
 // ---------------------------------------------------------------------------------------------

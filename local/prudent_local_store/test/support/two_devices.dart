@@ -29,6 +29,11 @@ final class Device {
     final cloud = ok(await ZenFolderCloud.start(zen, _folder, pollEvery: null));
     try {
       await cloud.syncNow();
+      // What this device merged can be more than the others hold, and sending that is a pass of its
+      // own, already begun here. Two devices that never agree are caught by [TwoDevices.sync].
+      for (var pass = 0; pass < 3 && cloud.status.state == ZenSyncState.syncing; pass++) {
+        await cloud.syncNow();
+      }
       // A sync that could not finish says so in its status; a test must not go on as if it had.
       expect(cloud.status.state, ZenSyncState.upToDate, reason: '$name: ${cloud.status}');
     } finally {
@@ -85,13 +90,27 @@ final class TwoDevices {
   }
 
   /// Every device exchanges what it holds, three rounds, so a change made on one has reached the
-  /// others and anything that came back has been merged.
+  /// others and anything that came back has been merged. Then one round more, which must send
+  /// nothing: devices that hold one state and still send it to each other would never stop.
   Future<void> sync() async {
     for (var round = 0; round < 3; round++) {
-      for (final device in all) {
-        await device.syncNow();
-      }
+      await _round();
     }
+    final sent = _sent;
+    await _round();
+    expect(_sent, sent, reason: 'the devices still send each other records after three rounds');
+  }
+
+  Future<void> _round() async {
+    for (final device in all) {
+      await device.syncNow();
+    }
+  }
+
+  /// The folder's own count of the records saved to it.
+  String get _sent {
+    final sequence = File('${root.path}/cloud/sequence');
+    return sequence.existsSync() ? sequence.readAsStringSync() : 'none';
   }
 
   List<Device> get both => [laptop, phone];

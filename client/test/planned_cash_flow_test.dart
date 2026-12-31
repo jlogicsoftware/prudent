@@ -52,6 +52,22 @@ PlanOccurrence _occurrence(
 );
 
 void main() {
+  test('an account the devices disagree about is left out and counted once', () {
+    final occurrences = [
+      _occurrence(-100),
+      _occurrence(-200, account: 'b'),
+      _occurrence(-300, account: 'b'),
+    ];
+    final flows = plannedCashFlowByCurrency(
+      occurrences,
+      [_account('a'), _account('b')],
+      null,
+      disputed: {'b', 'c'},
+    );
+    expect(flows['PLN']!.spending, Int64(-100));
+    expect(disputedInPlanned(occurrences, {'b', 'c'}), 1);
+  });
+
   group('plannedCashFlowByCurrency', () {
     test('keeps income and spending apart and nets them', () {
       final flows = plannedCashFlowByCurrency(

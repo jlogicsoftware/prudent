@@ -230,34 +230,48 @@ void main() {
     });
   });
 
-  test('an account deleted with its records goes whole, the default setting with it', () async {
-    final wallet = b.account('Wallet', {'PLN': 10000});
-    final old = b.account('Old', {'PLN': 5000, 'EUR': 100}, isDefault: true);
-    b.record(old, 'PLN', -700);
-    b.correction(old, 'EUR', 50);
-    b.transfer(old, 'PLN', wallet, 'PLN', 300);
-    final older = b.build();
-    final newer = later(older, (e) {
-      for (final r in e.records.where((r) => r.accountId == old || r.hasTransferId()).toList()) {
-        drop(e, r.id);
+  // The newer export has no default account, and says so (StorePolicies.clearedByServer), so the
+  // default is a question of its own and comes first: while it is open, the account is on one side of
+  // a conflict and is not offered.
+  for (final keepDefault in [true, false]) {
+    test('an account deleted with its records goes whole, once the default is settled '
+        '(${keepDefault ? 'as that account' : 'as none'})', () async {
+      final wallet = b.account('Wallet', {'PLN': 10000});
+      final old = b.account('Old', {'PLN': 5000, 'EUR': 100}, isDefault: true);
+      b.record(old, 'PLN', -700);
+      b.correction(old, 'EUR', 50);
+      b.transfer(old, 'PLN', wallet, 'PLN', 300);
+      final older = b.build();
+      final newer = later(older, (e) {
+        for (final r in e.records.where((r) => r.accountId == old || r.hasTransferId()).toList()) {
+          drop(e, r.id);
+        }
+        e.accounts.removeWhere((a) => a.id == old);
+      });
+      await met(older, newer);
+      expect(issueOn(devices.phone), isNull);
+      final settings = devices.phone.store.settings;
+      final conflict = ok(settings.conflicts()).single;
+      final chosen = conflict.sides.firstWhere(
+        (s) => s.value!.hasDefaultAccountId() == keepDefault,
+      );
+      ok(await settings.resolve(conflict.id, chosen.value));
+      final facts = issueOn(devices.phone)!.facts;
+      expect(facts['count'], '6');
+      expect(
+        [facts['accounts'], facts['account_currencies'], facts['records'], facts['transfers']],
+        ['1', '2', '2', '1'],
+      );
+      ok(await act(devices.phone, 'remove_moved_rows'));
+      await devices.sync();
+      for (final device in devices.all) {
+        expect(ok(device.store.accounts.list()).map((a) => a.name), ['Wallet']);
+        expect(await balance(device, wallet), 10000);
+        expect(ok(device.store.settings.list()).single.hasDefaultAccountId(), isFalse);
+        expect(ok(device.integrity().evaluate()), isEmpty, reason: device.name);
       }
-      e.accounts.removeWhere((a) => a.id == old);
     });
-    await met(older, newer);
-    final facts = issueOn(devices.phone)!.facts;
-    expect(facts['count'], '6');
-    expect(
-      [facts['accounts'], facts['account_currencies'], facts['records'], facts['transfers']],
-      ['1', '2', '2', '1'],
-    );
-    ok(await act(devices.phone, 'remove_moved_rows'));
-    await devices.sync();
-    for (final device in devices.all) {
-      expect(ok(device.store.accounts.list()).map((a) => a.name), ['Wallet']);
-      expect(await balance(device, wallet), 10000);
-      expect(ok(device.integrity().evaluate()), isEmpty, reason: device.name);
-    }
-  });
+  }
 
   test('a correction and a transfer can be kept, though neither is ever edited', () async {
     final wallet = b.account('Wallet', {'PLN': 10000});

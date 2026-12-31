@@ -661,6 +661,36 @@ abstract final class StorePolicies {
       _tag(LocalImportSession(), name),
   };
 
+  /// By collection, the fields the server can clear on a row that stays: a move states them, so a
+  /// field the export holds empty is a fact and not a silence (jZenDev/jZen#385). Without it the
+  /// older value another device moved in wins the first sync, and nobody is asked.
+  ///
+  /// Not here, on purpose: a field that never changes or is never empty, a currency's `position`
+  /// (display order: no figure reads it, and dropping a currency moves the others), a reset's `revocation` (the
+  /// server never takes one back), and the fields only a device writes, such as `kept_as_of_ms`. An
+  /// export says nothing about those, and "empty" would be a disagreement with a device that knows.
+  /// moved_fields_cleared_test fails on a field that is in neither group.
+  static final Map<String, Set<int>> clearedByServer = {
+    'accounts': _tags(Account(), const [
+      'active',
+      'includeInTotal',
+      'includeInOverview',
+      'eligibleForGoals',
+      'accountNumber',
+    ]),
+    'account_currencies': _tags(AccountCurrency(), const ['openingMinor']),
+    'categories': _tags(Category(), const ['description', 'colorArgb', 'archived', 'kind']),
+    'records': _tags(Record(), const ['categoryId', 'payee', 'note']),
+    'goals': _tags(Goal(), const ['targetDate']),
+    'plans': _tags(Plan(), const ['payee', 'note', 'reminder']),
+    'occurrences': _tags(OccurrenceState(), const ['skipped', 'reminderReadAtMs']),
+    'settings': _tags(Settings(), const ['defaultAccountId']),
+  };
+
+  static Set<int> _tags(GeneratedMessage message, List<String> names) => {
+    for (final name in names) _tag(message, name),
+  };
+
   static int _tag(GeneratedMessage message, String name) => message.info_.byName[name]!.tagNumber;
 }
 
@@ -696,8 +726,15 @@ final class StoreBatch {
   final PrudentLocalStore _store;
   final List<ZenError? Function(ZenBatch)> _steps = [];
 
+  /// Whether the rows come from an export, whose empty fields are then written as empty
+  /// ([StorePolicies.clearedByServer]).
+  final bool _moved;
+
   /// A batch for [store]; run it with [PrudentLocalStore.writeAll] on the same store.
-  StoreBatch(this._store);
+  StoreBatch(this._store) : _moved = false;
+
+  /// A batch of the rows of an export (`MoveIn`).
+  StoreBatch.moved(this._store) : _moved = true;
 
   /// How many operations the batch holds.
   int get length => _steps.length;
@@ -798,6 +835,7 @@ final class StoreBatch {
       value.getField(PrudentLocalStore._idTag) as String,
       value,
       expect: PrudentLocalStore._admitting(collection, value, rules, expect),
+      stated: _moved ? StorePolicies.clearedByServer[collection.name] ?? const {} : const {},
     );
     return null;
   });
