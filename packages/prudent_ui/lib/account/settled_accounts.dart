@@ -21,7 +21,15 @@ final class SettledAccounts {
   /// figures are all settled is absent.
   final Map<String, List<String>> unsettled;
 
-  const SettledAccounts(this.accounts, [this.unsettled = const {}]);
+  /// The accounts the devices disagree about counting in a total (ADR-200): one says the account is
+  /// active and in the total, another that it is not. No total counts them until that is settled.
+  final Set<String> disputedInTotal;
+
+  const SettledAccounts(
+    this.accounts, [
+    this.unsettled = const {},
+    this.disputedInTotal = const {},
+  ]);
 
   /// How many entries the balances of [accountId] leave out; zero when they are settled.
   int leftOutOf(String accountId) => unsettled[accountId]?.length ?? 0;

@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 import 'package:prudent_local_core/prudent_local_core.dart';
+import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart' as wire;
 import 'package:protobuf/protobuf.dart';
 import 'package:zen_core/zen_core.dart';
 import 'package:zen_store/zen_store.dart';
@@ -59,6 +60,20 @@ final class Settled<T> {
 
   /// Whether every figure in [value] is settled.
   bool get isSettled => unsettled.isEmpty;
+}
+
+/// Every account, with the accounts whose place in the total nobody has agreed on (ADR-200).
+@immutable
+final class SettledAccountList extends Settled<wire.ListAccountsResponse> {
+  /// The accounts two devices disagree about counting in the total: `active`, `include_in_total` or
+  /// the account's existence is in conflict, and one answer puts it in the total and another does
+  /// not. Its own balances can be settled all the same, so it is not in [unsettled] for this.
+  final Set<String> disputedInTotal;
+
+  const SettledAccountList(super.value, super.unsettled, this.disputedInTotal);
+
+  @override
+  bool get isSettled => super.isSettled && disputedInTotal.isEmpty;
 }
 
 /// The ledger's records read once, with what the store holds in conflict, so every figure of one
@@ -256,6 +271,18 @@ final class LedgerView {
   /// that reads one of those fields would read a value two devices disagree about (ADR-113).
   static bool disputes<T>(ZenConflict<T>? conflict, Set<int> tags) =>
       conflict != null && (conflict.isDeleteConflict || conflict.fields.any(tags.contains));
+
+  /// See [SettledAccountList.disputedInTotal]: some sides of the conflict put the account in the
+  /// total and some do not. A side that deletes it does not.
+  Set<String> get disputedInTotal => {
+    for (final conflict in accountConflicts.values)
+      if ({
+            for (final side in conflict.sides)
+              (side.value?.active ?? false) && (side.value?.includeInTotal ?? false),
+          }.length >
+          1)
+        conflict.id,
+  };
 
   /// The account currencies of [accountId], in display order (position, then code).
   List<AccountCurrency> currenciesOf(String accountId) =>

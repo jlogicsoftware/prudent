@@ -13,6 +13,38 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-200 — A move writes an empty field as empty, so a field the server cleared between two exports is asked about
+
+**Date:** 2026-12-31. **Status:** accepted. **Relates to:** ADR-102, ADR-111, ADR-113, ADR-115, ADR-123, ADR-198. **Decided by:** the owner (the change in jZen, over a workaround in Prudent).
+
+### Decision
+
+- **The defect.** Two empty devices that have not synced each move in an export of one server account, and between the exports a field was cleared on the server: a note removed, an account made inactive or taken out of the total, an opening amount set to 0. After they sync, the older value is back on both, with no conflict and no issue. jZen's store recorded nothing for an absent field of a record it creates, and a proto3 default counts as absent (ADR-115), so the other device's value met no opposition. A field changed to another *value* was already a conflict.
+- **A move states the fields the server can clear** (`StorePolicies.clearedByServer`, passed by `StoreBatch.moved` as jZen's `stated:`, jZenDev/jZen#385): five of an account, a currency's opening amount, a category's description, colour, archived mark and kind, a record's category, payee and note, a goal's target date, a plan's payee, note and reminder, an occurrence's skip and read mark, and the default account. An empty one of these is then a value, and a different value on another device is a conflict.
+- **Only a move states them.** An export says of each of these fields that it is empty; an ordinary form that creates a row has no such knowledge of another device's row.
+- **Fields only a device writes are not stated** (`kept_as_of_ms`, `kept_by_repairs`, `rekeyed_from`, `cleared_account_number` and the like): an export says nothing about them. Nor is a reset's `revocation`, which the server never takes back, nor a currency's position, which only orders a list and moves whenever another currency is dropped. `moved_fields_cleared_test` fails on a field that is neither stated nor named with its reason.
+- **An account the devices disagree about counting is left out of every total, and the total says so.** The store shows the later device's `active` and `include_in_total`, so a total that read them was decided by a clock. `Ledger.listAccounts` names such accounts (`SettledAccountList.disputedInTotal`); Overview's totals and planned cash flow leave them out and count each in the note ADR-113 gave a balance.
+- **A payment is not deleted for a skip that is itself disputed.** `delete_record` on `occurrence.skipped_and_paid` is refused, as `clear_skip` was, until the conflict is settled; the skip may turn out to have been taken back.
+- **A move leaves a reminder's defaults unset**, as `PlanLedger` does. The server always writes them, and the two spellings of "off" would be a conflict that hides a whole plan.
+- **`JZEN_REF` is `4ee76a4`** in `ci.yml` and `audit.yml`, for jZen #386 (`stated:`) and #387 (devices that hold one state encode it alike).
+
+### What this supersedes, and why
+
+- **ADR-198, "Not covered, and silent: … a *field* cleared on the server between two exports"** → **covered**, for exports moved in from this change on. *Why:* the cause was in jZen's store and is fixed there.
+- Rejected: **`explicitPresence` on the collections**, which holds for every write, brings back conflicts between two spellings of one value (ADR-115), and does nothing for an absent string. **The newer export wins**, which settles money without asking. **An integrity check in Prudent**, which would show the wrong balance until it ran and leave the cause.
+
+### Consequence
+
+- **More is asked.** A field empty in the older export and set in the newer is a conflict too, and so is one filled in on a device before the first sync when both moved in the same export. Between devices that have synced it is not. A device that moves the same export in and joins later asks about every empty field the others have filled since, as it already did about every field they changed.
+- **An opening amount in dispute is left out of its balance**, and the balance says so (ADR-113), until someone answers.
+- **A default account deleted on the server is two questions.** The newer export has no default, so the setting is a conflict; ADR-198's question about the account's rows waits until it is settled, whichever way.
+- **The conflict page has no wording for some of these fields.** An account's switches other than "Active", its number, a category's description, colour and kind, and everything of a goal, a plan and an occurrence show the field's technical name and its raw value. It was so before; it is met more often now.
+- **A device can need one more sync pass.** A deleted row written again leaves the other device holding an empty field the first no longer has, and it sends that back once. `Device.syncNow` of the test support waits for that pass, and `TwoDevices.sync` now requires that a further round sends nothing.
+- **Not covered:** data moved in before this change. Such a store also holds a reminder that is off in the old spelling, so against a new move each such plan is a question; erasing it and moving in again avoids that. Prudent Local's data copy, saved while an opening amount is in dispute, holds a balance without it, so moving that copy in makes the opening 0; it was so before. A bank number settled on one account and cleared from the other while that one is still disputed can end on neither account, unnamed. A value from before a delete still returns when the row is written again without it before the devices sync (jZenDev/jZen#390); that needs no move and was so before.
+- **Proven** by `moved_fields_cleared_test` (every stated field, with the older export on either device; two and three encrypted stores syncing through a folder), by the default-account cases of `moved_rows_gone_test`, and for the total by `overview_totals_test`, `planned_cash_flow_test` and the app's `disputed_balance_test`. **Not tried:** a real export, a device, CloudKit, and what the extra versions cost in the size of a large store.
+
+---
+
 ## ADR-198 — A move lists the rows it wrote, so a row the server deleted between two exports is asked about
 
 **Date:** 2026-12-30. **Status:** accepted. **Relates to:** ADR-102, ADR-111, ADR-123, ADR-148, ADR-149, ADR-164. **Decided by:** the owner (the stored list, over a mark on each row).

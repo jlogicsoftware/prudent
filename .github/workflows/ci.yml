@@ -87,7 +87,9 @@ env:
   # Includes jZen #363 (7c5895e, jZenDev/jZen#362): the recovery-grant policy is a versioned migration, so Flyway can stop at a
   # target again. Also #361 (jZen's own brand/ audit pin).
   # Includes jZen #364 (9aa2fba, jZenDev/jZen#356, ADR-178): an application names, styles and translates /auth/confirm.
-  JZEN_REF: 9aa2fba7aefc7323481d4c15e65933d14d6cac88
+  # Includes jZen #387 (4ee76a4, jZenDev/jZen#385 and #386, ADR-200): a write can state that a field is empty, and one
+  # record state is encoded one way. Also #374 (the pairing camera), which is in jZen's demo app only.
+  JZEN_REF: 4ee76a456b419b0e900f95a8616b141a70d2219a
 
 jobs:
   # Contract drift, the boundary gate, the Dart/Flutter suites, and the admin typecheck. Needs the

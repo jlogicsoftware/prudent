@@ -30,24 +30,25 @@ class PlannedCashFlow {
 /// totals above apply, so hiding an account from the total hides its planned money too. An
 /// occurrence whose account is not in [accounts] (deleted meanwhile) is dropped rather than guessed.
 ///
+/// An account in [disputed] does not count either: the devices disagree about whether it is in the
+/// total (ADR-200). [disputedInPlanned] says how many that leaves out.
+///
 /// A pure function, kept apart from the widget, so the state and account-flag combinations are
 /// testable without pumping a screen.
 Map<String, PlannedCashFlow> plannedCashFlowByCurrency(
   List<PlanOccurrence> occurrences,
   List<Account> accounts,
-  String? mainCurrency,
-) {
+  String? mainCurrency, {
+  Set<String> disputed = const {},
+}) {
   final eligible = {
     for (final account in accounts)
-      if (account.isActive && account.includeInTotal) account.id,
+      if (account.isActive && account.includeInTotal && !disputed.contains(account.id)) account.id,
   };
   final income = <String, Int64>{};
   final spending = <String, Int64>{};
   for (final occurrence in occurrences) {
-    final open =
-        occurrence.status == OccurrenceStatus.OCCURRENCE_STATUS_PLANNED ||
-        occurrence.status == OccurrenceStatus.OCCURRENCE_STATUS_OVERDUE;
-    if (!open || !eligible.contains(occurrence.accountId)) continue;
+    if (!_open(occurrence) || !eligible.contains(occurrence.accountId)) continue;
     final bucket = occurrence.amountMinor.isNegative ? spending : income;
     bucket.update(
       occurrence.currency,
@@ -66,3 +67,14 @@ Map<String, PlannedCashFlow> plannedCashFlowByCurrency(
       ),
   };
 }
+
+/// How many accounts in [disputed] have money still expected, which [plannedCashFlowByCurrency]
+/// leaves out.
+int disputedInPlanned(List<PlanOccurrence> occurrences, Set<String> disputed) => {
+  for (final occurrence in occurrences)
+    if (_open(occurrence) && disputed.contains(occurrence.accountId)) occurrence.accountId,
+}.length;
+
+bool _open(PlanOccurrence occurrence) =>
+    occurrence.status == OccurrenceStatus.OCCURRENCE_STATUS_PLANNED ||
+    occurrence.status == OccurrenceStatus.OCCURRENCE_STATUS_OVERDUE;

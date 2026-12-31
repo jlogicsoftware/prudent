@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zen_ui_widgets/zen_ui_widgets.dart';
 
 import 'package:prudent_proto/generated/prudent/v1/accounts.pb.dart';
+import '../account/unsettled_balance_note.dart';
 import '../heading.dart';
 import '../l10n/generated/prudent_localizations.dart';
 import '../load_error_view.dart';
@@ -52,19 +53,28 @@ class PlannedCashFlowSection extends ConsumerWidget {
               compact: true,
             ),
             data: (answer) {
-              final flows = plannedCashFlowByCurrency(answer.value, accounts, mainCurrency);
+              final disputed = ref.watch(disputedInTotalProvider);
+              final flows = plannedCashFlowByCurrency(
+                answer.value,
+                accounts,
+                mainCurrency,
+                disputed: disputed,
+              );
               // What the figures leave out is said above them, empty or not (ADR-163).
-              final note = UnsettledPlansNote(count: answer.leftOut);
+              final notes = [
+                UnsettledPlansNote(count: answer.leftOut),
+                UnsettledBalanceNote(count: disputedInPlanned(answer.value, disputed)),
+              ];
               if (flows.isEmpty) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [note, Text(t.plannedCashFlowEmpty(plannedCashFlowDays))],
+                  children: [...notes, Text(t.plannedCashFlowEmpty(plannedCashFlowDays))],
                 );
               }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  note,
+                  ...notes,
                   for (final entry in flows.entries)
                     Card(
                       child: Padding(

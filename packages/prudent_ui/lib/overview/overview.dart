@@ -83,10 +83,12 @@ class OverviewScreen extends ConsumerWidget {
                     ),
                 data: (accounts) {
                   final overviewAccounts = accountsForOverview(accounts);
-                  final totals = totalsByCurrency(accounts, mainCurrency);
+                  final disputed = ref.watch(disputedInTotalProvider);
+                  final totals = totalsByCurrency(accounts, mainCurrency, disputed: disputed);
                   final leftOutOfTotals = unsettledInTotals(
                     accounts,
                     ref.watch(unsettledBalancesProvider),
+                    disputed: disputed,
                   );
 
                   final stage = ref.watch(gettingStartedProvider);
@@ -94,7 +96,10 @@ class OverviewScreen extends ConsumerWidget {
                       stage == GettingStartedStage.active ||
                       (accounts.isEmpty && stage == GettingStartedStage.unseen);
 
-                  if (overviewAccounts.isEmpty && totals.isEmpty && !showGuide) {
+                  if (overviewAccounts.isEmpty &&
+                      totals.isEmpty &&
+                      disputed.isEmpty &&
+                      !showGuide) {
                     return EmptyStateView(
                       message: t.overviewEmpty,
                       actionLabel: t.addAccountTooltip,
@@ -113,7 +118,7 @@ class OverviewScreen extends ConsumerWidget {
                         const GettingStartedCard(),
                         const SizedBox(height: 24),
                       ],
-                      if (totals.isNotEmpty) ...[
+                      if (totals.isNotEmpty || disputed.isNotEmpty) ...[
                         Text(
                           t.overviewTotalsTitle,
                           style: Theme.of(context).textTheme.headlineSmall,

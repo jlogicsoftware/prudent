@@ -10,7 +10,7 @@ import '../unsettled_note.dart';
 class UnsettledBalanceNote extends StatelessWidget {
   const UnsettledBalanceNote({super.key, required this.count});
 
-  /// How many records, transfers or opening amounts the figure leaves out.
+  /// How many records, transfers, opening amounts or whole accounts (ADR-200) the figure leaves out.
   final int count;
 
   @override

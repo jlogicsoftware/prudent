@@ -75,14 +75,16 @@ final class Ledger {
   // ── Accounts ────────────────────────────────────────────────────────────────────────────────
 
   /// Every account in name order (`TextRules.compareNames`, row 5.51), with what each one's
-  /// balances leave out while two devices disagree (ADR-113).
-  Future<ZenResult<Settled<wire.ListAccountsResponse>>> listAccounts() => _run(() async {
+  /// balances leave out while two devices disagree (ADR-113) and which accounts a total leaves out
+  /// (ADR-200).
+  Future<ZenResult<SettledAccountList>> listAccounts() => _run(() async {
     final view = LedgerView.read(store);
     final accounts = view.accounts.values.toList()
       ..sort((a, b) => SearchRules.compareNames(a.name, a.id, b.name, b.id));
-    return Settled(
+    return SettledAccountList(
       wire.ListAccountsResponse(accounts: [for (final a in accounts) _accountWire(view, a)]),
       _unsettled(view, accounts),
+      view.disputedInTotal,
     );
   });
 

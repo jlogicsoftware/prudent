@@ -43,7 +43,14 @@ final class OccurrenceSkippedAndPaidCheck implements IntegrityCheck {
             // delete money that moved for nothing (ADR-149).
             () => store.deleteRecord(
               confirming,
-              expect: Repairs.whileBroken<Record>((_) => _skipped(store, state.id)),
+              // Nor while the skip itself is disputed: it may yet be settled as taken back.
+              expect: (current) => switch (store.occurrences.conflictFor(state.id)) {
+                ZenSuccess(data: null) => Repairs.whileBroken<Record>(
+                  (_) => _skipped(store, state.id),
+                )(current),
+                ZenSuccess() => _unsettled,
+                ZenFailure(:final error) => error,
+              },
             ),
           ),
         ],

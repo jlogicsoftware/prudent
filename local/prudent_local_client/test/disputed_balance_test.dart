@@ -7,6 +7,9 @@
 // and the correction form each carry the words.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:protobuf/protobuf.dart';
+import 'package:prudent_local_store/prudent_local_store.dart'
+    show PrudentLocalStore;
 import 'package:prudent_ui/l10n/generated/prudent_localizations.dart';
 
 import 'support/ledger_setup.dart';
@@ -79,6 +82,50 @@ void main() {
 
       expect(find.text(words), findsNothing);
       expect(find.textContaining('88.00 PLN'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'an account the devices disagree about counting is left out of the total, and it is said',
+    (tester) async {
+      final devices = await twoDevices(tester);
+      await tester.runAsync(() async {
+        await openBooks(devices.laptop.ledger);
+        final savings = await openBooks(
+          devices.laptop.ledger,
+          name: 'Savings',
+          openingMinor: 500000,
+        );
+        await devices.sync();
+        Future<void> counted(PrudentLocalStore store, bool value) async {
+          final account = ok(store.accounts.get(savings.account));
+          ok(
+            await store.putAccount(account.deepCopy()..includeInTotal = value),
+          );
+        }
+
+        // Apart, the laptop takes Savings out of the total; the phone does too, and thinks better
+        // of it.
+        await counted(devices.laptop.prudent, false);
+        await counted(devices.phone.prudent, false);
+        await counted(devices.phone.prudent, true);
+        await devices.sync();
+      });
+      final figures = ok(
+        (await tester.runAsync(() => devices.phone.ledger.listAccounts()))!,
+      );
+      expect(figures.disputedInTotal, hasLength(1));
+      await LocalAppHarness.pump(tester, devices.phone);
+      expect(
+        find.text(
+          lookupPrudentLocalizations(const Locale('en'))
+              .unsettledBalanceNote(1),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('100.00 PLN'), findsWidgets);
+      expect(find.textContaining('5100.00'), findsNothing);
+      expect(find.textContaining('5,100.00'), findsNothing);
     },
   );
 
