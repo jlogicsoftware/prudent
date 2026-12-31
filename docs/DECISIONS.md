@@ -13,6 +13,30 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-201 — A deleted record written again does not get its old values back (jZen `47e010f`)
+
+**Date:** 2026-12-31. **Status:** accepted. **Relates to:** ADR-102, ADR-114, ADR-148, ADR-198, ADR-200, jZen ADR-102, jZen ADR-103. **Decided by:** the owner (consuming the fix).
+
+### Decision
+
+- **`JZEN_REF` is `47e010f`** in `ci.yml` and `audit.yml`, for two changes in `zen_store`; jZen's third commit since `4ee76a4` touches only its own workflows.
+- **jZen #388 (jZenDev/jZen#390).** A record deleted and written again holds its empty fields as empty. Before it, a value the delete had seen came back from a device that had not synced yet, with no conflict. In Prudent this needs a derived id: a statement imported again after its record was deleted got the old note back.
+- **jZen #389.** A merge policy chooses among the stored values each time a record is read, and no longer folds them into one when they merge. Prudent declares policies on eleven collections (`StorePolicies`), all in `PrudentLocalStore`'s constructor, before anything is read, as the new rule asks. No policy changes.
+
+### What this supersedes, and why
+
+- **ADR-200, "A value from before a delete still returns when the row is written again without it before the devices sync (… not consumed yet)"** → **covered.** *Why:* the fix is consumed.
+- **`StorePolicies`, "Nobody chose any of them, so there is nothing to ask a person"** (ADR-148, ADR-198) → **narrowed.** *Why:* `latest` and `earliest` cannot read an empty side. When one device deletes a record and writes it again without such a field, and another that had not seen the delete sets it, the field is a conflict. Before this the value merged in silence, together with whatever else the delete had removed.
+
+### Consequence
+
+- **A question can be about a field nobody typed,** such as how often a repair kept the record. It takes a delete and a new write on one device and a repair on another, all before a sync. Balances do not read those fields; the record refuses edits until the question is answered.
+- **A shown time or count can go back after a sync,** when the value behind it was replaced on another device: a reminder marked unread there, for example.
+- **Not repaired:** a record written again before this change. A device on an older build still brings old values back and folds what it merges, until it is updated.
+- **Verified** against jZen `47e010f`: the suites of `prudent_local_store`, `prudent_local_client`, `client` and `prudent_ui`; the new cases in `import_two_devices_test`, all three of which fail on `4ee76a4`. **Not tried:** a device, CloudKit, and two devices on different builds.
+
+---
+
 ## ADR-200 — A move writes an empty field as empty, so a field the server cleared between two exports is asked about
 
 **Date:** 2026-12-31. **Status:** accepted. **Relates to:** ADR-102, ADR-111, ADR-113, ADR-115, ADR-123, ADR-198. **Decided by:** the owner (the change in jZen, over a workaround in Prudent).

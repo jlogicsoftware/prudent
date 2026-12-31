@@ -585,6 +585,10 @@ final class PrudentLocalStore {
 /// of two numbers (ADR-141), a record's count of the repairs that kept it the larger (ADR-148),
 /// an imported record's count of those made from it the larger, and the mark of a row kept against a
 /// newer export the later (ADR-198). Nobody chose any of them, so there is nothing to ask a person.
+///
+/// A policy chooses among *values* each time a record is read. It cannot read an empty side, so one
+/// question is left: a record deleted and written again without the field on one device, while
+/// another that had not seen the delete set it (ADR-201).
 abstract final class StorePolicies {
   /// `Record.kept_by_repairs`: a correction kept by repairs on two devices keeps the larger count.
   /// The policy settles two counts only; a delete that has not seen a count is still a conflict.
