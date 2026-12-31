@@ -458,8 +458,9 @@ final class PrudentLocalStore {
   /// payment, a statement row) and so be one that an older export had and a newer one has not: made
   /// again on purpose, it is not a row the server deleted (ADR-198).
   ///
-  /// Not a currency that opens at zero: zero is stored as an unset field, which a merge does not see,
-  /// so the older export's opening amount would win over it, and the question is what shows that.
+  /// Not a currency that opens at zero: zero is stored as an unset field, which a merge does not see
+  /// unless this device had deleted the currency (ADR-201). So the older export's opening amount
+  /// could win over it, and the question is what shows that.
   T madeHere<T extends GeneratedMessage>(T row) {
     if (row is AccountCurrency && row.openingMinor == Int64.ZERO) return row;
     if (newestExportMs() case final at when at > keptAsOf(row)) _setKept(row, at);
@@ -586,9 +587,9 @@ final class PrudentLocalStore {
 /// an imported record's count of those made from it the larger, and the mark of a row kept against a
 /// newer export the later (ADR-198). Nobody chose any of them, so there is nothing to ask a person.
 ///
-/// A policy chooses among *values* each time a record is read. It cannot read an empty side, so one
-/// question is left: a record deleted and written again without the field on one device, while
-/// another that had not seen the delete set it (ADR-201).
+/// A policy chooses among *values* each time a record is read. It cannot read an empty side, so a
+/// value against an empty field is still a question: one cleared on another device, or left out when
+/// a deleted record was written again there (ADR-201, jZenDev/jZen#392).
 abstract final class StorePolicies {
   /// `Record.kept_by_repairs`: a correction kept by repairs on two devices keeps the larger count.
   /// The policy settles two counts only; a delete that has not seen a count is still a conflict.
