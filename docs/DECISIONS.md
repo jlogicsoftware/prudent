@@ -24,7 +24,7 @@ own — ADR-001 is the first instance.
 - **The person picks the one to delete, and is asked again while two are left.** There is no "keep both": all of them stand for one statement row, so both would count one operation twice.
 - **The delete raises `kept_by_repairs` on every one it keeps**, in the same `writeAll`, and is refused unless each record is exactly as it was shown. Opposite choices made offline are two conflicts, not the loss of both (the pattern of ADR-148).
 - **A record in conflict is left to its conflict.** While the original is in conflict nothing is asked, because the answer may already settle it; a moved form in conflict is left out until it is settled.
-- **Each choice names title, date, amount and account**, and the category, payee and note when two would still read alike.
+- **Each choice names title, date, amount and account**, and the category, payee and note when two would still read alike. An account that was deleted is left out.
 
 ### What this supersedes, and why
 
@@ -39,6 +39,8 @@ own — ADR-001 is the first instance.
 - **Not covered, and silent:** the record deleted on one device and moved on another offline. The moved one survives and nobody is asked; it counts once, not twice. The store cannot tell that delete from the move's own.
 - **Also silent: two forms each deleted by hand** from the records list, on different devices offline, are both gone (ADR-198). Only the issue's own action marks the one it keeps.
 - **A restored data copy is asked about only while the original is in it.** The copy does not carry `rekeyed_from`; `MoveIn` finds it again from the ids where the imported row and its moved form are both there (ADR-198). A copy that holds two moved forms and no original, and a copy that holds one, followed by the same statement imported again, count the operation twice, in silence. Their ids would show it, as each is derived from the one before and the import counts them in `rekeyed_before`; the check reads `rekeyed_from` alone. A server export has no such link either, as on the server (ADR-091).
+- **A copy made on purpose can be asked about.** "Import anyway" takes the next occurrence number the account does not hold. Used once, and that record moved to another account, the number is free again: the next "Import anyway" of the same row gives it to a new record, and the two are listed though the person wanted both. The only answer is to delete one and enter it by hand.
+- **Two accounts of one name give two choices that read alike**, when nothing else differs. The money is counted once either way; the person cannot see which account keeps it.
 - **`Repairs.moveRecordToAccount` needed no change.** Its one caller offers no move for an imported record, and the store refuses such a write; a test holds both.
 - **Proven** by `moved_and_kept_test` (two and three encrypted stores syncing through a folder), the overlap cases in `moved_rows_gone_test`, and the app's `integrity_actions_test`. **Not tried:** a device, and a real statement.
 

@@ -207,6 +207,20 @@ void main() {
     expect(ids(devices.phone), {row, moved});
   });
 
+  test('a choice made before a sync put the other record in conflict changes nothing', () async {
+    final moved = await movedAndKept();
+    await update(devices.phone, moved, to: cash, note: 'mine');
+    final shown = issueOn(devices.phone);
+    ok(await Ledger(devices.laptop.store).deleteRecord(moved));
+    await devices.sync();
+    expect(ok(devices.phone.store.records.conflicts()).single.id, moved);
+    for (final id in [row, moved]) {
+      final refused = await shown.actions.single.run(id);
+      expect(refused.errorOrNull?.internalData?['code'], IntegrityRefusals.issueGone);
+    }
+    expect(ids(devices.phone), contains(row));
+  });
+
   test('an edit elsewhere of the one deleted here is asked about', () async {
     final moved = await movedAndKept();
     await deleteOne(devices.laptop, moved);
