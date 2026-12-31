@@ -459,7 +459,7 @@ final class PrudentLocalStore {
   /// again on purpose, it is not a row the server deleted (ADR-198).
   ///
   /// Not a currency that opens at zero: zero is stored as an unset field, which a merge does not see
-  /// unless this device had deleted the currency (ADR-201). So the older export's opening amount
+  /// unless the currency is written over a delete (ADR-201). So the older export's opening amount
   /// could win over it, and the question is what shows that.
   T madeHere<T extends GeneratedMessage>(T row) {
     if (row is AccountCurrency && row.openingMinor == Int64.ZERO) return row;

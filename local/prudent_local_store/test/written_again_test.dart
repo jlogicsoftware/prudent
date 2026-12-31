@@ -1,6 +1,6 @@
 // ADR-201: a record deleted and written again under its old id, while another device still holds
 // what the delete removed (jZenDev/jZen#390). Two encrypted stores synced through ZenFolderCloud.
-// Before the fix each old value came back in silence. An imported record is in
+// Before the fix the other device's value won in silence, old or new. An imported record is in
 // import_two_devices_test. Synthetic data only.
 import 'package:fixnum/fixnum.dart';
 import 'package:prudent_local_store/prudent_local_store.dart';
@@ -53,7 +53,11 @@ void main() {
 
       for (final device in devices.both) {
         final madeAccount = Device.ok(device.store.accounts.get(account.id));
-        expect((madeAccount.name, madeAccount.eligibleForGoals), ('Again', false));
+        expect(
+          (madeAccount.name, madeAccount.eligibleForGoals),
+          ('Again', false),
+          reason: device.name,
+        );
         final madeCategory = Device.ok(device.store.categories.get(category.id));
         expect(
           (madeCategory.title, madeCategory.description, madeCategory.iconKey),
