@@ -542,7 +542,7 @@ final class Ledger {
       // One id per record moved, so the same move on two devices is one record. When the statement
       // was imported again after a move this is the next one, counted from what the import saw
       // and not only from what is still here: the id of a record deleted after that import is not
-      // given to this one.
+      // given to this one. `MovedAndKeptCheck` asks which of them to delete.
       final before = DerivedIds.lastRekeyed(
         current.id,
         view.recordExists,

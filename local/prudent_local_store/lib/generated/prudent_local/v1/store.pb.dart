@@ -963,11 +963,13 @@ class Record extends $pb.GeneratedMessage {
   @$pb.TagNumber(10)
   ImportKey ensureImportKey() => $_ensure(9);
 
-  /// On a correction only (ADR-148), local-only, not on the wire: how many integrity repairs kept it
-  /// while removing another correction of its group. The one field of a correction that ever changes,
-  /// and only upwards by one, in the same write as that removal. It is there to be an edit: a device
-  /// that deletes the correction without having seen it meets a delete-against-edit conflict, so two
-  /// devices that each keep what the other removes are asked instead of losing both.
+  /// Local-only, not on the wire: how many integrity repairs kept this record while removing what it
+  /// stood beside: another correction of its group (ADR-148), the skip of a date it pays (ADR-157), a
+  /// second copy of it (ADR-198, ADR-199). A repair raises it by one, in the same write as that
+  /// removal. A correction takes no other edit but `kept_as_of_ms`; an ordinary edit of any other
+  /// record writes it anew without the count. It is there to be an edit: a device that deletes the
+  /// record without having seen it meets a delete-against-edit conflict, so two devices that each keep
+  /// what the other removes are asked instead of losing both.
   /// ZenMergePolicy.latest: counts made apart keep the larger. Field number pinned by merge_table_test.
   @$pb.TagNumber(11)
   $fixnum.Int64 get keptByRepairs => $_getI64(10);
@@ -990,7 +992,8 @@ class Record extends $pb.GeneratedMessage {
 
   /// Local-only, not on the wire, immutable: the id this record had before its account was changed. A
   /// record a statement import wrote has an id derived from that account, so it gets a new one, and
-  /// only this says that the row a move brought is still here (`MovedRows`).
+  /// only this says that the row a move brought is still here (`MovedRows`) and that two records are
+  /// one statement row (ADR-199).
   @$pb.TagNumber(13)
   $core.String get rekeyedFrom => $_getSZ(12);
   @$pb.TagNumber(13)
@@ -1003,8 +1006,8 @@ class Record extends $pb.GeneratedMessage {
   /// On an imported record only, local-only, not on the wire: how many records had been made from this
   /// id by changing its account (`rekeyed_from`) when an import wrote it, so 0 for a row imported once.
   /// The next one's id counts on from here (`DerivedIds.rekeyed`), also when one of them was deleted
-  /// after that import: its id would otherwise be given to another payment, and two payments would
-  /// merge into one.
+  /// after that import: its id would otherwise be given to another record, and the merge would
+  /// take the two for versions of one.
   /// ZenMergePolicy.latest. Field number pinned by merge_table_test.
   @$pb.TagNumber(14)
   $fixnum.Int64 get rekeyedBefore => $_getI64(13);

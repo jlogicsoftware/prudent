@@ -10,6 +10,7 @@ import 'package:prudent_proto/generated/prudent/v1/privacy.pb.dart' as wire;
 import 'package:prudent_proto/generated/prudent/v1/records.pb.dart' as wire;
 import 'package:test/test.dart';
 import 'package:zen_core/zen_core.dart';
+import 'package:zen_store/zen_store.dart';
 
 import 'support/export_builder.dart';
 import 'support/two_devices.dart';
@@ -1010,6 +1011,118 @@ void main() {
       for (final device in devices.all) {
         expect(issueOn(device)!.facts['records'], '2', reason: device.name);
       }
+    });
+
+    /// The row moved to Other on [device], and its original back beside it, as a statement imported
+    /// again brings it: `record.moved_and_kept` (ADR-199) names both.
+    Future<Record> movedAndBack(Device device) async {
+      final original = ok(device.store.records.list())
+          .singleWhere((r) => r.posting.accountId == ExportBuilder.local(wallet));
+      await moveToOther(device);
+      return ok(await device.store.putRecord(original.deepCopy()));
+    }
+
+    IntegrityAction deleteOne(Device device) => ok(device.integrity().evaluate())
+        .singleWhere((i) => i.code == 'record.moved_and_kept')
+        .actions
+        .single;
+
+    test('and here beside its moved form is answered for by both checks, one after the other', () async {
+      await met(older, newer);
+      final original = await movedAndBack(devices.laptop);
+      expect(twiceOn(devices.laptop), isNotNull);
+      ok(await deleteOne(devices.laptop).run(original.id));
+      await removedOnce(devices.laptop);
+      await devices.sync();
+      for (final device in devices.all) {
+        expect(await balance(device, other), -1000, reason: device.name);
+        expect(conflicts(device), 0, reason: device.name);
+      }
+    });
+
+    test('and here beside its moved form, answered by each check on another device, is not lost', () async {
+      await met(older, newer);
+      final original = await movedAndBack(devices.laptop);
+      await devices.sync();
+      final moved = deleteOne(devices.laptop).choices!.singleWhere((id) => id != original.id);
+      // The laptop keeps the original of the two; the phone removes it as a copy of the server's.
+      ok(await deleteOne(devices.laptop).run(moved));
+      ok(await twiceOn(devices.phone)!.actions.single.run());
+      await devices.sync();
+      for (final device in devices.all) {
+        expect(ok(device.store.records.conflicts()).map((c) => c.id), [original.id]);
+      }
+    });
+
+    /// Moved to Other on the laptop, moved there on the server too, and its statement imported again on
+    /// the server: the laptop's moved form, the server's, and a conflict on the original.
+    Future<ZenConflict<Record>> movedOnBothAndImportedAgain() async {
+      final again = newer.deepCopy();
+      final second = row.deepCopy()..id = b.id();
+      again.records.add(second);
+      again.recordImportKeys.add(older.recordImportKeys.single.deepCopy()..recordId = second.id);
+      again.accounts.singleWhere((a) => a.id == wallet).balances.single.amountMinor = Int64(9000);
+      await moveIn(devices.laptop, older);
+      await moveToOther(devices.laptop);
+      await moveIn(devices.phone, again);
+      await devices.sync();
+      for (final device in devices.all) {
+        expect(ok(device.integrity().evaluate()), isEmpty, reason: device.name);
+        expect(await balance(device, other), -2000, reason: device.name);
+      }
+      final conflict = ok(devices.phone.store.records.conflicts()).single;
+      expect(conflict.isDeleteConflict, isTrue);
+      return conflict;
+    }
+
+    test('moved on a device and on the server, and imported again there, is asked about once the '
+        'original is kept', () async {
+      final conflict = await movedOnBothAndImportedAgain();
+      final kept = conflict.sides.singleWhere((s) => !s.isDelete).value;
+      ok(await devices.phone.store.records.resolve(conflict.id, kept));
+      await devices.sync();
+      final choices = deleteOne(devices.laptop).choices!;
+      expect(choices, hasLength(2));
+      expect(choices, contains(conflict.id));
+      // The laptop's own moved form is the one too many: without it the store is as the server is.
+      final made = choices.singleWhere((id) => id != conflict.id);
+      ok(await deleteOne(devices.laptop).run(made));
+      await devices.sync();
+      for (final device in devices.all) {
+        expect(await balance(device, wallet), 9000, reason: device.name);
+        expect(await balance(device, other), -1000, reason: device.name);
+        expect(ok(device.integrity().evaluate()), isEmpty, reason: device.name);
+      }
+    });
+
+    // The limit ADR-199 names: nothing joins the laptop's moved form to the server's.
+    for (final byIssue in [false, true]) {
+      test('and is silent, though it counts twice, when the original is deleted by '
+          '${byIssue ? 'the issue' : 'its conflict'}', () async {
+        final conflict = await movedOnBothAndImportedAgain();
+        final kept = conflict.sides.singleWhere((s) => !s.isDelete).value;
+        ok(await devices.phone.store.records.resolve(conflict.id, byIssue ? kept : null));
+        if (byIssue) ok(await deleteOne(devices.phone).run(conflict.id));
+        await devices.sync();
+        for (final device in devices.all) {
+          expect(await balance(device, wallet), 10000, reason: device.name);
+          expect(await balance(device, other), -2000, reason: device.name);
+          expect(ok(device.integrity().evaluate()), isEmpty, reason: device.name);
+        }
+      });
+    }
+
+    test('deleted on the server but here beside its moved form is asked about by both', () async {
+      await met(older, later(older, (e) {
+        drop(e, row.id);
+        e.recordImportKeys.clear();
+      }));
+      final original = await movedAndBack(devices.laptop);
+      expect(issueOn(devices.laptop), isNotNull);
+      ok(await deleteOne(devices.laptop).run(original.id));
+      ok(await act(devices.laptop, 'remove_moved_rows'));
+      expect(ok(devices.laptop.store.records.list()), isEmpty);
+      expect(ok(devices.laptop.integrity().evaluate()), isEmpty);
     });
 
     test('is still one after the same move on a device, after the sync', () async {

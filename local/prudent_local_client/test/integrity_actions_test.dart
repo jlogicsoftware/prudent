@@ -187,6 +187,46 @@ Future<({String account, List<Record> corrections})> _correctionsMadeApart(
   return (account: books.account, corrections: corrections);
 }
 
+/// An imported purchase moved from Bank to Cash, and its original back beside it.
+Future<({String original, String moved})> _movedAndKept(
+  TwoLocalDevices devices,
+) async {
+  final ledger = devices.phone.ledger;
+  final store = devices.phone.prudent;
+  final bank = await _account(ledger, 'Bank');
+  final cash = await _account(ledger, 'Cash');
+  final food = await _category(ledger, 'Food');
+  final fingerprint = 'v1:${'a' * 64}';
+  final imported = Record(
+    id: DerivedIds.imported(bank, fingerprint, 1),
+    title: 'Bread',
+    posting: Posting(
+      accountId: bank,
+      currency: 'PLN',
+      amountMinor: Int64(-1000),
+    ),
+    date: '2026-11-02',
+    categoryId: food,
+    importKey: ImportKey(fingerprint: fingerprint, occurrence: 1),
+  );
+  ok(await store.putRecord(imported));
+  final moved = ok(
+    await ledger.updateRecord(
+      imported.id,
+      wire.UpdateRecordRequest(
+        title: 'Bread',
+        amountMinor: Int64(-1000),
+        currency: 'PLN',
+        date: '2026-11-02',
+        accountId: cash,
+        categoryId: food,
+      ),
+    ),
+  );
+  ok(await store.putRecord(imported));
+  return (original: imported.id, moved: moved.id);
+}
+
 /// Two live carry-over resets of one category, month and currency, as their ids in the order the
 /// prompt offers them.
 Future<List<String>> _twoResetsOfOneSlot(TwoLocalDevices devices) async {
@@ -509,6 +549,52 @@ void main() {
       expect(c.store.records.list().dataOrNull!.map((r) => r.id), [picked.id]);
       expect(c.writes, 0);
     });
+
+    testWidgets(
+      'delete_one_record: the two forms are told apart by account; the picked one goes',
+      (tester) async {
+        final (c, made) = await _open(
+          tester,
+          _l.issueRecordMovedAndKept,
+          _movedAndKept,
+        );
+        await c.ask(_l.actionDeleteOneRecord);
+        expect(_options('Bread, 2026-11-02, -10.00 PLN, Bank'), findsOneWidget);
+        expect(_options('Bread, 2026-11-02, -10.00 PLN, Cash'), findsOneWidget);
+        await c.cancel(_l.issueRecordMovedAndKeptBody);
+        await c.ask(_l.actionDeleteOneRecord);
+        await c.choose('Bank');
+        expect(c.store.records.list().dataOrNull!.map((r) => r.id), [
+          made.moved,
+        ]);
+        expect(find.text(_l.issueRecordMovedAndKept), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'delete_one_record: two forms in one account also say what else differs',
+      (tester) async {
+        final (c, _) = await _open(tester, _l.issueRecordMovedAndKept, (
+          devices,
+        ) async {
+          final made = await _movedAndKept(devices);
+          final store = devices.phone.prudent;
+          final moved = ok(store.records.get(made.moved));
+          ok(await store.deleteRecord(made.original));
+          return ok(
+            await store.putRecord(
+              moved.deepCopy()
+                ..id = store.newId()
+                ..note = 'for the party',
+            ),
+          );
+        });
+        await c.ask(_l.actionDeleteOneRecord);
+        expect(_options('-10.00 PLN, Cash, Food'), findsNWidgets(2));
+        await c.choose('for the party');
+        expect(c.store.records.list().dataOrNull!.single.note, isEmpty);
+      },
+    );
 
     testWidgets(
       'correct_to_target: one correction replaces both, to the balance of the picked one',

@@ -13,6 +13,39 @@ own — ADR-001 is the first instance.
 
 ---
 
+## ADR-199 — An imported record that stands twice after its account was changed is asked about
+
+**Date:** 2026-12-30. **Status:** accepted. **Relates to:** ADR-091, ADR-102, ADR-111, ADR-114, ADR-148, ADR-149, ADR-198. **Decided by:** the owner (the check, no "keep both", and the wording in en, uk and pl).
+
+### Decision
+
+- **The defect.** An imported record's id is derived from its statement row and its account, so changing the account writes a new record and deletes the old one. If another device edited the old one offline, the sync asks about a delete against an edit; settled as "keep", −10.00 stood in both accounts, with no conflict and no issue. A statement imported again after the move did the same on one device.
+- **`MovedAndKeptCheck` (`record.moved_and_kept`)** groups the records that name one id in `Record.rekeyed_from` together with the record of that id, if it is there. Two or more are one issue. The group does not depend on the original: moved, imported and moved again, the row leaves two moved forms and no original.
+- **The person picks the one to delete, and is asked again while two are left.** There is no "keep both": all of them stand for one statement row, so both would count one operation twice.
+- **The delete raises `kept_by_repairs` on every one it keeps**, in the same `writeAll`, and is refused unless each record is exactly as it was shown. Opposite choices made offline are two conflicts, not the loss of both (the pattern of ADR-148).
+- **A record in conflict is left to its conflict.** While the original is in conflict nothing is asked, because the answer may already settle it; a moved form in conflict is left out until it is settled.
+- **Each choice names title, date, amount and account**, and the category, payee and note when two would still read alike. An account that was deleted is left out.
+
+### What this supersedes, and why
+
+- **"settled as "keep", it stands in both accounts"** (ADR-198, what remains silent) → **closed.** *Why:* `rekeyed_from` already says that the two are one.
+- **"Moved, imported again and moved again, it is another payment"** (ADR-198) → **reversed**; its ids stay as they are. *Why:* both records come from one statement row, so it is one payment. Each still needs an id of its own, or the merge would show them as two versions of one record before anybody was asked.
+- **"the payment is there twice, in silence"** (ADR-198, two devices that each import the row again and move it, one of them having deleted the first) → **closed.** *Why:* both forms name the same id.
+- **"One double count stays silent"** (ADR-198, moved on a device and on the server, and imported again there) → **closed in part.** The sync asks about the original first. Kept, it is listed with the device's moved form, and deleting that form leaves what the server has. Where the original goes instead, by the conflict or by the issue, the device's form and the server's both stay, in silence: nothing joins those two. ADR-198 left this alone because an issue would offer a valid record for deletion. This one does, since the original is the server's own; that is overridden because the two come from one statement row, and the person picks.
+- Rejected: **keeping the old id when the account changes.** The move and the edit would then merge with no question, but a statement imported again would meet that id, and ids, the duplicate rule and the data already stored would all have to change.
+
+### Consequence
+
+- **Not covered, and silent:** the record deleted on one device and moved on another offline. The moved one survives and nobody is asked; it counts once, not twice. The store cannot tell that delete from the move's own.
+- **Also silent: two forms each deleted by hand** from the records list, on different devices offline, are both gone (ADR-198). Only the issue's own action marks the one it keeps.
+- **A restored data copy is asked about only while the original is in it.** The copy does not carry `rekeyed_from`; `MoveIn` finds it again from the ids where the imported row and its moved form are both there (ADR-198). A copy that holds two moved forms and no original, and a copy that holds one, followed by the same statement imported again, count the operation twice, in silence. Their ids would show it, as each is derived from the one before and the import counts them in `rekeyed_before`; the check reads `rekeyed_from` alone. A server export has no such link either, as on the server (ADR-091).
+- **A copy made on purpose can be asked about.** "Import anyway" takes the next occurrence number the account does not hold. Used once, and that record moved to another account, the number is free again: the next "Import anyway" of the same row gives it to a new record, and the two are listed though the person wanted both. The only answer is to delete one and enter it by hand.
+- **Two accounts of one name give two choices that read alike**, when nothing else differs. The money is counted once either way; the person cannot see which account keeps it.
+- **`Repairs.moveRecordToAccount` needed no change.** Its one caller offers no move for an imported record, and the store refuses such a write; a test holds both.
+- **Proven** by `moved_and_kept_test` (two and three encrypted stores syncing through a folder), the overlap cases in `moved_rows_gone_test`, and the app's `integrity_actions_test`. **Not tried:** a device, and a real statement.
+
+---
+
 ## ADR-198 — A move lists the rows it wrote, so a row the server deleted between two exports is asked about
 
 **Date:** 2026-12-30. **Status:** accepted. **Relates to:** ADR-102, ADR-111, ADR-123, ADR-148, ADR-149, ADR-164. **Decided by:** the owner (the stored list, over a mark on each row).

@@ -80,7 +80,9 @@ ZenIssueAction _action(
   if (choices != null) {
     return ZenIssueAction.choose(
       label: _label(action.code, t),
-      choices: [for (final id in choices) (id, _nameOf(store, id, t))],
+      choices: action.code == 'delete_one_record'
+          ? _postedChoices(store, choices, t)
+          : [for (final id in choices) (id, _nameOf(store, id, t))],
       run: run,
     );
   }
@@ -226,6 +228,43 @@ String _nameOf(PrudentLocalStore store, String id, LocalLocalizations t) {
   return id;
 }
 
+/// The forms of one imported record, which share a title and a date, told apart by amount and
+/// account: `Bread, 2026-11-02, -10.00 PLN, Cash`. Forms that still read alike also say their
+/// category, payee and note, so the person sees what goes with the one they delete.
+List<(String, String)> _postedChoices(
+  PrudentLocalStore store,
+  List<String> ids,
+  LocalLocalizations t,
+) {
+  String name(String id, {bool full = false}) {
+    final record = store.records.get(id).dataOrNull;
+    if (record == null) return _nameOf(store, id, t);
+    final Posting(:amountMinor, :currency, :accountId) = record.posting;
+    return [
+      _nameOf(store, id, t),
+      '${formatMinorUnits(amountMinor)} $currency',
+      // An account deleted from under it has no name, and its id would tell the person nothing.
+      ?store.accounts.get(accountId).dataOrNull?.name,
+      if (full) ...[
+        ?store.categories.get(record.categoryId).dataOrNull?.title,
+        if (record.payee.isNotEmpty) record.payee,
+        if (record.note.isNotEmpty) record.note,
+      ],
+    ].join(', ');
+  }
+
+  final names = [for (final id in ids) name(id)];
+  return [
+    for (final (i, id) in ids.indexed)
+      (
+        id,
+        names.where((n) => n == names[i]).length > 1
+            ? name(id, full: true)
+            : names[i],
+      ),
+  ];
+}
+
 /// The items an issue about several of them names, `Rent, 2026-10-01; Old`: the store samples the
 /// first few, and "…" says there are more. Empty for an issue that samples none. A second copy whose
 /// amount is not that of the newer record (`twins`) is named with both.
@@ -296,6 +335,7 @@ String _label(String code, LocalLocalizations t) => switch (code) {
   'move_to_category' => t.actionMoveToAnotherCategory,
   'choose_default_account' => t.actionChooseAnotherDefault,
   'delete_correction' => t.actionDeleteOneCorrection,
+  'delete_one_record' => t.actionDeleteOneRecord,
   'correct_to_target' => t.actionKeepOneCorrection,
   'clear_account_number' => t.actionClearOneAccountNumber,
   'restore_account_number' => t.actionRestoreAccountNumber,
@@ -375,6 +415,10 @@ String _label(String code, LocalLocalizations t) => switch (code) {
     t.issueResetSlotTwice,
     t.issueResetSlotTwiceBody,
   ),
+  'record.moved_and_kept' => (
+    t.issueRecordMovedAndKept,
+    t.issueRecordMovedAndKeptBody,
+  ),
   'correction.made_apart' => (
     t.issueCorrectionsMadeApart,
     t.issueCorrectionsMadeApartBody,
@@ -428,6 +472,7 @@ const Set<String> wordedIssueCodes = {
   'account.number_duplicate',
   'account.number_lost',
   'budget.reset_slot_twice',
+  'record.moved_and_kept',
   'correction.made_apart',
   'goal.envelope_below_zero',
   'goal.archived_holds_money',
