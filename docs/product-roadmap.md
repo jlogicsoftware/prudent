@@ -19,7 +19,7 @@ The draft below is kept as it was agreed; this section says what has happened to
   Backups, restore verification and a real environment wait for jlogicsoftware/prudent#47.
 - **M7 has begun**: upgrading old data is tested, and a restore after a bad migration is documented and rehearsed
   locally only (ADR-195, jlogicsoftware/prudent#44), and a getting-started guide greets a person with no accounts
-  (ADR-196, jlogicsoftware/prudent#78); #78 to #82 are open. Nothing is released.
+  (ADR-196, jlogicsoftware/prudent#78, closed); #79 to #82 are open. Nothing is released.
 - **Prudent Local** was added after this draft; see the next section.
 
 ## Prudent Local: the same product with no server
